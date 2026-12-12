@@ -14,6 +14,19 @@ Choose **Does not repeat** in the new-event card to set a repeat schedule. For a
 
 For a development build, enable the **Google Calendar API** in the Google Cloud project that owns your desktop OAuth client (see [Sign-in clients](../README.md#sign-in-clients-for-source-builds)). The app uses the same desktop client as Gmail sign-in. If the OAuth app is in Testing, use an account listed under its test users. [Google Calendar API setup](https://developers.google.com/workspace/calendar/api/quickstart/python#enable_the_api)
 
+## AI agents
+
+Hyperbox has a built-in MCP server, so an AI agent on your computer (Claude Code, Codex, Cursor or another MCP client) can use your mail and calendar.
+
+1. Open **Settings → AI** and turn on **Allow agents to connect**. It starts off.
+2. Choose **Connect an agent**, then the agent (Claude Code, Codex or Other).
+3. Choose its access in each account. Start with Read only: the agent's AI provider sees what the agent reads.
+4. Choose **Make command**. For Claude Code and Codex, run the command once in a terminal. For another agent, choose **Show as MCP settings** and paste them in the agent's MCP settings (in most agents, a file named `mcp.json`). Hyperbox shows the key only once.
+
+The agent can then search and read mail, read the text of text and PDF attachments, save attachments to `Downloads/Hyperbox`, organize threads, write drafts, and see and add events, as its access allows. For example: "Find this month's invoices and save the PDFs in a folder named Invoices." A saved file never replaces a file, and Hyperbox does not save files that run code (programs, scripts, installers).
+
+Each agent's page shows its recent activity for 30 days, with **Undo**. **Make a new key** stops the old command, and **Remove agent** ends its access at once. Sending mail and answering or sending invitations are refused in this version: do them in Hyperbox. See [ADR 0023](adr/0023-mcp-server-and-agent-access.md).
+
 ## Sender photos
 
 The thread list and message headers share one avatar cache in the mail profile at `cache/avatars/avatars.sqlite3`. Hyperbox checks the sender's address against local Evolution address books. Building with the `libebook-1.2` development files enables that source on Linux. Initials show while a lookup runs or when no photo is available.

@@ -50,9 +50,9 @@
 
 **Keyboard-capable.** Every action has a key, and <kbd>Ctrl</kbd>+<kbd>K</kbd> opens a command palette for the rest. The keys stay out of the way: they show only in tooltips, menus, the palette and the <kbd>?</kbd> sheet.
 
-**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. One switch blocks all remote content, with a per-sender allow list. Hyperbox sends anonymous usage data, never your mail, and you can turn it off ([what it sends](#usage-data)).
+**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. Remote images are blocked until you allow them, for one message, for a sender, or for all mail. Hyperbox sends anonymous usage data, never your mail, and you can turn it off ([what it sends](#usage-data)).
 
-**AI agents, on your terms.** Claude Code, Codex, Cursor and other MCP clients on your computer can search, read and organize your mail and calendar, with the access you give each agent in each account. It is off until you turn it on. Nothing goes to other people without you ([ADR 0023](docs/adr/0023-mcp-server-and-agent-access.md)).
+**AI agents, on your terms.** Hyperbox has a built-in MCP server. Claude Code, Codex, Cursor and other MCP clients on your computer can search and read your mail, read PDF and text attachments, save attachments to your Downloads folder, organize threads, write drafts, and see and add events. Ask your agent "find this month's invoices and save the PDFs", and it does. You choose what each agent can do in each account, and Recent activity shows what it did, with Undo. It is off until you turn it on. Nothing goes to other people without you ([how to connect an agent](docs/guide.md#ai-agents), [ADR 0023](docs/adr/0023-mcp-server-and-agent-access.md)).
 
 **At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes), or uses one of 10 stock themes (Catppuccin, Nord, Tokyo Night and others). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
 
@@ -274,7 +274,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 
 | Document | Content |
 | --- | --- |
-| [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
+| [User guide](docs/guide.md) | Google Calendar, AI agents (MCP), sender photos, notifications, the system theme. |
 | [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, and a source install. |
 | [Release](docs/release.md) | How a release (Linux and macOS) is built and published: the secrets, the tag, the AUR. |
 | [Report a bug](docs/bug-report.md) | What to put in a bug report, where the log and crash files are, and what to remove first. |

@@ -1,8 +1,8 @@
 //! HTML mail for the reader's web views (docs/adr/0007): which bodies need a view, whether a body
 //! asks for remote images, and the document a view loads. The web view's settings turn off
 //! JavaScript and navigation; the content policy here is the second lock: nothing but images
-//! loads from the network, and with remote images blocked (a setting, off by default: owner
-//! decision 2026-11-11) not even those.
+//! loads from the network, and with remote images blocked (a setting, on by default since
+//! 2026-12-13: a tracking pixel would load before anyone could turn it on) not even those.
 
 use hyperbox_core::contract::model::MessageBody;
 

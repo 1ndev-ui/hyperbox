@@ -101,7 +101,7 @@ QtObject {
         }
         s.booking_desktop_notify = flag(booking, "notify", true)
         // Privacy
-        s.remote_images = !flag(privacy, "blockRemoteImages", false)
+        s.remote_images = !flag(privacy, "blockRemoteImages", true)
         s.remote_image_senders = size(jsonOf(privacy, "imagesFrom", []))
         s.gravatar = flag(privacy, "gravatar", false)
         s.company_logos = flag(privacy, "companyLogos", false)

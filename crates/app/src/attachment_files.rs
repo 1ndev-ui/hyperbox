@@ -16,6 +16,8 @@ pub mod qobject {
         fn hyperbox_app_copy_file(path: &QString, image: bool);
         include!("attachment_cache.h");
         fn hyperbox_app_thumbnail(path: &QString, pdf: bool) -> Vec<u8>;
+        fn hyperbox_app_pdf_text(path: &QString, max_chars: usize) -> String;
+        fn hyperbox_app_download_dir() -> QString;
         fn hyperbox_app_watch_input();
         fn hyperbox_app_quiet_ms() -> u64;
     }
@@ -794,8 +796,21 @@ fn mail_view(path: &Path, raw: &[u8]) -> Option<MailView> {
     })
 }
 
+/// The text of a PDF file, at most about `max_chars` characters; empty for a scan or a locked
+/// file. Blocking.
+pub(crate) fn pdf_text(path: &Path, max_chars: usize) -> String {
+    qobject::hyperbox_app_pdf_text(&QString::from(path.to_string_lossy().as_ref()), max_chars)
+}
+
+/// The person's Downloads folder, if the system has one.
+pub(crate) fn download_dir() -> Option<PathBuf> {
+    let dir = qobject::hyperbox_app_download_dir().to_string();
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
+}
+
 /// Save all never overwrites a file, including during concurrent saves of duplicate names.
-fn save_in_folder(source: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
+/// Returns the path it wrote.
+pub(crate) fn save_in_folder(source: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let mut source = std::fs::File::open(source)?;
     loop {
         let target = free_name(dir, name);
@@ -811,7 +826,7 @@ fn save_in_folder(source: &Path, dir: &Path, name: &str) -> std::io::Result<()> 
                     let _ = std::fs::remove_file(target);
                     return Err(error);
                 }
-                return Ok(());
+                return Ok(target);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
@@ -978,6 +993,20 @@ mod tests {
         assert_eq!(free_name(&tmp, "README"), tmp.join("README (1)"));
         assert_eq!(free_name(&tmp, "../x.txt"), tmp.join("x.txt"));
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn reads_the_text_of_a_pdf_and_nothing_from_a_broken_one() {
+        let lease = Path::new(env!("CARGO_MANIFEST_DIR")).join("../demo/files/lease-2027.pdf");
+        let text = pdf_text(&lease, 100_000);
+        assert!(text.contains("Lease renewal 2027"), "{text}");
+        assert!(text.contains("1,450 EUR per month"), "{text}");
+
+        let tmp =
+            std::env::temp_dir().join(format!("hyperbox-pdf-text-{}.pdf", std::process::id()));
+        std::fs::write(&tmp, b"%PDF-1.7 not a document").unwrap();
+        assert_eq!(pdf_text(&tmp, 100_000), "");
+        std::fs::remove_file(&tmp).unwrap();
     }
 
     #[test]

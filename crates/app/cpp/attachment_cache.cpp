@@ -7,10 +7,12 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QEvent>
 #include <QtCore/QObject>
+#include <QtCore/QStandardPaths>
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtPdf/QPdfDocument>
+#include <QtPdf/QPdfSelection>
 
 namespace {
 
@@ -102,6 +104,26 @@ protected:
 rust::Vec<std::uint8_t> hyperbox_app_thumbnail(const QString &path, bool pdf)
 {
     return png(pdf ? pdf_thumbnail(path) : image_thumbnail(path));
+}
+
+rust::String hyperbox_app_pdf_text(const QString &path, std::size_t max_chars)
+{
+    QPdfDocument document;
+    if (document.load(path) != QPdfDocument::Error::None)
+        return {};
+    QString text;
+    for (int page = 0; page < document.pageCount() && std::size_t(text.size()) < max_chars; ++page) {
+        if (page > 0)
+            text += QStringLiteral("\n\f\n");
+        text += document.getAllText(page).text();
+    }
+    const QByteArray utf8 = text.toUtf8();
+    return rust::String(utf8.constData(), std::size_t(utf8.size()));
+}
+
+QString hyperbox_app_download_dir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
 }
 
 void hyperbox_app_watch_input()

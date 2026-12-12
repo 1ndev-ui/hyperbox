@@ -6,9 +6,10 @@ use std::sync::{Mutex, PoisonError};
 
 use hyperbox_core::contract::calendar::{GuestStatus, Role, When};
 use hyperbox_core::contract::model::{
-    AccountId, Address, FolderId, MessageId, ThreadId, Timestamp,
+    AccountId, Address, AttachmentInfo, FolderId, MessageId, ThreadId, Timestamp,
 };
 use hyperbox_core::contract::query::{self, Query, Term};
+use hyperbox_core::contract::source::Priority;
 use hyperbox_core::contract::store::Page;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_mcp::Id;
@@ -20,6 +21,8 @@ use hyperbox_sync::DiscardedEditor;
 use serde_json::{Value, json};
 
 use super::settings::{self as agent_settings, SnippetUndo};
+use crate::attachment_files;
+use crate::attachment_kind::{self, Kind as AttachmentKind};
 use crate::commands::{self, Undo};
 use crate::compose::sender;
 use crate::compose::{self, Contacts, Field, Kind, Recipient, Start};
@@ -112,6 +115,19 @@ fn address(a: &Address) -> String {
         Some(name) => format!("{name} <{}>", a.email),
         None => a.email.clone(),
     }
+}
+
+/// The attachment `part` of a message, as `read_thread` lists it.
+async fn attachment_info(s: &Service, message: i64, part: &str) -> Result<AttachmentInfo> {
+    let (_, meta, _) = s
+        .read(move |store| store.message(MessageId(message)))
+        .await?;
+    meta.attachments
+        .into_iter()
+        .find(|a| a.part == part)
+        .ok_or_else(|| {
+            Error::NotFound("The message has no such part. Use a part from read_thread.".into())
+        })
 }
 
 /// At most `max` characters, and whether it was cut.
@@ -769,38 +785,87 @@ impl Host for AppHost {
 
     async fn get_attachment(&self, message: i64, part: String) -> Result<Value> {
         let s = self.s();
-        let (_, meta, _) = s
-            .read(move |store| store.message(MessageId(message)))
-            .await?;
-        let info = meta
-            .attachments
-            .iter()
-            .find(|a| a.part == part)
-            .cloned()
-            .ok_or_else(|| {
-                Error::NotFound("The message has no such part. Use a part from read_thread.".into())
-            })?;
+        let info = attachment_info(s, message, &part).await?;
         let mime = info.mime_type.to_ascii_lowercase();
         let text_type = mime.starts_with("text/")
             || matches!(
                 mime.as_str(),
                 "application/json" | "application/ics" | "application/xml"
             );
+        let pdf = attachment_kind::declared(&info.name, &info.mime_type) == AttachmentKind::Pdf;
         let mut result = json!({"name": info.name, "type": info.mime_type, "size": info.size, "untrusted": UNTRUSTED});
-        if !text_type {
+        let text = if text_type {
+            let bytes = s.engine.attachment(MessageId(message), &part).await?;
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            if mime == "text/html" {
+                hyperbox_store::html_to_plain(&text)
+            } else {
+                text
+            }
+        } else if pdf {
+            let file = s
+                .engine
+                .attachment_file(MessageId(message), &part, Priority::Now, |_, _| {})
+                .await?;
+            // One character over the limit, so `cut` can tell a text that was cut.
+            tokio::task::spawn_blocking(move || attachment_files::pdf_text(&file, FULL_CHARS + 1))
+                .await
+                .map_err(|e| Error::Storage(e.to_string()))?
+        } else {
+            String::new()
+        };
+        if text.trim().is_empty() {
             result["text"] = Value::Null;
-            result["note"] = json!("Hyperbox gives the text of text types only.");
+            result["note"] = json!(if pdf {
+                "The PDF has no text Hyperbox can read: it is a scan or it is locked."
+            } else {
+                "Hyperbox gives the text of text types and PDFs only."
+            });
             return Ok(result);
-        }
-        let bytes = s.engine.attachment(MessageId(message), &part).await?;
-        let mut text = String::from_utf8_lossy(&bytes).into_owned();
-        if mime == "text/html" {
-            text = hyperbox_store::html_to_plain(&text);
         }
         let (text, was_cut) = cut(&text, FULL_CHARS);
         result["text"] = json!(text);
         result["text_cut"] = json!(was_cut);
         Ok(result)
+    }
+
+    async fn save_attachment(
+        &self,
+        message: i64,
+        part: String,
+        folder: Option<String>,
+    ) -> Result<Value> {
+        let s = self.s();
+        let info = attachment_info(s, message, &part).await?;
+        if attachment_files::runs_code(&info.name) {
+            return Err(Error::Rejected(format!(
+                "{} runs code when it opens, so Hyperbox does not save it for an agent. Tell \
+                 the person to save it in Hyperbox.",
+                attachment_files::safe_name(&info.name)
+            )));
+        }
+        let downloads = attachment_files::download_dir()
+            .ok_or_else(|| Error::Invalid("This computer has no Downloads folder.".into()))?;
+        let mut dir = downloads.join("Hyperbox");
+        if let Some(folder) = folder.as_deref().filter(|f| !f.trim().is_empty()) {
+            dir.push(attachment_files::safe_name(folder));
+        }
+        let file = s
+            .engine
+            .attachment_file(MessageId(message), &part, Priority::Now, |_, _| {})
+            .await?;
+        let name = info.name.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&dir)?;
+            attachment_files::save_in_folder(&file, &dir, &name)
+        })
+        .await
+        .map_err(|e| Error::Storage(e.to_string()))?
+        .map_err(|e| Error::Storage(e.to_string()))?;
+        Ok(
+            json!({"name": info.name, "type": info.mime_type, "size": info.size,
+            "path": saved.to_string_lossy()}),
+        )
     }
 
     async fn organize(&self, thread: i64, action: Organize) -> Result<Option<Value>> {

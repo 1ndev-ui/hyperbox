@@ -147,6 +147,16 @@ impl<H: Host> Hub<H> {
                 let part = a.str("part")?.unwrap_or_default();
                 Ok(self.host.get_attachment(n, part).await?)
             }
+            "save_attachment" => {
+                let message = a.id("message", |id| matches!(id, Id::Message(_)))?;
+                self.check(&agent, &message, Action::Read).await?;
+                let Id::Message(n) = message else {
+                    unreachable!()
+                };
+                let part = a.str("part")?.unwrap_or_default();
+                let folder = a.str("folder")?;
+                Ok(self.host.save_attachment(n, part, folder).await?)
+            }
             "organize_threads" => self.organize(&agent, &a).await,
             "undo" => {
                 let id = a.id("undo", |id| matches!(id, Id::Activity(_)))?;

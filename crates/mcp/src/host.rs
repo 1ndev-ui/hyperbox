@@ -180,11 +180,20 @@ pub trait Host: Send + Sync + 'static {
         limit: u32,
     ) -> impl Future<Output = Result<Value>> + Send;
 
-    /// The text of an attachment of a safe type, cut at a size.
+    /// The text of an attachment of a text type or a PDF, cut at a size.
     fn get_attachment(
         &self,
         message: i64,
         part: String,
+    ) -> impl Future<Output = Result<Value>> + Send;
+
+    /// Saves a copy of an attachment in Hyperbox's folder in Downloads (or in `folder` there),
+    /// never over a file, and gives its path.
+    fn save_attachment(
+        &self,
+        message: i64,
+        part: String,
+        folder: Option<String>,
     ) -> impl Future<Output = Result<Value>> + Send;
 
     /// One Thread; its undo steps (a list) reverse exactly what changed.

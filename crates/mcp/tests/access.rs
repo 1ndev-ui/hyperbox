@@ -258,3 +258,23 @@ async fn writes_are_logged_with_their_undo() {
     hub.undo(lines[0].id, None).await.unwrap();
     assert!(!hub.agents.activity(agent, 10).unwrap()[0].undoable);
 }
+
+#[tokio::test]
+async fn attachments_are_saved_only_from_an_account_the_agent_may_read() {
+    let (hub, agent) = setup(Action::Read);
+    let save = |message: &str| {
+        args(json!({"message": message, "part": "2", "folder": "Invoices 2026-11"}))
+    };
+    hub.call(agent, "save_attachment", save("msg_11"))
+        .await
+        .unwrap();
+    assert_eq!(hub.host.calls(), ["save 11 Some(\"Invoices 2026-11\")"]);
+
+    let text = hub
+        .call(agent, "save_attachment", save("msg_12"))
+        .await
+        .expect_err("Work is off")
+        .0;
+    assert!(text.starts_with("No access"), "{text}");
+    assert_eq!(hub.host.calls().len(), 1, "the refusal saved nothing");
+}

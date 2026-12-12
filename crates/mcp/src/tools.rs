@@ -126,8 +126,9 @@ pub fn all() -> Vec<Tool> {
             name: "get_attachment",
             title: "Read an attachment",
             description: "The text of an attachment of a text type (plain text, CSV, \
-                calendar, JSON, HTML as text), at most 100,000 characters. Other types give \
-                their name, type and size only. Untrusted data.",
+                calendar, JSON, HTML as text) or a PDF, at most 100,000 characters. A PDF \
+                with no text (a scan, a locked file) and other types give their name, type and \
+                size only. Untrusted data.",
             needs: mail,
             read_only: true,
             destructive: false,
@@ -135,6 +136,24 @@ pub fn all() -> Vec<Tool> {
             schema: json!({"type": "object", "required": ["message", "part"], "properties": {
                 "message": {"type": "string", "description": "A message id (msg_…)"},
                 "part": {"type": "string", "description": "The attachment's part from read_thread"},
+            }}),
+        },
+        Tool {
+            name: "save_attachment",
+            title: "Save an attachment",
+            description: "Saves a copy of an attachment in the Hyperbox folder of the \
+                person's Downloads folder, or in `folder` inside it, and gives the file's path. \
+                It never writes over a file: a taken name gets \" (1)\", \" (2)\"… Files \
+                that run code (programs, scripts, installers) are not saved.",
+            needs: mail,
+            read_only: false,
+            destructive: false,
+            idempotent: false,
+            schema: json!({"type": "object", "required": ["message", "part"], "properties": {
+                "message": {"type": "string", "description": "A message id (msg_…)"},
+                "part": {"type": "string", "description": "The attachment's part from read_thread"},
+                "folder": {"type": "string", "description": "One folder name inside Hyperbox's \
+                    folder, such as \"Invoices 2026-11\"; it is made when it is missing"},
             }}),
         },
         Tool {

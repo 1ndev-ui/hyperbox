@@ -116,6 +116,16 @@ impl Host for FakeHost {
         Ok(json!({}))
     }
 
+    async fn save_attachment(
+        &self,
+        message: i64,
+        _part: String,
+        folder: Option<String>,
+    ) -> Result<Value> {
+        self.record(format!("save {message} {folder:?}"));
+        Ok(json!({}))
+    }
+
     async fn organize(&self, thread: i64, action: Organize) -> Result<Option<Value>> {
         if thread == 91 {
             return Err(Error::Rejected("The server refused it.".into()));

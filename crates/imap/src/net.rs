@@ -246,8 +246,8 @@ pub(crate) struct Conn {
     io: BufReader<Stream>,
     host: String,
     tls: Arc<ClientConfig>,
-    /// The ALPN protocol id (RFC 7301): `imap` or `smtp`.
-    alpn: &'static [u8],
+    /// The ALPN protocol id (RFC 7301) to offer, if any.
+    alpn: Option<&'static [u8]>,
     budget: usize,
     /// The client stopped reading in the middle of an answer that was too large: the next bytes
     /// are the rest of it, so this connection gives no more answers (`too_large`).
@@ -258,7 +258,7 @@ impl Conn {
     pub(crate) async fn open(
         server: &Server,
         tls: Arc<ClientConfig>,
-        alpn: &'static [u8],
+        alpn: Option<&'static [u8]>,
     ) -> Result<Self> {
         let address = (server.host.as_str(), server.port);
         let tcp = timeout(CONNECT_TIMEOUT, TcpStream::connect(address))
@@ -306,7 +306,7 @@ impl Conn {
             return Err(Error::Rejected(format!("{host}: TLS is already on")));
         };
         let mut config = (*tls).clone();
-        config.alpn_protocols = vec![alpn.to_vec()];
+        config.alpn_protocols = alpn.into_iter().map(<[u8]>::to_vec).collect();
         let stream = timeout(
             CONNECT_TIMEOUT,
             TlsConnector::from(Arc::new(config)).connect(name, tcp),

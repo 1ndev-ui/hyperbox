@@ -231,7 +231,7 @@ impl Session {
         limits: Arc<Limits>,
     ) -> Result<(Self, bool)> {
         let mut session = Self {
-            conn: Conn::open(server, tls, b"imap").await?,
+            conn: Conn::open(server, tls, Some(b"imap")).await?,
             next_tag: 1,
             capabilities: Vec::new(),
             use_gmail: false,

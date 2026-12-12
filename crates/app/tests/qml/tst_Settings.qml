@@ -204,15 +204,13 @@ Item {
               then: () => test.nav("Privacy") },
             { what: "Privacy shows", until: () => test.settings.section === "Privacy" && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {
-                  check(test.pages.remoteImages.checked && !test.settings.privacy.blockRemoteImages, "remote images load by default")
+                  check(!test.pages.remoteImages.checked && test.settings.privacy.blockRemoteImages && test.shell.blockRemoteImages, "remote images are blocked by default")
+                  check(!!test.findBy(test.pages.privacyPage ?? test.pages, c => c.text === "Hyperbox blocks them. A message offers “Show images”."), "the row says what happens")
                   test.click(test.pages.remoteImages)
               } },
-            { what: "Load remote images turns off: Hyperbox blocks them", until: () => test.settings.privacy.blockRemoteImages && test.shell.blockRemoteImages,
-              then: () => {
-                  check(!!test.findBy(test.pages.privacyPage ?? test.pages, c => c.text === "Hyperbox blocks them. A message offers “Show images”."), "the row says what happens now")
-                  test.click(test.pages.remoteImages)
-              } },
-            { what: "remote images load again", until: () => !test.settings.privacy.blockRemoteImages,
+            { what: "Load remote images turns on", until: () => !test.settings.privacy.blockRemoteImages && !test.shell.blockRemoteImages,
+              then: () => test.click(test.pages.remoteImages) },
+            { what: "remote images are blocked again", until: () => test.settings.privacy.blockRemoteImages,
               then: () => test.click(test.named("gravatarSwitch")) },
             { what: "Gravatar photos turn on", until: () => test.settings.privacy.gravatar,
               then: () => test.click(test.named("gravatarSwitch")) },

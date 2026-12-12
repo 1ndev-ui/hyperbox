@@ -198,7 +198,9 @@ Window {
         id: privacySettings
         location: AppInfo.settingsFile
         category: "privacy"
-        property bool blockRemoteImages: false
+        // Blocked until the person allows them: a tracking pixel in the first newsletter would
+        // load before anyone could turn this on.
+        property bool blockRemoteImages: true
         property bool gravatar: false
         property bool companyLogos: false
     }

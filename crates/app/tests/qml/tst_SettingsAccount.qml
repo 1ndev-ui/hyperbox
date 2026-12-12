@@ -138,20 +138,20 @@ Item {
                   check(test.pages.windowControl.value === "90", "the Select shows 90 days")
                   const note = test.findBy(test.pages.accountList.parent.parent.parent, c => c.note !== undefined && c.note !== "")
                   check(note && note.note === "Hyperbox uses 90 days from its next start. You do not need to do anything.", "a note says when it applies: " + (note && note.note))
-                  check(!test.shell.blockRemoteImages, "remote images show by default")
+                  check(test.shell.blockRemoteImages, "remote images are blocked by default")
                   test.pages.openSection("Privacy")
               } },
             { what: "Privacy shows", until: () => test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => test.click(test.pages.remoteImages) },
-            { what: "Load remote images off reaches the reader", until: () => test.shell.blockRemoteImages,
+            { what: "Load remote images on reaches the reader", until: () => !test.shell.blockRemoteImages,
               then: () => {
-                  check(!test.pages.remoteImages.checked, "the switch is off")
+                  check(test.pages.remoteImages.checked, "the switch is on")
                   // Back to the defaults, for the next test in the same settings folder.
                   test.click(test.pages.remoteImages)
                   test.settings.appearance.density = "compact"
                   test.settings.appearance.motion = "system"
               } },
-            { what: "the defaults are back", until: () => !test.shell.blockRemoteImages && test.shell.listPane.density === "compact",
+            { what: "the defaults are back", until: () => test.shell.blockRemoteImages && test.shell.listPane.density === "compact",
               then: () => {} },
         ]
     }

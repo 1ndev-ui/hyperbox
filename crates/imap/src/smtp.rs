@@ -255,7 +255,10 @@ struct Reply {
 impl Client {
     async fn connect(server: &Server, tls: Arc<ClientConfig>) -> Result<Self> {
         let mut client = Self {
-            conn: Conn::open(server, tls, b"smtp").await?,
+            // No ALPN: some TLS proxies (Hetzner's mail.your-server.de) answer an `smtp` offer
+            // with a broken extension, and the handshake fails. A retry without it would not
+            // help against cross-protocol attacks either, as an attacker could force the retry.
+            conn: Conn::open(server, tls, None).await?,
             extensions: Vec::new(),
         };
         client.expect(220, "greeting").await?;

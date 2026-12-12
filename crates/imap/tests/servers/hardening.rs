@@ -483,7 +483,7 @@ async fn a_server_that_never_stops_talking_is_refused() {
 }
 
 #[tokio::test]
-async fn alpn_names_the_protocol() {
+async fn alpn_names_imap_and_smtp_offers_none() {
     let world = World::new(PLAIN).await;
     world.source().folders().await.unwrap();
     assert_eq!(world.imap.lock().alpn, [Some(b"imap".to_vec())]);
@@ -495,7 +495,7 @@ async fn alpn_names_the_protocol() {
         .send(raw, None)
         .await
         .unwrap();
-    assert_eq!(smtp.lock().alpn, [Some(b"smtp".to_vec())]);
+    assert_eq!(smtp.lock().alpn, [None]);
 }
 
 #[tokio::test]

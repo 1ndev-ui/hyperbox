@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS." width="880">
+    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS. Under it, the Hyperbox window: the sidebar with three accounts, the Unified Inbox and an open thread." width="880">
   </picture>
 </p>
 
@@ -15,66 +15,120 @@
 </p>
 
 <p align="center">
+  <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#keyboard">Keyboard</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#community">Community</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#how-hyperbox-compares">Compare</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="https://discord.gg/SWndJDP7tn">Discord</a>
 </p>
 
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-inbox.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/light-inbox.png">
-  <img src="docs/images/dark-inbox.png" alt="The Hyperbox window in the Islands layout: the app rail, the sidebar with three accounts, the Unified Inbox, and an open thread with a PDF attachment.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-film.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/light-film.webp">
+  <img src="docs/images/dark-film.webp" alt="The first start of Hyperbox: Add your first account, the address, the provider found, the app password, the checks, Getting your mail, and the Unified Inbox with three accounts.">
 </picture>
 
+<p align="center">Every account in one calm window. A calendar and booking links beside your mail.<br>Your mail stays on your computer.</p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="240"><a href="docs/bench/README.md"><b>17 ms</b></a><br><sub>from a click to an open mail</sub></td>
+    <td align="center" width="240"><a href="docs/adr/0022-mail-pages-drawn-by-the-app.md"><b>No browser inside</b></a><br><sub>HTML mail drawn on the GPU</sub></td>
+    <td align="center" width="240"><b>Offline</b><br><sub>read, write and search on a train</sub></td>
+  </tr>
+</table>
+
+## Install
+
+```sh
+curl -fsSL https://hyperbox.email/install.sh | sh
+```
+
+<sub>Linux x86_64 · macOS on Apple silicon · the app updates itself · `sh -s -- --uninstall` removes it</sub>
+
+<details>
+<summary><b>Arch Linux</b></summary>
 <br>
 
-**Hyperbox** is a hyper fast email client for the modern human, written in Rust. It runs on Linux and macOS. It shows every account in one calm window, with a calendar and booking links beside your mail. It keeps your mail on your computer and works offline. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
+```sh
+yay -S hyperbox-bin
+```
+
+pacman updates it.
+
+</details>
+
+<details>
+<summary><b>AppImage</b> · Ubuntu, Debian, Fedora and others</summary>
+<br>
+
+1. Download the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases).
+2. Make it executable and start it once:
+
+   ```sh
+   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-*-linux-x86_64.AppImage ~/Applications/Hyperbox.AppImage
+   chmod +x ~/Applications/Hyperbox.AppImage && ~/Applications/Hyperbox.AppImage
+   ```
+
+3. Hyperbox is now in your launcher.
+
+No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/install.md#keyring-linux) first.
+
+</details>
+
+<details>
+<summary><b>macOS</b> · DMG</summary>
+<br>
+
+1. Download the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases).
+2. Drag Hyperbox to Applications.
+3. At the first open, macOS cannot verify Hyperbox (it is signed, not notarized). Click **Done**, then **System Settings › Privacy & Security › Open Anyway**. This happens once.
+
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+<br>
+
+Rust 1.89 or later, Qt 6 (Quick, Multimedia), clang and [sccache](https://github.com/mozilla/sccache). On Arch Linux:
+
+```sh
+sudo pacman -S --needed base-devel git clang rustup sqlite \
+    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
+rustup default stable && cargo install sccache --locked
+git clone https://github.com/daedlock/hyperbox.git && cd hyperbox
+cargo run --release -- --demo     # demo accounts first
+```
+
+More: [launcher install](docs/install.md#install-a-source-build-for-your-user) · [dev setup](CONTRIBUTING.md)
+
+</details>
+
+<sub>Every step and every system: [install guide](docs/install.md).</sub>
 
 ## Features
 
-**One inbox for every account.** Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP server in one Unified Inbox. Each account has its own color dot, so you can tell them apart at a glance. Open one account on its own when you need to.
-
-**Local-first.** Hyperbox reads only its local store. An action changes the store first and the server after. Read, write, archive and search on a train; the Outbox sends when you are online again. Made a mistake? Press <kbd>Z</kbd> to undo.
-
-**Search as you type.** Full-text search over all your mail runs locally on SQLite FTS5, so results come with each key you press.
-
-**A calendar next to your mail.** Day, week and month views for Google Calendar, Microsoft 365 and CalDAV calendars. Drag to make an event, add guests and Google Meet, set repeat rules, and answer invitations from the mail that brings them.
-
-**Booking links.** Share one link, and people book a time when you are free. Event types, working hours, questions and approvals are all set in the app.
-
-**Keyboard-capable.** Every action has a key, and <kbd>Ctrl</kbd>+<kbd>K</kbd> opens a command palette for the rest. The keys stay out of the way: they show only in tooltips, menus, the palette and the <kbd>?</kbd> sheet.
-
-**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. Remote images are blocked until you allow them, for one message, for a sender, or for all mail. Hyperbox sends anonymous usage data, never your mail, and you can turn it off ([what it sends](#usage-data)).
-
-**AI agents, on your terms.** Hyperbox has a built-in MCP server. Claude Code, Codex, Cursor and other MCP clients on your computer can search and read your mail, read PDF and text attachments, save attachments to your Downloads folder, organize threads, write drafts, and see and add events. Ask your agent "find this month's invoices and save the PDFs", and it does. You choose what each agent can do in each account, and Recent activity shows what it did, with Undo. It is off until you turn it on. Nothing goes to other people without you ([how to connect an agent](docs/guide.md#ai-agents), [ADR 0023](docs/adr/0023-mcp-server-and-agent-access.md)).
-
-**At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes), or uses one of 10 stock themes (Catppuccin, Nord, Tokyo Night and others). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
-
-## How Hyperbox compares
-
-**Opens a mail in 17 ms, in one process.** Hyperbox lays out HTML mail with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU itself, in the same frames as the rest of the window. Every other client on this list shows mail in a browser engine: Chromium, WebKit or Gecko. ([the measurements](docs/bench/README.md), [why litehtml](docs/adr/0022-mail-pages-drawn-by-the-app.md))
-
-| | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Free and open source |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Hyperbox** | ✅ | ✅ Qt Quick | ✅ | ✅ | ✅ ¹ | ✅ | ✅ | ✅ | ✅ GPL |
-| Thunderbird | ❌ Gecko | ❌ | ✅ | ✅ | paid web service | ✅ | ✅ | ✅ | ✅ |
-| Evolution | ❌ WebKitGTK | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ✅ |
-| KMail | ❌ Qt WebEngine | ✅ Qt Widgets | ✅ | in Kontact | ❌ | ✅ | ✅ | ❌ | ✅ |
-| Geary | ❌ WebKitGTK | ✅ GTK | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
-| Mailspring | ❌ Chromium | ❌ Electron | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| Godwit | ❌ system web view | ✅ ² | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| Superhuman | ❌ Chromium | ❌ Electron | ✅ | ✅ | paid | partly ³ | ❌ | ✅ | ❌ |
-| Spark Desktop | ❌ Chromium | ❌ Electron | ✅ | ✅ | | ❌ ⁴ | ❌ | ✅ | ❌ |
-| Notion Calendar | | ❌ Electron | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Morgen | | ❌ Electron | ❌ | ✅ | paid | ❌ | ✅ | ✅ | ❌ |
-
-<sub>Checked on 2026-12-07 against each app's own site, docs or package. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
+<table>
+  <tr>
+    <td width="50%" valign="top"><b>One inbox for every account</b><br>Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP server, each with its own color.</td>
+    <td width="50%" valign="top"><b>Local-first</b><br>Every action changes your computer first and the server after. Press <kbd>Z</kbd> to undo.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Search as you type</b><br>Full-text search over all your mail, on your computer, with each key.</td>
+    <td valign="top"><b>Calendar and booking links</b><br>Google, Microsoft 365 and CalDAV calendars, and one link where people book your free time.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>AI agents, on your terms</b><br>A built-in MCP server for Claude Code, Codex and Cursor, with access per account and Undo. <a href="docs/guide.md#ai-agents">Connect an agent</a></td>
+    <td valign="top"><b>Private by design</b><br>No scripts in mail, remote images blocked until you allow them, tokens in the system keyring.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>At home on your desktop</b><br>Your desktop's accent color, light and dark mode, 10 themes, native Wayland, a tray icon.</td>
+    <td valign="top"><b>Every action has a key</b><br><kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette, and <kbd>?</kbd> shows every shortcut.</td>
+  </tr>
+</table>
 
 ## Screenshots
 
@@ -117,9 +171,31 @@
   </tr>
 </table>
 
-The screenshots use the demo accounts (`--demo`) and switch with your GitHub theme. They are rendered from the running app by [`crates/app/tests/capture/Readme.qml`](crates/app/tests/capture/Readme.qml).
+## How Hyperbox compares
 
-## Accounts
+The others show mail in a browser engine. Hyperbox draws it on the GPU itself, with [litehtml](https://github.com/litehtml/litehtml).
+
+| | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Free and open source |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Hyperbox** | ✅ | ✅ Qt Quick | ✅ | ✅ | ✅ ¹ | ✅ | ✅ | ✅ | ✅ GPL |
+| Thunderbird | ❌ Gecko | ❌ | ✅ | ✅ | paid web service | ✅ | ✅ | ✅ | ✅ |
+| Evolution | ❌ WebKitGTK | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| KMail | ❌ Qt WebEngine | ✅ Qt Widgets | ✅ | in Kontact | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Geary | ❌ WebKitGTK | ✅ GTK | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Mailspring | ❌ Chromium | ❌ Electron | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Godwit | ❌ system web view | ✅ ² | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Superhuman | ❌ Chromium | ❌ Electron | ✅ | ✅ | paid | partly ³ | ❌ | ✅ | ❌ |
+| Spark Desktop | ❌ Chromium | ❌ Electron | ✅ | ✅ | | ❌ ⁴ | ❌ | ✅ | ❌ |
+| Notion Calendar | | ❌ Electron | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Morgen | | ❌ Electron | ❌ | ✅ | paid | ❌ | ✅ | ✅ | ❌ |
+
+<sub>Checked on 2026-12-07 against each app's own site, docs or package. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
+
+## More
+
+<details>
+<summary><b>Accounts and providers</b></summary>
+<br>
 
 | Provider | Sign-in | Mail | Calendar |
 | --- | --- | --- | --- |
@@ -133,114 +209,11 @@ The screenshots use the demo accounts (`--demo`) and switch with your GitHub the
 
 Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records.
 
-## Usage data
+</details>
 
-Hyperbox sends anonymous usage data, so its developer can see which features people use and what breaks. It never sends your mail. Turn it off in **Settings › General › Send anonymous usage data**; the first start tells you where the switch is. Set `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1` in your environment, and Hyperbox sends nothing at all.
-
-What it sends:
-- the app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker;
-- a random install ID, linked to no account (turn the switch off and on, and you get a new one);
-- your country (the server reads it, then drops your IP address);
-- the type of each account you add (Gmail, Microsoft, IMAP), never its address or domain;
-- which features you use, as counts per day;
-- the start time, sync times, crashes, hangs and error types, never error text. A crash, a hang or a panic goes with its stack: the code addresses of the functions that ran, the libraries that hold them (file name and build ID), the names of library functions and the last events before it, never memory contents. An error goes with its place in Hyperbox's code.
-
-It never sends an address, a name, a subject, mail text, search words, a folder name, a calendar event, a file name or a URL. Every event is a typed value in the code, so the app cannot send anything else, and the usage data server drops any field it does not know. The events wait in a queue and go in small batches, one or two requests on a normal day. Debug builds and `--demo` send nothing. The full list is in [ADR 0026](docs/adr/0026-usage-analytics.md).
-
-## Install
-
-Hyperbox runs on Linux (x86_64) and on macOS (Apple silicon). Install it for your user with one line:
-
-```sh
-curl -fsSL https://hyperbox.email/install.sh | sh
-```
-
-On Linux it downloads the AppImage of the latest release, checks it against the release's `SHA256SUMS`, adds Hyperbox to your launcher, and tells you each step your system needs (FUSE, the AppArmor profile on Ubuntu 23.10 and later, your `PATH`). On a Mac it downloads the DMG, checks it, and copies Hyperbox to Applications. The app then updates itself. Run it again to repair; `sh -s -- --uninstall` removes it.
-
-- **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR); pacman updates it.
-- **By hand:** the AppImage or the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases). Make the AppImage executable and start it once; it adds itself to your launcher. Drag the DMG's Hyperbox to Applications.
-- **The first open on a Mac:** Hyperbox is signed, but not notarized by Apple. The one-line installer opens it with no prompt. A DMG from the browser gets the download quarantine: at the first open macOS says it cannot verify Hyperbox. Click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway**, and open Hyperbox again. This happens once; its updates do not ask again.
-- **Tiling window managers** (Sway, Hyprland, i3): start a Secret Service keyring (gnome-keyring or KeePassXC) before you add an account.
-
-The steps for each system are in [docs/install.md](docs/install.md). A Windows package is planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).
-
-## Build from source
-
-### 1. Install the dependencies
-
-You need Rust 1.89 or later, Qt 6 with Qt Quick, Qt Multimedia (it plays attachments), and clang. On Arch Linux:
-
-```sh
-sudo pacman -S --needed base-devel git clang rustup sqlite \
-    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
-rustup default stable
-```
-
-On other systems, install the same Qt 6 modules from your package manager. Optional: the `libebook-1.2` development files let Hyperbox show photos from your Evolution address books.
-
-The build uses [sccache](https://github.com/mozilla/sccache) to share compiled crates between builds. Install it with `cargo install sccache --locked`, or build without it: `export CARGO_BUILD_RUSTC_WRAPPER=""`.
-
-### 2. Build and run
-
-```sh
-git clone https://github.com/daedlock/hyperbox.git
-cd hyperbox
-cargo run --release -- --demo     # try it with demo accounts first
-cargo run --release               # then with your own mail
-```
-
-`--demo` shows demo accounts and never touches your real data. The first build compiles Qt bindings and takes several minutes.
-
-### 3. Install for your user
-
-To start Hyperbox from your launcher and get notifications and the tray icon, install the binary, the desktop entry, the D-Bus service and the icons as [docs/install.md](docs/install.md#install-a-source-build-for-your-user) shows.
-
-### Develop beside an installed Hyperbox
-
-A debug build (`cargo run`, `tools/hb.py run`) is the **Devel profile**: a separate app that runs at the same time as an installed Hyperbox and never reads or changes its data.
-
-| | Release build | Debug build (Devel profile) |
-| --- | --- | --- |
-| App ID, D-Bus name, Wayland app ID | `email.hyperbox.Hyperbox` | `email.hyperbox.Hyperbox.Devel` |
-| Home folder: settings, mail, caches, client files | `~/.hyperbox` | `~/.hyperbox-devel` |
-| Keyring items | `application=hyperbox` | `application=hyperbox-devel` |
-
-Each profile keeps every file in its home folder, on every platform (`%USERPROFILE%\.hyperbox` on Windows):
-
-```
-~/.hyperbox/
-├── settings.conf       the app's settings (INI)
-├── google.env          optional OAuth clients (mode 600)
-├── microsoft.env
-├── material.json       optional Material palette (matugen)
-├── mail.sqlite         the mail store, with its -wal and -shm files
-├── queue.sqlite        changes that wait for the server
-├── booking.json
-├── spelling-words.txt  words added with "Add to dictionary", one per line
-├── attachments/        downloaded attachments
-├── cache/avatars/      sender photos
-├── opened/             files opened in another app, cleared at each start
-└── launcher.sock       the running app's launch socket
-```
-
-Only the keyring items and the desktop's launcher files (the desktop entry, the D-Bus service and the icons in `~/.local/share`) are outside it. A build from before 2026-11-30 kept the files in `~/.local/share/Hyperbox`, `~/.config/Hyperbox` and `~/.config/hyperbox`; Hyperbox does not move them. `HYPERBOX_HOME=<folder>` (an absolute path) names another home folder.
-
-Set `HYPERBOX_PROFILE` in `.env` (or in the build environment) to choose another profile: a name (letters, digits, `_`) such as `HYPERBOX_PROFILE=Test2` gives a second separate copy, and `HYPERBOX_PROFILE=release` makes any build the release app. Rebuild after a change. Each profile has its own OAuth client files and Material palette. A dev profile installs its own launcher files at each start (the desktop entry "Hyperbox (Devel)", its D-Bus service file and the dev icon: the app icon with a "DEV" pill, `crates/desktop/data/icons/dev/`), so the launcher and the taskbar tell it from the release app; the entry runs the build that started last. Its window shows a "DEV" badge at the foot of the app rail. Notifications and the tray still show the release app's icon. `HYPERBOX_DATA_DIR=<folder>` still points any profile at another data folder (for example, a copy of real mail).
-
-### Sign-in clients for source builds
-
-Google and Microsoft sign-in need an OAuth client. The release packages have one built in. For a source build, copy `.env.example` to `.env` and fill in your own client: the build reads it, and `tools/slot.py` copies it to each build slot. Rebuild after a change. Hyperbox also reads the same names from the environment, or from a private file (mode 600) in the profile's home folder (`~/.hyperbox/`, or `~/.hyperbox-devel/` for a debug build), at run time; these come before the built-in client:
-
-| Provider | File | Keys |
-| --- | --- | --- |
-| Google | `google.env` | `HYPERBOX_GOOGLE_CLIENT_ID`, `HYPERBOX_GOOGLE_CLIENT_SECRET` |
-| Microsoft | `microsoft.env` | `HYPERBOX_MICROSOFT_CLIENT_ID` |
-
-Make a "Desktop app" client in your own Google Cloud project (enable the Gmail API and the Google Calendar API), or a public client in Microsoft Entra. Accounts with an app password need no client.
-
-## Keyboard
-
-Press <kbd>?</kbd> in the app to see every shortcut.
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+<br>
 
 | Navigate | | Act | | Write | |
 | --- | --- | --- | --- | --- | --- |
@@ -251,24 +224,32 @@ Press <kbd>?</kbd> in the app to see every shortcut.
 | Go to account 1–9 | <kbd>G</kbd> <kbd>1</kbd>–<kbd>9</kbd> | Delete | <kbd>#</kbd> | Send | <kbd>Ctrl</kbd> <kbd>Enter</kbd> |
 | Mail / calendar | <kbd>G</kbd> <kbd>M</kbd> · <kbd>G</kbd> <kbd>C</kbd> | Undo | <kbd>Z</kbd> | Settings | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
-## Architecture
+Press <kbd>?</kbd> in the app to see every shortcut.
 
-```mermaid
-flowchart LR
-    UI["QML UI<br/><sub>Hyperbox.Ui kit · screens</sub>"] <-->|cxx-qt bridge| APP["App<br/><sub>Rust</sub>"]
-    APP --> STORE[("Local store<br/><sub>SQLite · FTS5</sub>")]
-    APP --> SYNC["Sync engine<br/><sub>queue · retry · cursors</sub>"]
-    SYNC --> STORE
-    SYNC --> B["Backends<br/><sub>IMAP · SMTP · Gmail · Graph · CalDAV</sub>"]
-    B --> NET["Providers' servers"]
-```
+</details>
 
-- **The UI reads only the local store.** The sync engine brings server changes into the store and sends queued actions out, with retry and backoff. A backend never sleeps, retries or stores: the engine owns every policy.
-- **Rust core, thin bridge.** The mail core, the store, sync and every protocol are plain Rust crates with no Qt. A thin [cxx-qt](https://github.com/KDAB/cxx-qt) bridge connects them to QML.
-- **Every frame on time.** Qt Quick renders on the GPU through RHI with the threaded render loop. Blocking work never runs on the GUI thread.
-- **HTML mail drawn by the app.** A small HTML and CSS engine ([litehtml](https://github.com/litehtml/litehtml)) lays out each mail, and Qt Quick draws it: no browser, no script, no process per message ([ADR 0022](docs/adr/0022-mail-pages-drawn-by-the-app.md)).
+<a name="usage-data"></a>
+<details>
+<summary><b>Usage data: what Hyperbox sends</b></summary>
+<br>
 
-The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate map is in [CONTRIBUTING.md](CONTRIBUTING.md#the-repository).
+Anonymous usage data shows which features people use and what breaks. Never your mail.
+
+**Turn it off:** Settings › General › Send anonymous usage data. With `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1`, Hyperbox sends nothing at all. Debug builds and `--demo` send nothing.
+
+**It sends:**
+- the app version, the system (OS, version, architecture, desktop, screen scale, GPU maker);
+- a random install ID, linked to no account;
+- your country (the server drops your IP address);
+- the type of each account (Gmail, Microsoft, IMAP), never its address;
+- feature use, as counts per day;
+- start and sync times, crashes, hangs and error types, with code addresses, never memory or error text.
+
+**It never sends:** addresses, names, subjects, mail text, search words, folder names, events, file names or URLs.
+
+Every event is a typed value in the code, and the server drops any field it does not know. The full list: [ADR 0026](docs/adr/0026-usage-analytics.md).
+
+</details>
 
 ## Documentation
 
@@ -283,17 +264,12 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
 
-## How Hyperbox is made
+## Community and support
 
-Hyperbox is made by one developer with Claude Code agents, and most of the code is written by the agents: 326 of the 348 commits name Claude as co-author. The agents work from written rules ([CLAUDE.md](CLAUDE.md)), the decisions in [`docs/adr/`](docs/adr/), and typed contracts between the crates. Changes go through pull requests that list the checks that ran: the crate tests, the QML tests, and captures of the running app. Each design starts as an artboard that the developer approves before it is built.
-
-## Community
-
-Ask a question, share an idea or talk with other people who use Hyperbox on [Discord](https://discord.gg/SWndJDP7tn).
-
-## Contributing
-
-Bug reports, ideas and pull requests are welcome. For a bug, [docs/bug-report.md](docs/bug-report.md) tells you where the log and crash files are. For a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains how to build fast, how to test QML without a build, and what we check in a review.
+- **Talk:** [Discord](https://discord.gg/SWndJDP7tn)
+- **Report a bug:** [what to send](docs/bug-report.md)
+- **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **How it is made:** by one developer with Claude Code agents, from written rules ([CLAUDE.md](CLAUDE.md)) and [decision records](docs/adr/)
 
 ## License
 

@@ -7,7 +7,8 @@
 //! for a domain when one person on it signs up for a Microsoft service, and many companies use
 //! Entra for sign-in only: fastmail.com and Infomaniak's ik.me are tenants. So the step also
 //! needs a DNS record that Microsoft asks each Exchange Online domain to publish, and that a
-//! mail filter in front leaves in place: the SPF include or the Autodiscover CNAME.
+//! mail filter in front leaves in place: the SPF include, or an Autodiscover CNAME that leads
+//! to Microsoft's mail cloud.
 
 use serde_json::Value;
 
@@ -38,12 +39,26 @@ pub(super) fn spf_sends_from_exchange(txt: &[String]) -> bool {
     })
 }
 
-/// `autodiscover.<domain>` points to Exchange Online.
-pub(super) fn autodiscover_is_exchange(targets: &[String]) -> bool {
-    targets.iter().any(|target| {
-        target
-            .trim_end_matches('.')
-            .eq_ignore_ascii_case("autodiscover.outlook.com")
+/// The CNAMEs that `autodiscover.<domain>` follows before it gives up on Exchange Online.
+pub(super) const AUTODISCOVER_HOPS: usize = 4;
+
+/// A host of Microsoft's own mail cloud. An `autodiscover.<domain>` chain reaches one through
+/// the tenant's own name (`autodiscover.<tenant>.onmicrosoft.com` → `autodiscover.outlook.com`)
+/// or the web client (`outlook.office.com` → `outlook.cloud.microsoft`).
+pub(super) fn is_exchange_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    [
+        "outlook.com",
+        "office.com",
+        "office365.com",
+        "cloud.microsoft",
+    ]
+    .iter()
+    .any(|suffix| {
+        host == *suffix
+            || host
+                .strip_suffix(suffix)
+                .is_some_and(|rest| rest.ends_with('.'))
     })
 }
 
@@ -103,18 +118,22 @@ mod tests {
             assert!(!spf_sends_from_exchange(&txt(&[not])), "{not}");
         }
 
-        assert!(autodiscover_is_exchange(&txt(&[
-            "autodiscover.outlook.com."
-        ])));
-        assert!(autodiscover_is_exchange(&txt(&[
-            "AutoDiscover.Outlook.com"
-        ])));
+        for host in [
+            "autodiscover.outlook.com.",
+            "Outlook.Office.com",
+            "outlook.cloud.microsoft.",
+            "autodiscover.office365.com",
+        ] {
+            assert!(is_exchange_host(host), "{host}");
+        }
         for not in [
             "infomaniak.com.",
             "autodiscover.outlook.com.example.net.",
+            "myoutlook.com",
+            "autodiscover.example.onmicrosoft.com",
             "",
         ] {
-            assert!(!autodiscover_is_exchange(&txt(&[not])), "{not}");
+            assert!(!is_exchange_host(not), "{not}");
         }
     }
 }

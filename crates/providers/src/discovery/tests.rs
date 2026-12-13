@@ -236,14 +236,29 @@ async fn an_m365_domain_behind_proofpoint_is_found_by_the_tenant() {
     );
     assert_eq!(asked.iter().filter(|q| q.starts_with("MX ")).count(), 1);
 
-    // The SPF names only the filter, and Autodiscover points to Exchange Online.
+    // The SPF names only the filter, and Autodiscover leads to Exchange Online through the
+    // tenant's own name.
     let autodiscover = Fake::default()
         .mx("example.org", &["mx0a-0012.pphosted.com."])
         .txt("example.org", "v=spf1 include:spf-0012.pphosted.com -all")
-        .cname("autodiscover.example.org", "autodiscover.outlook.com.")
+        .cname(
+            "autodiscover.example.org",
+            "autodiscover.example.onmicrosoft.com.",
+        )
+        .cname(
+            "autodiscover.example.onmicrosoft.com",
+            "autodiscover.outlook.com.",
+        )
         .http(TENANT, tenant::TENANT);
     let found = find(&autodiscover, ADDRESS).await.unwrap();
     assert_eq!(found.from, Step::MicrosoftTenant);
+
+    // A CNAME loop ends.
+    let looped = Fake::default()
+        .mx("example.org", &["mx0a-0012.pphosted.com."])
+        .cname("autodiscover.example.org", "autodiscover.example.org.")
+        .http(TENANT, tenant::TENANT);
+    assert_eq!(find(&looped, ADDRESS).await, Err(Error::NothingFound));
 
     // Not a tenant: no Microsoft.
     let other = Fake::default()

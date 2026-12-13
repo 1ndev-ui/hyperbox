@@ -93,8 +93,8 @@ pub enum Step {
     MxProfile,
     /// Thunderbird's provider database for the MX host's site.
     MxIspdb,
-    /// The domain is a Microsoft Entra tenant and publishes Exchange Online's SPF include or
-    /// Autodiscover CNAME (its MX is a mail filter such as Proofpoint).
+    /// The domain is a Microsoft Entra tenant and its SPF or Autodiscover names Exchange Online
+    /// (its MX is a mail filter such as Proofpoint).
     MicrosoftTenant,
     /// RFC 6186 SRV records.
     Srv,
@@ -292,9 +292,26 @@ impl<N: Net> Run<'_, N> {
 
     /// The domain publishes a DNS record that Microsoft asks Exchange Online domains to add.
     async fn exchange_records(&self) -> bool {
-        let autodiscover = format!("autodiscover.{}", self.domain);
-        let (txt, cname) = tokio::join!(self.net.txt(self.domain), self.net.cname(&autodiscover));
-        tenant::spf_sends_from_exchange(&txt) || tenant::autodiscover_is_exchange(&cname)
+        let (spf, autodiscover) = tokio::join!(
+            async { tenant::spf_sends_from_exchange(&self.net.txt(self.domain).await) },
+            self.autodiscover_is_exchange(),
+        );
+        spf || autodiscover
+    }
+
+    /// `autodiscover.<domain>` leads to Microsoft's mail cloud within a few CNAMEs.
+    async fn autodiscover_is_exchange(&self) -> bool {
+        let mut name = format!("autodiscover.{}", self.domain);
+        for _ in 0..tenant::AUTODISCOVER_HOPS {
+            let Some(target) = self.net.cname(&name).await.into_iter().next() else {
+                return false;
+            };
+            if tenant::is_exchange_host(&target) {
+                return true;
+            }
+            name = target.trim_end_matches('.').to_owned();
+        }
+        false
     }
 
     async fn mx(&self) -> &[String] {

@@ -75,7 +75,7 @@ The README film and screenshots come from capture drivers, so they stay true to 
 ```sh
 python3 tools/hb.py capture crates/app/tests/capture/Readme.qml $PWD/docs/images/x.png 1440 900 dark   # and light
 python3 tools/readme_film.py   # the film at the top: docs/images/dark-film.webp and light-film.webp
-python3 tools/hb.py capture crates/app/tests/capture/ReadmeBanner.qml $PWD/docs/images/banner-dark.png 2560 880 dark
+python3 tools/hb.py capture crates/app/tests/capture/ReadmeBanner.qml $PWD/docs/images/banner-dark.png 2560 1440 dark   # after Readme.qml: it shows the inbox
 HYPERBOX_CAPTURE_TZ=Europe/Berlin python3 tools/hb.py capture crates/app/tests/capture/BookingApp.qml /tmp/BookAppHubDark.png 1440 900 dark
 ```
 

@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS." width="880">
+    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS. Under it, the Hyperbox window: the sidebar with three accounts, the Unified Inbox and an open thread." width="880">
   </picture>
 </p>
 

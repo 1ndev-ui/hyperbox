@@ -38,7 +38,19 @@ The web domain is set in two places only: `HYPERBOX_DOMAIN` in `.cargo/config.to
 
 ## Build and run
 
-See [Build from source](README.md#build-from-source) for the system packages. Then:
+You need Rust 1.89 or later, Qt 6 with Qt Quick, Qt Multimedia (it plays attachments), and clang. On Arch Linux:
+
+```sh
+sudo pacman -S --needed base-devel git clang rustup sqlite \
+    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
+rustup default stable
+```
+
+On other systems, install the same Qt 6 modules from your package manager. Optional: the `libebook-1.2` development files let Hyperbox show photos from your Evolution address books.
+
+The build uses [sccache](https://github.com/mozilla/sccache) to share compiled crates between builds. Install it with `cargo install sccache --locked`, or build without it: `export CARGO_BUILD_RUSTC_WRAPPER=""`.
+
+Then:
 
 ```sh
 cargo run -- --demo                         # the app with demo accounts; never touches real data
@@ -58,13 +70,76 @@ python3 tools/hb.py run --fresh             # first-run setup, in a temp folder 
 
 QML changes need no build: run the command again. Only Rust changes need a build. QML tests, captures and `hb.py run` use a private D-Bus session, so they never meet a Hyperbox that runs on your desktop.
 
-The README screenshots come from two capture drivers, so they stay true to the app:
+The README film and screenshots come from capture drivers, so they stay true to the app:
 
 ```sh
 python3 tools/hb.py capture crates/app/tests/capture/Readme.qml $PWD/docs/images/x.png 1440 900 dark   # and light
+python3 tools/readme_film.py   # the film at the top: docs/images/dark-film.webp and light-film.webp
 python3 tools/hb.py capture crates/app/tests/capture/ReadmeBanner.qml $PWD/docs/images/banner-dark.png 2560 880 dark
 HYPERBOX_CAPTURE_TZ=Europe/Berlin python3 tools/hb.py capture crates/app/tests/capture/BookingApp.qml /tmp/BookAppHubDark.png 1440 900 dark
 ```
+
+### Develop beside an installed Hyperbox
+
+A debug build (`cargo run`, `tools/hb.py run`) is the **Devel profile**: a separate app that runs at the same time as an installed Hyperbox and never reads or changes its data.
+
+| | Release build | Debug build (Devel profile) |
+| --- | --- | --- |
+| App ID, D-Bus name, Wayland app ID | `email.hyperbox.Hyperbox` | `email.hyperbox.Hyperbox.Devel` |
+| Home folder: settings, mail, caches, client files | `~/.hyperbox` | `~/.hyperbox-devel` |
+| Keyring items | `application=hyperbox` | `application=hyperbox-devel` |
+
+Each profile keeps every file in its home folder, on every platform (`%USERPROFILE%\.hyperbox` on Windows):
+
+```
+~/.hyperbox/
+├── settings.conf       the app's settings (INI)
+├── google.env          optional OAuth clients (mode 600)
+├── microsoft.env
+├── material.json       optional Material palette (matugen)
+├── mail.sqlite         the mail store, with its -wal and -shm files
+├── queue.sqlite        changes that wait for the server
+├── booking.json
+├── spelling-words.txt  words added with "Add to dictionary", one per line
+├── attachments/        downloaded attachments
+├── cache/avatars/      sender photos
+├── opened/             files opened in another app, cleared at each start
+└── launcher.sock       the running app's launch socket
+```
+
+Only the keyring items and the desktop's launcher files (the desktop entry, the D-Bus service and the icons in `~/.local/share`) are outside it. A build from before 2026-11-30 kept the files in `~/.local/share/Hyperbox`, `~/.config/Hyperbox` and `~/.config/hyperbox`; Hyperbox does not move them. `HYPERBOX_HOME=<folder>` (an absolute path) names another home folder.
+
+Set `HYPERBOX_PROFILE` in `.env` (or in the build environment) to choose another profile: a name (letters, digits, `_`) such as `HYPERBOX_PROFILE=Test2` gives a second separate copy, and `HYPERBOX_PROFILE=release` makes any build the release app. Rebuild after a change. Each profile has its own OAuth client files and Material palette. A dev profile installs its own launcher files at each start (the desktop entry "Hyperbox (Devel)", its D-Bus service file and the dev icon: the app icon with a "DEV" pill, `crates/desktop/data/icons/dev/`), so the launcher and the taskbar tell it from the release app; the entry runs the build that started last. Its window shows a "DEV" badge at the foot of the app rail. Notifications and the tray still show the release app's icon. `HYPERBOX_DATA_DIR=<folder>` still points any profile at another data folder (for example, a copy of real mail).
+
+### Sign-in clients for source builds
+
+Google and Microsoft sign-in need an OAuth client. The release packages have one built in. For a source build, copy `.env.example` to `.env` and fill in your own client: the build reads it, and `tools/slot.py` copies it to each build slot. Rebuild after a change. Hyperbox also reads the same names from the environment, or from a private file (mode 600) in the profile's home folder (`~/.hyperbox/`, or `~/.hyperbox-devel/` for a debug build), at run time; these come before the built-in client:
+
+| Provider | File | Keys |
+| --- | --- | --- |
+| Google | `google.env` | `HYPERBOX_GOOGLE_CLIENT_ID`, `HYPERBOX_GOOGLE_CLIENT_SECRET` |
+| Microsoft | `microsoft.env` | `HYPERBOX_MICROSOFT_CLIENT_ID` |
+
+Make a "Desktop app" client in your own Google Cloud project (enable the Gmail API and the Google Calendar API), or a public client in Microsoft Entra. Accounts with an app password need no client.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["QML UI<br/><sub>Hyperbox.Ui kit · screens</sub>"] <-->|cxx-qt bridge| APP["App<br/><sub>Rust</sub>"]
+    APP --> STORE[("Local store<br/><sub>SQLite · FTS5</sub>")]
+    APP --> SYNC["Sync engine<br/><sub>queue · retry · cursors</sub>"]
+    SYNC --> STORE
+    SYNC --> B["Backends<br/><sub>IMAP · SMTP · Gmail · Graph · CalDAV</sub>"]
+    B --> NET["Providers' servers"]
+```
+
+- **The UI reads only the local store.** The sync engine brings server changes into the store and sends queued actions out, with retry and backoff. A backend never sleeps, retries or stores: the engine owns every policy.
+- **Rust core, thin bridge.** The mail core, the store, sync and every protocol are plain Rust crates with no Qt. A thin [cxx-qt](https://github.com/KDAB/cxx-qt) bridge connects them to QML.
+- **Every frame on time.** Qt Quick renders on the GPU through RHI with the threaded render loop. Blocking work never runs on the GUI thread.
+- **HTML mail drawn by the app.** A small HTML and CSS engine ([litehtml](https://github.com/litehtml/litehtml)) lays out each mail, and Qt Quick draws it: no browser, no script, no process per message ([ADR 0022](docs/adr/0022-mail-pages-drawn-by-the-app.md)).
+
+The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate map is in [The repository](#the-repository).
 
 ## What a good change looks like
 

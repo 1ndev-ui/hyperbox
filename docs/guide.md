@@ -12,7 +12,7 @@ The first save asks for Google permission to write events. Saving guest changes 
 
 Choose **Does not repeat** in the new-event card to set a repeat schedule. For a custom schedule, choose the interval and when it ends. To act on an existing event, open its card, right-click it, or focus it and press <kbd>Shift</kbd>+<kbd>F10</kbd>. Invited guests can answer Yes, Maybe or No. Organizers can delete one occurrence, this and following occurrences, or the whole series. Removing an invitation from your own calendar is a separate action. For a future-only response on an open-ended invitation that has already started, use **Open in Google Calendar**. Hyperbox can apply the response directly to a finite invitation with up to 730 outstanding changes.
 
-For a development build, enable the **Google Calendar API** in the Google Cloud project that owns your desktop OAuth client (see [Sign-in clients](../README.md#sign-in-clients-for-source-builds)). The app uses the same desktop client as Gmail sign-in. If the OAuth app is in Testing, use an account listed under its test users. [Google Calendar API setup](https://developers.google.com/workspace/calendar/api/quickstart/python#enable_the_api)
+For a development build, enable the **Google Calendar API** in the Google Cloud project that owns your desktop OAuth client (see [Sign-in clients](../CONTRIBUTING.md#sign-in-clients-for-source-builds)). The app uses the same desktop client as Gmail sign-in. If the OAuth app is in Testing, use an account listed under its test users. [Google Calendar API setup](https://developers.google.com/workspace/calendar/api/quickstart/python#enable_the_api)
 
 ## AI agents
 

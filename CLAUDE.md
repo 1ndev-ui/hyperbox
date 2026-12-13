@@ -85,14 +85,24 @@ Check these before you set `review`; reviewers found each of them once.
 - Ask the owner (stop and report) when a contract blocks you; do not build a workaround that a later round must undo.
 
 ## Design lives in Paper (owner, 2026-12-13)
-The design is not in this repo. The screens and the design tokens live in the Paper file **Hyperbox** (https://app.paper.design/file/01M9QTNH8WTK6280Q3F31GHY34) in the owner's Paper team. Paper replaces the claude.ai artifacts as the source of truth: its canvas is HTML and CSS like the old artboards, and agents of every Claude account can edit one file together.
+The design is not in this repo. The screens and the design tokens live in Paper, in the owner's Paper team. Paper replaces the claude.ai artifacts as the source of truth: its canvas is HTML and CSS like the old artboards, and agents of every Claude account can edit one file together. One file per section keeps each file light (all screens in one file made Paper too slow):
 
-- **Pages** follow the old canvas groups: Screens, Islands, Sidebar, AI, Booking, Booking app, Settings, Text editor, Import, Signatures. Each board is one old artboard, with its title.
-- **Tokens** are Paper design tokens in exact OKLCH, from `crates/tokens/data/tokens.json`: `--color-<name>` (Dark), `--color-light-<name>` (Light; Paper has no theme switch), `--space-*`, `--size-*`, `--radius-*`, `--font-sans`, `--font-mono`, and `--text-<style>-size`, `-line-height`, `-weight`. Boards use them as `var(--color-…)`. The System themes are not in Paper: the app makes them from the desktop accent.
-- **Connect an agent**: the Paper MCP server runs inside the Paper desktop app (`http://127.0.0.1:29979/mcp`); the app must be open. Read `get_guide({ topic: "paper-mcp-instructions" })` once, then work on the file with its `fileId`. Exports and screenshots need the app's window in view; a screenshot counts against the Paper plan.
+| Paper file | Pages |
+| --- | --- |
+| [Hyperbox · App shell](https://app.paper.design/file/01M9QWXQYYRWBV3QC2KA019V32) | Shell · islands; Shell · sidebar; Shell · layouts and sizes |
+| [Hyperbox · Mail](https://app.paper.design/file/01M9QXNKAJNX603N4RS7W0QRZ1) | list, search and move; reader; compose; rich text editor; menus, dialogs and toasts |
+| [Hyperbox · Accounts](https://app.paper.design/file/01M9QYMXNA67QFCMYQP4EWPXYC) | add an account; health and fixes |
+| [Hyperbox · Calendar](https://app.paper.design/file/01M9QZ4FW2NQ3DMEQRAG8179B2) | Calendar |
+| [Hyperbox · Booking](https://app.paper.design/file/01M9QZ9E6QPF8YS4P6RMNJYBSN) | public page; app |
+| [Hyperbox · AI](https://app.paper.design/file/01M9R0M9F79M7C6TG3KM585SAS) | Ask; inbox zero; writing; follow-ups; settings |
+| [Hyperbox · Settings](https://app.paper.design/file/01M9R1EZHNTWXX777WA2JMAW4B) | Settings; themes; AI agents |
+| [Hyperbox · Foundations](https://app.paper.design/file/01M9R1ZF0TR5ZM2TZHNDHMEJTY) | Components |
+
+- **Tokens** are in every file, the same set, in exact OKLCH from `crates/tokens/data/tokens.json`: `--color-<name>` (Dark), `--color-light-<name>` (Light; Paper has no theme switch), `--space-*`, `--size-*`, `--radius-*`, `--font-sans`, `--font-mono`, and `--text-<style>-size`, `-line-height`, `-weight`. Boards use them as `var(--color-…)`. Paper has no shared token library: a token change goes to all eight files in one change. The System themes are not in Paper: the app makes them from the desktop accent.
+- **Connect an agent**: the Paper MCP server runs inside the Paper desktop app (`http://127.0.0.1:29979/mcp`); the app must be open. Read `get_guide({ topic: "paper-mcp-instructions" })` once, then `open_file` the section's file (the app works on one open file at a time) and pass its `fileId`. Exports and screenshots need the app's window in view; a screenshot counts against the Paper plan.
 - **Read** a board before you build (`get_jsx`, `get_computed_styles` give exact values). Never guess a value: read the token or the board.
-- **Change** a board, or add one for a new state, on its group's page; use the tokens. Show the owner the render; the owner approves before anyone builds it.
-- **Imported boards** (2026-12-13) were converted from the artifact artboards: real frames, text and SVG icons, flex layout where the artboard used flex and exact positions elsewhere. A color that matches a token uses it (Dark or Light by the board's theme).
+- **Change** a board, or add one for a new state, on its feature page; use the tokens. Show the owner the render; the owner approves before anyone builds it.
+- **Imported boards** (2026-12-13) were converted from the artifact artboards: real frames, text and SVG icons, flex layout where the artboard used flex and exact positions elsewhere. A color that matches a token uses it (Dark or Light by the board's theme). The old name was replaced with Hyperbox in all text; 37 old renders (pictures of the sidebar and the public booking page) showed the old name and were removed: those states need new boards.
 - **Not moved yet**: the brand (Hyperbox Brand artifact, https://claude.ai/artifact/1eg3c19M1vYbHsxLLs1JNX) and the component pages of the old design system (https://claude.ai/artifact/HW2ko1JQ9r1dq69Ue3k1vf). Read them there until they move. The old screens canvas (https://claude.ai/artifact/4Y1kPZ8vNh3LLCH2FPw7nL) and the archive artifacts are records only: do not change them.
 - **Tokens and icons that the code builds from** are copies in `crates/tokens/data/` (`tokens.json`, `icons.js`: the `ICONS` and `BRANDS` tables of `components/bundle.js`). A design change to them updates those copies in the same PR, then `cargo run -p hyperbox-tokens --bin hyperbox-gen-theme` regenerates `Theme.qml` and `Icons.qml`.
 - **The color rules** (AAA text, non-text contrast) are `hyperbox-tokens`' `audit` tests: `python3 tools/hb.py test hyperbox-tokens audit`.

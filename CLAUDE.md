@@ -8,7 +8,7 @@ This file is the shared memory of the team. Every agent reads it at the start. `
 
 ## Communication
 - Write to the owner (Hossam) in ASD-STE100 Simplified Technical English, at least 80%. Task notes, ADRs and docs use it too.
-- Never do a destructive action without the owner's approval. This includes deleting files and published artifact files, and any git operation that loses work. One exception: disk cleanup with `tools/disk_clean.py` needs no approval (see **Disk**).
+- Never do a destructive action without the owner's approval. This includes deleting files, published artifact files and Penpot boards or files, and any git operation that loses work. One exception: disk cleanup with `tools/disk_clean.py` needs no approval (see **Disk**).
 - Commits: the owner approved local commits for the team workflow (2026-11-11). Never rewrite or reset history. Commit only on your own task branch. Push your task branch to the public GitHub repo `daedlock/hyperbox` (`origin`) and open its PR yourself (owner, 2026-11-19; the repo since 2026-11-29).
 - **Commit and PR for every task** (owner, 2026-11-19). A task is not done until its work is committed on a task branch and a pull request to `main` on `daedlock/hyperbox` exists. This includes small fixes. The agent that does the task commits, pushes the branch, opens the PR and merges it; no other session does it. Give the PR link in the report (and as a comment on the Plane work item if the task came from Plane).
 
@@ -27,13 +27,13 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 1. Read `README.md` (repo map) and `CONTEXT.md` (glossary).
 2. Open the task in Plane (see **Tasks**) only when the owner names a task (`HYPERBOX-N`, or an old `HB-NNN`) or asks you to pick a planned Todo task. Read its description and comments.
 3. Read the ADRs in `docs/adr/` that your task touches (dated records: a file one cites under `product/`, `design/` or `tasks/` is in git history before `22f6d1c8`). They are decisions: follow them, or stop and report why one is wrong.
-4. For design or UI work, open the design artifacts (see **Design lives in artifacts**).
+4. For design or UI work, open the boards in Penpot (see **Design lives in Penpot**).
 
 ## Roles (owner, 2026-11-11; updated 2026-11-20)
 A session does the role the owner gives it; without one, it does the whole task (see "A task from the owner in a new session").
 - **Builder**: one task, in one slot, one crate where possible. Change only the files the task needs.
 - **Reviewer**: checks a finished task against its "Done when" list, the contracts and these rules, with evidence, in the task's slot.
-- **Designer**: owns the Hyperbox Screens canvas, the Hyperbox UI design system and the Hyperbox Brand book (all claude.ai artifacts). Every new screen, screen change or new component variant starts as an artboard (or a design-system page for a reusable part), the owner sees its renders, and it is published before anyone builds it.
+- **Designer**: owns the Hyperbox files in Penpot (the screens and the Hyperbox UI library) and the Hyperbox Brand book. Every new screen, screen change or new component variant starts as a board in Penpot (or a library part for a reusable one), the owner sees its renders and approves them before anyone builds it.
 - **Product manager**: owns features and user journeys: what a person wants to do, every step and state on the way, and what "done" means for them. Writes journey specs before design starts.
 
 ## How work moves (owner, 2026-11-11)
@@ -47,7 +47,7 @@ A session does the role the owner gives it; without one, it does the whole task 
 Ask the owner questions directly in the chat thread. Do not use a "Questions for the owner" work item.
 
 ## Artboards are the source of truth (owner, 2026-11-11)
-- Before you build or change any UI (a screen, a pane, a component variant), open its artboard on the Hyperbox Screens canvas and the matching design-system page. Build what they show: layout, copy, states, every theme. Name the artboard in your PR description.
+- Before you build or change any UI (a screen, a pane, a component variant), open its board in Penpot and the matching library tokens. Build what they show: layout, copy, states, every theme. Name the artboard in your PR description.
 - No artboard yet: stop and ask the owner; the designer makes it first.
 - A difference between the QML and the artboard is a bug in the QML, unless the designer changes the artboard. Never "fix" a design in QML only.
 - **Contracts**: `crates/core/src/contract/` (docs/adr/0006). A contract changes only with the owner's approval. If a contract is wrong, stop and report it to the owner; never work around it.
@@ -84,21 +84,23 @@ Check these before you set `review`; reviewers found each of them once.
 - Read only the files your task needs; the contracts and the owner's request (or the Plane work item, if one exists) are the spec.
 - Ask the owner (stop and report) when a contract blocks you; do not build a workaround that a later round must undo.
 
-## Design lives in artifacts (owner, 2026-11-20)
-The design is not in this repo. It lives in claude.ai artifacts on the owner's personal account:
+## Design lives in Penpot (owner, 2026-12-13)
+The design is not in this repo. The screens and the design tokens live in the owner's self-hosted Penpot, https://design.dev.hossam.ai (Penpot 2.20 on agent-env, reachable only on the tailnet; the home-network skill describes the server). Penpot replaces the claude.ai artifacts as the source of truth, because every agent of every Claude account can edit one Penpot file at the same time.
 
-| Artifact | URL | What |
-| --- | --- | --- |
-| Hyperbox UI | https://claude.ai/artifact/HW2ko1JQ9r1dq69Ue3k1vf | The design system: tokens, components (README, preview, `components/bundle.js`, `bundle.css`), the brand book README. |
-| Hyperbox Screens | https://claude.ai/artifact/4Y1kPZ8vNh3LLCH2FPw7nL | Every screen and state as an artboard (`project/<Name>.dc.html`). The source of truth for UI. |
-| Hyperbox Brand | https://claude.ai/artifact/1eg3c19M1vYbHsxLLs1JNX | The brand. **Current: Hyperbox** (owner, 2026-11-28): page "Hyperbox brand (current)", artboard "Hyperbox brand · hand-off" (name, icon, glyphs, colour, type, rules), "The icon in use" and "Hyperbox on macOS" (the Mac icon on the lilac light, the DMG, the volume icon, the menu bar item; owner, 2026-12-05); the files are in the canvas under `project/hyperbox-brand/`. Every page marked "Deprecated" (the old envelope bird and brand book, the Hyperbox explorations) is a record only. |
-| Archive | https://claude.ai/artifact/MSf2DD5sCXK6A6wwRVooeU, https://claude.ai/artifact/W3mkVeKRNpUd1gYX2J9JKX, https://claude.ai/artifact/69KeN3hRSR1cVWWMv9bTgf | The first approved screens, the QML spike verdict, the early directions. Do not use for new work. |
+| Penpot file (project "Hyperbox") | What |
+| --- | --- |
+| Hyperbox UI | The shared library: the design tokens (themes Dark, Light, System dark, System light; sets `base` and `color/<theme>`) and the typographies. Every screen file uses its tokens. |
+| Screens A, B, C; Islands; Sidebar; AI A, B; Booking page; Booking app A, B; Settings; Editor, import, signatures | Every screen and state as a board, one file per group of the old canvas, at the canvas positions. The source of truth for UI. |
 
-- **Read** an artifact with the Artifact tool (`read`; a file with `path`). Never guess a value: read the token, the component README or the artboard.
-- **Change** one: read the files you change, edit them in your scratchpad, publish to the artifact's `url`. A publish without `url` makes a new artifact. Never remove a published file without the owner's approval. Show the owner the artboard link; the owner approves before anyone builds it.
+- **Connect an agent**: `claude mcp add --transport http penpot https://design.dev.hossam.ai/mcp/stream`, then `/mcp` → Authenticate (or the URL with `?userToken=<MCP key>` from Your account → Integrations). The MCP server works through a Penpot tab: the `penpot-agent` service on agent-env keeps one open on "Hyperbox UI". With several tabs connected, pass the `sessionId` the error lists, and open another file with `penpotMgmt.openFile`.
+- **Read** a board before you build: its layout, copy and states. Never guess a value: read the token or the board. `export_shape` renders a board to PNG.
+- **Change** a board, or add one for a new state, in the file of its group; link colors, radii and text to the library tokens. Show the owner the render (`export_shape`); the owner approves before anyone builds it.
+- **Imported boards** (2026-12-13) were converted from the artifact artboards: real boards, texts and icons, with flex layout where it reproduced the artboard exactly and fixed positions elsewhere. Only boards in Dark-theme colors are linked to tokens (a file has one active theme); a Light board keeps its colors. Text can sit 1–2 px off the old render, because Penpot draws fonts differently.
+- **Penpot color tokens are sRGB**: Penpot does not take OKLCH. `crates/tokens/data/tokens.json` stays the OKLCH source; the Penpot tokens are its sRGB conversion, and the OKLCH value is in each token's description.
+- **Not moved yet**: the brand (Hyperbox Brand artifact, https://claude.ai/artifact/1eg3c19M1vYbHsxLLs1JNX) and the component pages of the old design system (https://claude.ai/artifact/HW2ko1JQ9r1dq69Ue3k1vf). Read them there until they move. The old screens canvas (https://claude.ai/artifact/4Y1kPZ8vNh3LLCH2FPw7nL) and the archive artifacts are records only: do not change them.
 - **Tokens and icons that the code builds from** are copies in `crates/tokens/data/` (`tokens.json`, `icons.js`: the `ICONS` and `BRANDS` tables of `components/bundle.js`). A design change to them updates those copies in the same PR, then `cargo run -p hyperbox-tokens --bin hyperbox-gen-theme` regenerates `Theme.qml` and `Icons.qml`.
 - **The color rules** (AAA text, non-text contrast) are `hyperbox-tokens`' `audit` tests: `python3 tools/hb.py test hyperbox-tokens audit`.
-- Make a new artifact only when a task tells you to; add its URL to this table in the same PR.
+- Make a new Penpot file only when a task tells you to; add it to this table in the same PR.
 - The landing page is the separate repo `daedlock/hushbox-site`.
 
 ## Tasks (updated 2026-12-06)

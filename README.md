@@ -1,9 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS. Under it, the Hyperbox window: the sidebar with three accounts, the Unified Inbox and an open thread." width="880">
-  </picture>
+  <img src="docs/images/banner-dark.png#gh-dark-mode-only" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS. Under it, the Hyperbox window: the sidebar with three accounts, the Unified Inbox and an open thread." width="880">
+<img src="docs/images/banner-light.png#gh-light-mode-only" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS. Under it, the Hyperbox window: the sidebar with three accounts, the Unified Inbox and an open thread." width="880">
 </p>
 
 <p align="center">
@@ -25,11 +22,8 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-film.webp">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/light-film.webp">
-  <img src="docs/images/dark-film.webp" alt="The first start of Hyperbox: Add your first account, the address, the provider found, the app password, the checks, Getting your mail, and the Unified Inbox with three accounts.">
-</picture>
+<img src="docs/images/dark-film.webp#gh-dark-mode-only" alt="The first start of Hyperbox: Add your first account, the address, the provider found, the app password, the checks, Getting your mail, and the Unified Inbox with three accounts.">
+<img src="docs/images/light-film.webp#gh-light-mode-only" alt="The first start of Hyperbox: Add your first account, the address, the provider found, the app password, the checks, Getting your mail, and the Unified Inbox with three accounts.">
 
 <p align="center">Every account in one calm window. A calendar and booking links beside your mail.<br>Your mail stays on your computer.</p>
 
@@ -135,37 +129,25 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) Â
 <table>
   <tr>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-calendar.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-calendar.png">
-        <img src="docs/images/dark-calendar.png" alt="The calendar week view with events from three accounts.">
-      </picture>
+      <img src="docs/images/dark-calendar.png#gh-dark-mode-only" alt="The calendar week view with events from three accounts.">
+<img src="docs/images/light-calendar.png#gh-light-mode-only" alt="The calendar week view with events from three accounts.">
       <p align="center"><b>Calendar.</b> Every account's calendars in one week.</p>
     </td>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-booking.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-booking.png">
-        <img src="docs/images/dark-booking.png" alt="Booking settings: the booking link, three event types and the hours.">
-      </picture>
+      <img src="docs/images/dark-booking.png#gh-dark-mode-only" alt="Booking settings: the booking link, three event types and the hours.">
+<img src="docs/images/light-booking.png#gh-light-mode-only" alt="Booking settings: the booking link, three event types and the hours.">
       <p align="center"><b>Booking.</b> Your link, your event types, your hours.</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-palette.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-palette.png">
-        <img src="docs/images/dark-palette.png" alt="The command palette over an open thread, with Reply, Archive and Move to folder.">
-      </picture>
+      <img src="docs/images/dark-palette.png#gh-dark-mode-only" alt="The command palette over an open thread, with Reply, Archive and Move to folder.">
+<img src="docs/images/light-palette.png#gh-light-mode-only" alt="The command palette over an open thread, with Reply, Archive and Move to folder.">
       <p align="center"><b>Command palette.</b> Every action, one key away.</p>
     </td>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-settings.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-settings.png">
-        <img src="docs/images/dark-settings.png" alt="Appearance settings: mode, layout, motion and the themes.">
-      </picture>
+      <img src="docs/images/dark-settings.png#gh-dark-mode-only" alt="Appearance settings: mode, layout, motion and the themes.">
+<img src="docs/images/light-settings.png#gh-light-mode-only" alt="Appearance settings: mode, layout, motion and the themes.">
       <p align="center"><b>Appearance.</b> Your desktop's colors or one of 10 themes, in three layouts.</p>
     </td>
   </tr>

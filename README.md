@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Rust-2024-5a49f0?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/Qt-6%20%C2%B7%20QML-5a49f0?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 and QML">
   <a href="https://discord.gg/SWndJDP7tn"><img src="https://img.shields.io/badge/Discord-community-5a49f0?style=flat-square&logo=discord&logoColor=white" alt="Discord: the Hyperbox community"></a>
+  <a href="https://github.com/sponsors/daedlock"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-5a49f0?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor Hyperbox on GitHub Sponsors"></a>
 </p>
 
 <p align="center">
@@ -21,6 +22,7 @@
   <a href="#keyboard">Keyboard</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#community">Community</a> ·
+  <a href="#support-hyperbox">Support</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -290,6 +292,16 @@ Hyperbox is made by one developer with Claude Code agents, and most of the code 
 ## Community
 
 Ask a question, share an idea or talk with other people who use Hyperbox on [Discord](https://discord.gg/SWndJDP7tn).
+
+## Support Hyperbox
+
+Hyperbox is free, and it has no ads and no tracking. Donations pay for what a mail client must have to run:
+
+- Google's yearly security assessment (CASA), which Gmail sign-in needs
+- The Apple Developer Program, which signs and notarizes the Mac app
+- The server for calendar booking, and the domain
+
+You can give once or each month on [GitHub Sponsors](https://github.com/sponsors/daedlock).
 
 ## Contributing
 

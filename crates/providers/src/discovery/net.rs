@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use hickory_resolver::TokioResolver;
-use hickory_resolver::proto::rr::RData;
+use hickory_resolver::proto::rr::{RData, RecordType};
 use hyperbox_net::{Budget, ErrorStatusHook, Http, Limiter};
 use reqwest::header::HeaderMap;
 use reqwest::{Method, StatusCode, Url};
@@ -29,6 +29,10 @@ pub trait Net: Send + Sync {
     fn mx<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, Vec<String>>;
     /// The SRV records of a name such as `_imaps._tcp.example.org`.
     fn srv<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<Srv>>;
+    /// The TXT strings of a name, each record's parts joined.
+    fn txt<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>>;
+    /// The CNAME targets of a name.
+    fn cname<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>>;
     /// The host takes a TCP connection on the port.
     fn reachable<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, bool>;
 }
@@ -113,6 +117,47 @@ impl Net for SystemNet {
                         port: srv.port,
                         target: srv.target.to_utf8(),
                     }),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    fn txt<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            let Ok(answer) = self.resolver.txt_lookup(format!("{name}.")).await else {
+                return Vec::new();
+            };
+            answer
+                .answers()
+                .iter()
+                .filter_map(|r| match &r.data {
+                    RData::TXT(txt) => Some(
+                        txt.txt_data
+                            .iter()
+                            .map(|part| String::from_utf8_lossy(part))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    fn cname<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            let Ok(answer) = self
+                .resolver
+                .lookup(format!("{name}."), RecordType::CNAME)
+                .await
+            else {
+                return Vec::new();
+            };
+            answer
+                .answers()
+                .iter()
+                .filter_map(|r| match &r.data {
+                    RData::CNAME(cname) => Some(cname.0.to_utf8()),
                     _ => None,
                 })
                 .collect()

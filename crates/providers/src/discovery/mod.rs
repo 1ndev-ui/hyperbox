@@ -93,7 +93,8 @@ pub enum Step {
     MxProfile,
     /// Thunderbird's provider database for the MX host's site.
     MxIspdb,
-    /// The domain is a Microsoft Entra tenant (its MX is a mail filter such as Proofpoint).
+    /// The domain is a Microsoft Entra tenant and its SPF or Autodiscover names Exchange Online
+    /// (its MX is a mail filter such as Proofpoint).
     MicrosoftTenant,
     /// RFC 6186 SRV records.
     Srv,
@@ -279,14 +280,38 @@ impl<N: Net> Run<'_, N> {
                 let url = format!(
                     "https://login.microsoftonline.com/{domain}/v2.0/.well-known/openid-configuration"
                 );
-                let body = self.net.get(&url).await?;
-                tenant::is_tenant(&body).then_some(())?;
+                let (body, exchange) = tokio::join!(self.net.get(&url), self.exchange_records());
+                (tenant::is_tenant(&body?) && exchange).then_some(())?;
                 // The sign-in check verifies the tenant.
                 from_profile(&MICROSOFT_365, self.address, step, false)
             }
             Step::Srv => srv::find(self.net, self.address, domain).await,
             Step::Probe => self.probe().await,
         }
+    }
+
+    /// The domain publishes a DNS record that Microsoft asks Exchange Online domains to add.
+    async fn exchange_records(&self) -> bool {
+        let (spf, autodiscover) = tokio::join!(
+            async { tenant::spf_sends_from_exchange(&self.net.txt(self.domain).await) },
+            self.autodiscover_is_exchange(),
+        );
+        spf || autodiscover
+    }
+
+    /// `autodiscover.<domain>` leads to Microsoft's mail cloud within a few CNAMEs.
+    async fn autodiscover_is_exchange(&self) -> bool {
+        let mut name = format!("autodiscover.{}", self.domain);
+        for _ in 0..tenant::AUTODISCOVER_HOPS {
+            let Some(target) = self.net.cname(&name).await.into_iter().next() else {
+                return false;
+            };
+            if tenant::is_exchange_host(&target) {
+                return true;
+            }
+            name = target.trim_end_matches('.').to_owned();
+        }
+        false
     }
 
     async fn mx(&self) -> &[String] {

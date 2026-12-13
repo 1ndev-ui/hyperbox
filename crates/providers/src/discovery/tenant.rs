@@ -2,6 +2,12 @@
 //! document whose issuer names the tenant id; any other domain gets a 400 (`invalid_tenant`).
 //! This finds Microsoft 365 for a work domain whose MX is a mail filter (Proofpoint,
 //! Mimecast). It is not Autodiscover (docs/adr/0016 D8).
+//!
+//! A tenant alone does not say where the mail is. Microsoft makes an unmanaged ("viral") tenant
+//! for a domain when one person on it signs up for a Microsoft service, and many companies use
+//! Entra for sign-in only: fastmail.com and Infomaniak's ik.me are tenants. So the step also
+//! needs a DNS record that Microsoft asks each Exchange Online domain to publish, and that a
+//! mail filter in front leaves in place: the SPF include or the Autodiscover CNAME.
 
 use serde_json::Value;
 
@@ -16,6 +22,29 @@ pub(super) fn is_tenant(body: &[u8]) -> bool {
         .and_then(|issuer| issuer.strip_prefix("https://login.microsoftonline.com/"))
         .and_then(|rest| rest.strip_suffix("/v2.0"))
         .is_some_and(is_guid)
+}
+
+/// One of the domain's TXT strings is an SPF policy that lets Exchange Online send for it.
+pub(super) fn spf_sends_from_exchange(txt: &[String]) -> bool {
+    txt.iter().any(|record| {
+        let mut terms = record.split_ascii_whitespace();
+        terms
+            .next()
+            .is_some_and(|version| version.eq_ignore_ascii_case("v=spf1"))
+            && terms.any(|term| {
+                term.trim_start_matches(['+', '~', '?'])
+                    .eq_ignore_ascii_case("include:spf.protection.outlook.com")
+            })
+    })
+}
+
+/// `autodiscover.<domain>` points to Exchange Online.
+pub(super) fn autodiscover_is_exchange(targets: &[String]) -> bool {
+    targets.iter().any(|target| {
+        target
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case("autodiscover.outlook.com")
+    })
 }
 
 /// `8-4-4-4-12` hex digits.
@@ -50,6 +79,42 @@ mod tests {
             "<html>",
         ] {
             assert!(!is_tenant(not.as_bytes()), "{not}");
+        }
+    }
+
+    #[test]
+    fn exchange_records_are_read_from_dns() {
+        let txt = |records: &[&str]| records.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>();
+        assert!(spf_sends_from_exchange(&txt(&[
+            "google-site-verification=abc",
+            "v=spf1 include:spf.protection.outlook.com include:pphosted.com -all",
+        ])));
+        assert!(spf_sends_from_exchange(&txt(&[
+            "V=SPF1 +include:SPF.protection.outlook.com ~all"
+        ])));
+        for not in [
+            "v=spf1 include:spf.infomaniak.ch -all",
+            "v=spf1 include:spf.messagingengine.com ~all",
+            "v=spf1 -include:spf.protection.outlook.com -all",
+            "v=spf1 include:spf.protection.outlook.com.example.net -all",
+            "MS=ms12345678 include:spf.protection.outlook.com",
+            "",
+        ] {
+            assert!(!spf_sends_from_exchange(&txt(&[not])), "{not}");
+        }
+
+        assert!(autodiscover_is_exchange(&txt(&[
+            "autodiscover.outlook.com."
+        ])));
+        assert!(autodiscover_is_exchange(&txt(&[
+            "AutoDiscover.Outlook.com"
+        ])));
+        for not in [
+            "infomaniak.com.",
+            "autodiscover.outlook.com.example.net.",
+            "",
+        ] {
+            assert!(!autodiscover_is_exchange(&txt(&[not])), "{not}");
         }
     }
 }

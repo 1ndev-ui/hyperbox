@@ -17,6 +17,7 @@ const WELL_KNOWN: &str = "https://example.org/.well-known/autoconfig/mail/config
 const ISPDB: &str = "https://autoconfig.thunderbird.net/v1.1/example.org";
 const TENANT: &str =
     "https://login.microsoftonline.com/example.org/v2.0/.well-known/openid-configuration";
+const EXCHANGE_SPF: &str = "v=spf1 include:spf.protection.outlook.com -all";
 
 #[derive(Clone, Default)]
 struct Fake(Arc<Inner>);
@@ -26,6 +27,8 @@ struct Inner {
     http: HashMap<String, Vec<u8>>,
     mx: HashMap<String, Vec<String>>,
     srv: HashMap<String, Vec<Srv>>,
+    txt: HashMap<String, Vec<String>>,
+    cname: HashMap<String, Vec<String>>,
     open: HashSet<(String, u16)>,
     /// How long a question takes; 10 ms when not named.
     delay: HashMap<String, Duration>,
@@ -72,6 +75,15 @@ impl Fake {
             .push(record);
         self
     }
+    fn txt(mut self, name: &str, record: &str) -> Self {
+        let records = self.inner().txt.entry(name.into()).or_default();
+        records.push(record.into());
+        self
+    }
+    fn cname(mut self, name: &str, target: &str) -> Self {
+        self.inner().cname.insert(name.into(), vec![target.into()]);
+        self
+    }
     fn open(mut self, host: &str, port: u16) -> Self {
         self.inner().open.insert((host.into(), port));
         self
@@ -108,6 +120,14 @@ impl Net for Fake {
     fn srv<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<Srv>> {
         let records = self.0.srv.get(name).cloned().unwrap_or_default();
         Box::pin(self.answer(format!("SRV {name}"), records))
+    }
+    fn txt<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>> {
+        let records = self.0.txt.get(name).cloned().unwrap_or_default();
+        Box::pin(self.answer(format!("TXT {name}"), records))
+    }
+    fn cname<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>> {
+        let targets = self.0.cname.get(name).cloned().unwrap_or_default();
+        Box::pin(self.answer(format!("CNAME {name}"), targets))
     }
     fn reachable<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, bool> {
         let open = self.0.open.contains(&(host.to_owned(), port));
@@ -203,6 +223,7 @@ async fn an_m365_domain_behind_proofpoint_is_found_by_the_tenant() {
             "example.org",
             &["mx0a-0012.pphosted.com.", "mx0b-0012.pphosted.com."],
         )
+        .txt("example.org", EXCHANGE_SPF)
         .http(TENANT, tenant::TENANT);
     let found = find(&fake, ADDRESS).await.unwrap();
     assert_eq!(found.profile, Some(&MICROSOFT_365));
@@ -215,11 +236,55 @@ async fn an_m365_domain_behind_proofpoint_is_found_by_the_tenant() {
     );
     assert_eq!(asked.iter().filter(|q| q.starts_with("MX ")).count(), 1);
 
+    // The SPF names only the filter, and Autodiscover points to Exchange Online.
+    let autodiscover = Fake::default()
+        .mx("example.org", &["mx0a-0012.pphosted.com."])
+        .txt("example.org", "v=spf1 include:spf-0012.pphosted.com -all")
+        .cname("autodiscover.example.org", "autodiscover.outlook.com.")
+        .http(TENANT, tenant::TENANT);
+    let found = find(&autodiscover, ADDRESS).await.unwrap();
+    assert_eq!(found.from, Step::MicrosoftTenant);
+
     // Not a tenant: no Microsoft.
     let other = Fake::default()
         .mx("example.org", &["mx0a-0012.pphosted.com."])
+        .txt("example.org", EXCHANGE_SPF)
         .http(TENANT, r#"{"error":"invalid_tenant"}"#);
     assert_eq!(find(&other, ADDRESS).await, Err(Error::NothingFound));
+}
+
+/// A tenant whose domain keeps its mail elsewhere (an unmanaged tenant that Microsoft made when
+/// someone signed up for a Microsoft service, or Entra for sign-in only) is not Microsoft 365:
+/// the domain's own SRV records answer.
+#[tokio::test(start_paused = true)]
+async fn a_tenant_with_mail_elsewhere_is_not_microsoft() {
+    let fake = Fake::default()
+        .mx("example.org", &["mx.mailhost.example.net."])
+        .txt(
+            "example.org",
+            "v=spf1 include:spf.mailhost.example.net -all",
+        )
+        .cname("autodiscover.example.org", "mailhost.example.net.")
+        .http(TENANT, tenant::TENANT)
+        .srv("_imaps._tcp.example.org", 993, "imap.mailhost.example.net.")
+        .srv(
+            "_submissions._tcp.example.org",
+            465,
+            "smtp.mailhost.example.net.",
+        );
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert_ne!(found.profile, Some(&MICROSOFT_365));
+    assert_eq!(found.from, Step::Srv);
+    assert_eq!(
+        hosts(&found),
+        ("imap.mailhost.example.net", "smtp.mailhost.example.net")
+    );
+
+    // No other answer: nothing, and the person enters the settings.
+    let alone = Fake::default()
+        .mx("example.org", &["mx.mailhost.example.net."])
+        .http(TENANT, tenant::TENANT);
+    assert_eq!(find(&alone, ADDRESS).await, Err(Error::NothingFound));
 }
 
 #[tokio::test(start_paused = true)]
@@ -378,6 +443,8 @@ async fn survives_garbage_answers() {
             .http(OWN, &text)
             .http(ISPDB, &format!("<clientConfig>{text}"))
             .http(TENANT, &text)
+            .txt("example.org", &text)
+            .cname("autodiscover.example.org", &text)
             .mx("example.org", &[&text, "mx.example.org"])
             .srv("_imaps._tcp.example.org", port, &text)
             .srv(

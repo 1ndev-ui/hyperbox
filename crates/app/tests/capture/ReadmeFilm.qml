@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import QtQuick.Shapes
 import QtTest
 import Hyperbox
 import Hyperbox.Ui
@@ -11,6 +12,8 @@ import "../../../ui/tests/support"
 // <theme>/f<NNNN>-<ms>.bmp in it, named by the time since the first frame:
 //   QSG_USE_SIMPLE_ANIMATION_DRIVER=1 TMPDIR=<dir> hb capture crates/app/tests/capture/ReadmeFilm.qml <dir>/x.png 1280 800 dark
 // Animations then run on the wall clock, as the frame names do; tools/readme_film.py makes the film.
+// The offscreen window has no pointer: the driver draws one, glides it to each control, and clicks
+// there with a real mouse event, so the controls show their hover and press.
 Item {
     id: test
     property bool busy: driver.busy || pending > 0
@@ -83,6 +86,85 @@ Item {
         keys.start()
     }
 
+    // ---- The pointer ----
+
+    readonly property int glideMs: 520
+    Item {
+        id: pointer
+        z: 1000000
+        visible: false
+        x: 900; y: 640
+        ParallelAnimation {
+            id: glide
+            property real toX
+            property real toY
+            NumberAnimation { target: pointer; property: "x"; to: glide.toX; duration: test.glideMs; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: pointer; property: "y"; to: glide.toY; duration: test.glideMs; easing.type: Easing.InOutCubic }
+        }
+        // The press: a ring that grows and fades where the pointer clicked.
+        Rectangle {
+            id: ring
+            x: -width / 2; y: -height / 2
+            width: 36; height: 36; radius: 18
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+            opacity: 0
+            ParallelAnimation {
+                id: pressed
+                NumberAnimation { target: ring; property: "scale"; from: 0.3; to: 1.2; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { target: ring; property: "opacity"; from: 0.9; to: 0; duration: 380; easing.type: Easing.OutCubic }
+            }
+        }
+        // The usual arrow, white with a dark edge, its tip at the item's origin.
+        Shape {
+            id: arrow
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: "white"
+                strokeColor: "#1a1a1a"
+                strokeWidth: 1.2
+                joinStyle: ShapePath.RoundJoin
+                startX: 0; startY: 0
+                PathLine { x: 0; y: 18 }
+                PathLine { x: 4.6; y: 13.8 }
+                PathLine { x: 7.6; y: 20.4 }
+                PathLine { x: 10.6; y: 19.1 }
+                PathLine { x: 7.7; y: 12.6 }
+                PathLine { x: 13.4; y: 12.6 }
+                PathLine { x: 0; y: 0 }
+            }
+            transform: Scale { id: squeeze; origin.x: 0; origin.y: 0 }
+        }
+        SequentialAnimation {
+            id: tap
+            NumberAnimation { target: squeeze; properties: "xScale,yScale"; to: 0.85; duration: 70 }
+            NumberAnimation { target: squeeze; properties: "xScale,yScale"; to: 1; duration: 140 }
+        }
+    }
+    function centre(item) { return item.mapToItem(main.contentItem, item.width / 2, item.height / 2) }
+    function shown(test) { return find(main.contentItem, i => i.visible && i.width > 0 && test(i)) }
+    // Glides to a control, rests on it (a real move: its hover shows), then clicks it. `real`:
+    // a real click; else only the pointer clicks and `act` does what the click would.
+    function click(what, target, real, act) {
+        let at = null
+        return [
+            { what: what, layout: false, then: () => {
+                at = test.centre(target())
+                glide.toX = at.x
+                glide.toY = at.y
+                glide.restart()
+            } },
+            { what: what + ": over it", layout: false, until: () => test.settled(test.glideMs + 40), then: () => events.mouseMove(main.contentItem, at.x, at.y, -1, Qt.NoButton, Qt.NoModifier) },
+            { what: what + ": click", layout: false, until: () => test.settled(260), then: () => {
+                pressed.restart()
+                tap.restart()
+                if (real) events.mouseClick(main.contentItem, at.x, at.y, Qt.LeftButton, Qt.NoModifier, -1)
+                if (act) act()
+            } },
+        ]
+    }
+
     // ---- Frames ----
 
     property double t0: 0
@@ -124,6 +206,9 @@ Item {
                 if (rail) rail.profile = "" // the release app: no "DEV" badge
                 Theme.motionScale = 0
                 main.adding = true
+                // The demo's inbox lies under the setup page, where a first run has none: the
+                // pointer must not show its hover and tooltips through the page.
+                test.shell.enabled = false
             } },
             { what: "the welcome page", until: () => {
                 test.flow = test.find(main.contentItem, i => i.onboarding !== undefined && i.holdFirstSync !== undefined)
@@ -134,23 +219,30 @@ Item {
                 Theme.motionScale = 1
             } },
             { what: "the scene settles", layout: false, until: () => test.settled(600), then: () => {
+                pointer.parent = main.contentItem
+                pointer.visible = true
                 test.t0 = Date.now()
                 shoot.start()
             } },
-            test.wait("on the welcome page", 1400, () => flow.pick("other")),
-            test.wait("the address page", 700, () => test.type("address", test.address)),
+            test.wait("on the welcome page", 900, () => {}),
+            ...test.click("Other provider", () => test.shown(i => i.text === qsTr("Other provider")), true),
+            test.wait("the address page", 600, () => {}),
+            ...test.click("the address field", () => test.shown(i => i.placeholderText === "name@example.com"), true,
+                          () => test.type("address", test.address)),
             // Looking, as Continue shows it, without the demo's own lookup (it finds nothing).
-            { what: "the address is typed", layout: false, until: () => !keys.running && test.settled(350), then: () => {
+            { what: "the address is typed", layout: false, until: () => !keys.running && test.settled(250) },
+            ...test.click("Continue", () => test.shown(i => i.text === qsTr("Continue")), false, () => {
                 flow.busy = "finding"
                 flow.lookingShown = true
                 flow.lookingSince = Date.now()
-            } },
+            }),
             test.wait("looking", 900, () => AccountSetup.found(test.fastmail())),
-            test.wait("the password page", 900, () => test.type("password", "abcdabcdabcdabcd")),
-            { what: "the password is typed", layout: false, until: () => !keys.running && test.settled(350), then: () => {
-                flow.primary()
-                flow.busy = "imap"
-            } },
+            test.wait("the password page", 500, () => {}),
+            ...test.click("the password field", () => test.shown(i => i.echoMode === TextInput.Password), true,
+                          () => test.type("password", "abcdabcdabcdabcd")),
+            { what: "the password is typed", layout: false, until: () => !keys.running && test.settled(250) },
+            ...test.click("Continue with the password", () => test.shown(i => i.text === qsTr("Continue")), true,
+                          () => flow.busy = "imap"),
             test.wait("checking the mail", 700, () => flow.busy = "smtp"),
             test.wait("checking the sending", 600, () => {
                 flow.accountStates = [{ name: "Fastmail", state: "syncing" }]
@@ -161,12 +253,11 @@ Item {
                 flow.calendar = { calendars: [{ name: "Personal" }, { name: "Family" }, { name: "Team" }] }
                 AccountSetup.saved(JSON.stringify({ ok: true, name: "Fastmail", tone: 2 }))
             }),
-            { what: "the inbox takes the window", layout: false, until: () => !main.setupShown && test.settled(1800), then: () => {
-                main.requestActivate()
-                events.keyClick(Qt.Key_J, Qt.NoModifier, -1)
-            } },
-            test.wait("the next thread", 1200, () => events.keyClick(Qt.Key_J, Qt.NoModifier, -1)),
-            test.wait("one more thread", 1500, () => shoot.stop()),
+            { what: "the inbox takes the window", layout: false, until: () => !main.setupShown && test.settled(1200), then: () => test.shell.enabled = true },
+            ...test.click("a thread", () => test.shown(i => String(i.text ?? "").startsWith("Re: March invoice")), true),
+            test.wait("the thread", 1100, () => {}),
+            ...test.click("another thread", () => test.shown(i => String(i.text ?? "").startsWith("Dinner Thursday")), true),
+            test.wait("the other thread", 1400, () => shoot.stop()),
             { what: "the frames are saved", layout: false, until: () => test.pending === 0 },
         ]
     }

@@ -8,14 +8,32 @@ import Hyperbox.Ui
 // the slogan in Space Grotesk, the rest in Geist. Under it the app window: the README's inbox
 // screenshot (Readme.qml), so capture that first. Drawn at 2x for HiDPI:
 //   hb capture crates/app/tests/capture/ReadmeBanner.qml $PWD/docs/images/banner-dark.png 2560 1440 dark
-Rectangle {
+// The banner has no background of its own: it lies on GitHub's page, whose color is not the app's
+// canvas. The light ends inside the banner, and the foot fades the window out to nothing.
+Item {
     id: banner
     readonly property real u: width / 1280
     readonly property real word: 76 * u
     readonly property string shot: Qt.resolvedUrl("../../../../docs/images/" + (Theme.current === "light" ? "light" : "dark") + "-inbox.png")
-    color: Theme.canvas
 
     FontLoader { id: grotesk; source: Qt.resolvedUrl("../../../../docs/brand/SpaceGrotesk-Bold.ttf") }
+
+    // Opaque down to the window's middle, then down to nothing at the foot.
+    Rectangle {
+        id: fade
+        anchors.fill: parent
+        visible: false
+        layer.enabled: true
+        gradient: Gradient {
+            GradientStop { position: 0; color: "black" }
+            GradientStop { position: 0.7; color: "black" }
+            GradientStop { position: 1; color: "transparent" }
+        }
+    }
+    Item {
+    anchors.fill: parent
+    layer.enabled: true
+    layer.effect: MultiEffect { maskEnabled: true; maskSource: fade; maskThresholdMin: 0.5; maskSpreadAtMin: 1 }
 
     // A low indigo light behind the lockup and the window, as the brand's share card.
     Shape {
@@ -24,8 +42,8 @@ Rectangle {
             strokeWidth: -1
             strokeColor: "transparent"
             fillGradient: RadialGradient {
-                centerX: banner.width / 2; centerY: banner.height * 0.45
-                centerRadius: banner.width * 0.42
+                centerX: banner.width / 2; centerY: banner.height * 0.42
+                centerRadius: banner.height * 0.4 // ends before the top edge
                 focalX: centerX; focalY: centerY
                 GradientStop { position: 0; color: Qt.alpha(Theme.accent, Theme.current === "light" ? 0.14 : 0.26) }
                 GradientStop { position: 1; color: Qt.alpha(Theme.accent, 0) }
@@ -70,15 +88,6 @@ Rectangle {
             border.color: Theme.lineStrong
         }
     }
-    Rectangle { // the foot fades into the canvas
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 200 * banner.u
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(Theme.canvas, 0) }
-            GradientStop { position: 1; color: Theme.canvas }
-        }
-    }
-
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 70 * banner.u
@@ -118,5 +127,6 @@ Rectangle {
                 renderType: Text.QtRendering
             }
         }
+    }
     }
 }

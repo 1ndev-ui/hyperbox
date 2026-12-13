@@ -9,7 +9,9 @@ welcome page to the inbox, as an animated WebP that loops.
 The capture driver (crates/app/tests/capture/ReadmeFilm.qml) saves a frame about every 33 ms and
 names each by the time since the first one. A grab can come late, so the film takes, for each of its
 own frames, the last grab made at or before that time: the motion keeps the app's real timing.
-The film's end fades into its first frame, so the loop has no cut. Needs ffmpeg with libwebp.
+The film's end fades into its first frame, so the loop has no cut. The frames are lossless: a lossy
+animated WebP keeps a pixel that changed only a little, and a slow fade on the dark ground then
+left the last step's card on screen. Needs ffmpeg with libwebp.
 """
 
 import argparse
@@ -62,7 +64,7 @@ def encode(theme, folder, out):
                     "-f", "concat", "-safe", "0", "-i", listing.name,
                     "-loop", "1", "-t", str(FADE + 0.1), "-i", str(first),
                     "-filter_complex", graph,
-                    "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "80", "-compression_level", "6",
+                    "-c:v", "libwebp_anim", "-lossless", "1", "-quality", "100", "-compression_level", "6",
                     "-loop", "0", str(out)], check=True)
     os.unlink(listing.name)
     print(f"{out}: {length:.1f} s, {out.stat().st_size / 1e6:.1f} MB")

@@ -31,7 +31,7 @@
   <img src="docs/images/dark-film.webp" alt="The first start of Hyperbox: Add your first account, the address, the provider found, the app password, the checks, Getting your mail, and the Unified Inbox with three accounts.">
 </picture>
 
-<p align="center">Every account in one calm window, with a calendar and booking links.<br>Your mail stays on your computer, and there is no Hyperbox server between you and your mail.</p>
+<p align="center">Every account in one calm window. A calendar and booking links beside your mail.<br>Your mail stays on your computer.</p>
 
 <table align="center">
   <tr>
@@ -47,7 +47,67 @@
 curl -fsSL https://hyperbox.email/install.sh | sh
 ```
 
-For Linux (x86_64) and macOS (Apple silicon). The app then updates itself. On Arch Linux: `yay -S hyperbox-bin`. Or download the AppImage or the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases). The steps for each system, the first open on a Mac and the keyring on tiling window managers are in the [install guide](docs/install.md).
+<sub>Linux x86_64 · macOS on Apple silicon · the app updates itself · `sh -s -- --uninstall` removes it</sub>
+
+<details>
+<summary><b>Arch Linux</b></summary>
+<br>
+
+```sh
+yay -S hyperbox-bin
+```
+
+pacman updates it.
+
+</details>
+
+<details>
+<summary><b>AppImage</b> · Ubuntu, Debian, Fedora and others</summary>
+<br>
+
+1. Download the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases).
+2. Make it executable and start it once:
+
+   ```sh
+   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-*-linux-x86_64.AppImage ~/Applications/Hyperbox.AppImage
+   chmod +x ~/Applications/Hyperbox.AppImage && ~/Applications/Hyperbox.AppImage
+   ```
+
+3. Hyperbox is now in your launcher.
+
+No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/install.md#keyring-linux) first.
+
+</details>
+
+<details>
+<summary><b>macOS</b> · DMG</summary>
+<br>
+
+1. Download the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases).
+2. Drag Hyperbox to Applications.
+3. At the first open, macOS cannot verify Hyperbox (it is signed, not notarized). Click **Done**, then **System Settings › Privacy & Security › Open Anyway**. This happens once.
+
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+<br>
+
+Rust 1.89 or later, Qt 6 (Quick, Multimedia), clang and [sccache](https://github.com/mozilla/sccache). On Arch Linux:
+
+```sh
+sudo pacman -S --needed base-devel git clang rustup sqlite \
+    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
+rustup default stable && cargo install sccache --locked
+git clone https://github.com/daedlock/hyperbox.git && cd hyperbox
+cargo run --release -- --demo     # demo accounts first
+```
+
+More: [launcher install](docs/install.md#install-a-source-build-for-your-user) · [dev setup](CONTRIBUTING.md)
+
+</details>
+
+<sub>Every step and every system: [install guide](docs/install.md).</sub>
 
 ## Features
 
@@ -113,7 +173,7 @@ For Linux (x86_64) and macOS (Apple silicon). The app then updates itself. On Ar
 
 ## How Hyperbox compares
 
-Every other client on this list shows mail in a browser engine: Chromium, WebKit or Gecko. Hyperbox lays out HTML mail with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU itself, in the same frames as the rest of the window.
+The others show mail in a browser engine. Hyperbox draws it on the GPU itself, with [litehtml](https://github.com/litehtml/litehtml).
 
 | | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Free and open source |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -173,36 +233,21 @@ Press <kbd>?</kbd> in the app to see every shortcut.
 <summary><b>Usage data: what Hyperbox sends</b></summary>
 <br>
 
-Hyperbox sends anonymous usage data, so its developer can see which features people use and what breaks. It never sends your mail. Turn it off in **Settings › General › Send anonymous usage data**; the first start tells you where the switch is. Set `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1` in your environment, and Hyperbox sends nothing at all.
+Anonymous usage data shows which features people use and what breaks. Never your mail.
 
-What it sends:
-- the app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker;
-- a random install ID, linked to no account (turn the switch off and on, and you get a new one);
-- your country (the server reads it, then drops your IP address);
-- the type of each account you add (Gmail, Microsoft, IMAP), never its address or domain;
-- which features you use, as counts per day;
-- the start time, sync times, crashes, hangs and error types, never error text. A crash, a hang or a panic goes with its stack: the code addresses of the functions that ran, the libraries that hold them (file name and build ID), the names of library functions and the last events before it, never memory contents. An error goes with its place in Hyperbox's code.
+**Turn it off:** Settings › General › Send anonymous usage data. With `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1`, Hyperbox sends nothing at all. Debug builds and `--demo` send nothing.
 
-It never sends an address, a name, a subject, mail text, search words, a folder name, a calendar event, a file name or a URL. Every event is a typed value in the code, so the app cannot send anything else, and the usage data server drops any field it does not know. The events wait in a queue and go in small batches, one or two requests on a normal day. Debug builds and `--demo` send nothing. The full list is in [ADR 0026](docs/adr/0026-usage-analytics.md).
+**It sends:**
+- the app version, the system (OS, version, architecture, desktop, screen scale, GPU maker);
+- a random install ID, linked to no account;
+- your country (the server drops your IP address);
+- the type of each account (Gmail, Microsoft, IMAP), never its address;
+- feature use, as counts per day;
+- start and sync times, crashes, hangs and error types, with code addresses, never memory or error text.
 
-</details>
+**It never sends:** addresses, names, subjects, mail text, search words, folder names, events, file names or URLs.
 
-<details>
-<summary><b>Build from source</b></summary>
-<br>
-
-You need Rust 1.89 or later, Qt 6 with Qt Quick and Qt Multimedia, and clang. On Arch Linux:
-
-```sh
-sudo pacman -S --needed base-devel git clang rustup sqlite \
-    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
-rustup default stable
-git clone https://github.com/daedlock/hyperbox.git && cd hyperbox
-cargo run --release -- --demo     # demo accounts; never touches your real data
-cargo run --release               # your own mail
-```
-
-The build uses [sccache](https://github.com/mozilla/sccache): install it with `cargo install sccache --locked`, or build without it with `export CARGO_BUILD_RUSTC_WRAPPER=""`. The first build compiles the Qt bindings and takes several minutes. To start a source build from your launcher, with notifications and the tray icon, follow [Install a source build](docs/install.md#install-a-source-build-for-your-user). The dev tools, the dev profile that runs beside an installed Hyperbox, and the sign-in clients for Google and Microsoft are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Every event is a typed value in the code, and the server drops any field it does not know. The full list: [ADR 0026](docs/adr/0026-usage-analytics.md).
 
 </details>
 
@@ -221,9 +266,10 @@ The build uses [sccache](https://github.com/mozilla/sccache): install it with `c
 
 ## Community and support
 
-Ask a question or share an idea on [Discord](https://discord.gg/SWndJDP7tn). Bug reports, ideas and pull requests are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [docs/bug-report.md](docs/bug-report.md) for a bug.
-
-Hyperbox is made by one developer with Claude Code agents. The agents work from written rules ([CLAUDE.md](CLAUDE.md)), the decisions in [`docs/adr/`](docs/adr/) and typed contracts between the crates, and every change goes through a pull request that lists the checks that ran.
+- **Talk:** [Discord](https://discord.gg/SWndJDP7tn)
+- **Report a bug:** [what to send](docs/bug-report.md)
+- **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **How it is made:** by one developer with Claude Code agents, from written rules ([CLAUDE.md](CLAUDE.md)) and [decision records](docs/adr/)
 
 ## License
 

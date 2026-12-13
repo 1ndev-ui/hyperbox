@@ -466,7 +466,11 @@ T.Control {
                     }
                 }
             }
-            section.property: root.serverGroup ? "searchGroup" : root.grouped ? "group" : ""
+            // Always "group", also with no grouping (every row's group is then empty, so no header
+            // shows): a change of section.property makes Qt 6.12 walk its visible rows at once, in
+            // the middle of a mailbox change, and one of them can be freed already. Fast account
+            // switches (grouped and ungrouped mailboxes) crashed the app in updateSections.
+            section.property: root.serverGroup ? "searchGroup" : "group"
             // The header of the group at the top stays there while its rows scroll under it.
             section.labelPositioning: root.grouped && !root.serverGroup
                 ? ViewSection.InlineLabels | ViewSection.CurrentLabelAtStart : ViewSection.InlineLabels

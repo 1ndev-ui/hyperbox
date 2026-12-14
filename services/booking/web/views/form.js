@@ -133,11 +133,6 @@ export function mountBookingForm({
         bot.reset();
         ({ booking } = await book(await bot.token()));
       }
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "hyperbox:booked", token: booking.token }, "*");
-        }
-      } catch {}
       if (booking.redirect) {
         try { window.top.location.assign(booking.redirect); } catch { window.location.assign(booking.redirect); }
         return;

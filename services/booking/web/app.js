@@ -29,15 +29,21 @@ function setupEmbed(query) {
   document.documentElement.classList.toggle("is-embed", isEmbed);
   if (!isEmbed) return;
   embedId = query.get("embed_id") || null;
+  // The height goes only to the page that embeds the frame (embed.js names its origin).
+  let parentOrigin = null;
+  try {
+    const o = new URL(query.get("parent_origin") || "").origin;
+    if (o !== "null") parentOrigin = o;
+  } catch {}
 
   let lastH = 0;
   // The body's scroll height follows the content (and an open time zone list) both ways.
   const postHeight = () => {
     const hVal = Math.ceil(document.body.scrollHeight);
-    if (hVal !== lastH) {
+    if (hVal !== lastH && parentOrigin) {
       lastH = hVal;
       try {
-        window.parent.postMessage({ type: "hyperbox:resize", height: hVal, id: embedId }, "*");
+        window.parent.postMessage({ type: "hyperbox:resize", height: hVal, id: embedId }, parentOrigin);
       } catch {}
     }
   };

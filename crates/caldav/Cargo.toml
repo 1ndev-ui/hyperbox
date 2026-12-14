@@ -11,7 +11,7 @@ hyperbox-core.workspace = true
 hyperbox-ical = { path = "../ical" }
 hyperbox-net = { path = "../net" }
 jiff = { version = "0.2", default-features = false, features = ["std"] }
-hickory-resolver = { version = "0.26.1", default-features = false, features = ["system-config", "tokio"] }
+hickory-resolver = { version = "0.26.2", default-features = false, features = ["system-config", "tokio"] }
 quick-xml = "0.39"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

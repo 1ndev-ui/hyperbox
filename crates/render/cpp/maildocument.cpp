@@ -10,11 +10,14 @@
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtCore/QRunnable>
+#include <QtCore/QTextBoundaryFinder>
 #include <QtCore/QThread>
 #include <QtCore/QVariantList>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QHoverEvent>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QStyleHints>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QScreen>
 #include <QtGui/QTextLayout>
@@ -703,7 +706,10 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
             m_measured = true;
             emit measuredChanged();
         }
+        // The selection and the last click point into the old runs.
         if (hasSelection()) clearSelection();
+        m_anchorFrom = m_anchorTo = Hit{};
+        m_unit = Unit::Letter;
         emit marksChanged();
         ++m_layouts;
         m_layoutWidth = job.width;
@@ -1092,6 +1098,7 @@ void MailDocument::hoverMoveEvent(QHoverEvent* event)
 {
     if (!m_document) return;
     setHoveredLink(linkAt(event->position().x(), event->position().y()));
+    if (m_hoveredLink.isEmpty()) setCursor(overText(toPage(event->position())) ? Qt::IBeamCursor : Qt::ArrowCursor);
     event->accept();
 }
 
@@ -1118,9 +1125,32 @@ void MailDocument::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    // A click gives the page the focus, so the copy key reaches it; the keys it does not use go
+    // on to the reader (its parents), which scrolls on them.
+    forceActiveFocus(Qt::MouseFocusReason);
     m_pressPoint = event->position();
-    m_pressed = hitText(p, true);
+    m_pressed = hitText(p);
     m_dragging = false;
+    const bool triple = m_sinceDoubleClick.isValid()
+        && m_sinceDoubleClick.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval()
+        && (event->position() - m_doubleClickPoint).manhattanLength() < QGuiApplication::styleHints()->mouseDoubleClickDistance();
+    m_sinceDoubleClick.invalidate();
+    if (triple && m_pressed.run >= 0) {
+        m_unit = Unit::Paragraph;
+        std::tie(m_anchorFrom, m_anchorTo) = unitAround(m_pressed, m_unit);
+        setSelection(m_anchorFrom, m_anchorTo);
+        event->accept();
+        return;
+    }
+    if ((event->modifiers() & Qt::ShiftModifier) && m_anchorFrom.run >= 0 && m_pressed.run >= 0) {
+        // Shift and a click: the selection runs from the last click (or the selection's anchor)
+        // to this one, in its unit.
+        selectTo(m_pressed);
+        event->accept();
+        return;
+    }
+    m_unit = Unit::Letter;
+    m_anchorFrom = m_anchorTo = m_pressed;
     if (hasSelection()) clearSelection();
     litehtml::position::vector boxes;
     // The element under the pointer first: a press with no move before it (a test's click, a
@@ -1130,44 +1160,108 @@ void MailDocument::mousePressEvent(QMouseEvent* event)
     event->accept();
 }
 
+void MailDocument::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    if (!m_document || event->button() != Qt::LeftButton) {
+        event->ignore();
+        return;
+    }
+    // A double click selects the word under it; a drag from it then selects whole words.
+    m_sinceDoubleClick.start();
+    m_doubleClickPoint = event->position();
+    m_pressPoint = event->position();
+    m_pressed = hitText(toPage(event->position()));
+    m_dragging = false;
+    if (m_pressed.run >= 0) {
+        m_unit = Unit::Word;
+        std::tie(m_anchorFrom, m_anchorTo) = unitAround(m_pressed, m_unit);
+        setSelection(m_anchorFrom, m_anchorTo);
+    }
+    event->accept();
+}
+
 void MailDocument::mouseMoveEvent(QMouseEvent* event)
 {
     if (!m_document || !(event->buttons() & Qt::LeftButton)) return;
     if (!m_dragging && (event->position() - m_pressPoint).manhattanLength() < 4) return;
-    m_dragging = true;
-    const Hit now = hitText(toPage(event->position()));
-    if (m_pressed.run < 0 || now.run < 0) return;
-    setSelection(m_pressed, now);
+    setDragging(true);
+    emit selectionDragged(event->position().x(), event->position().y());
+    extendSelection(event->position().x(), event->position().y());
     event->accept();
 }
 
 void MailDocument::mouseReleaseEvent(QMouseEvent* event)
 {
     if (!m_document || event->button() != Qt::LeftButton) return;
-    // A drag selects; it is not a click on what is under the pointer at the end.
-    if (!m_dragging) {
+    // A drag selects; it is not a click on what is under the pointer at the end. Neither is a
+    // double or a triple click, nor Shift and a click.
+    if (!m_dragging && m_unit == Unit::Letter && !hasSelection()) {
         const QPointF p = toPage(event->position());
         litehtml::position::vector boxes;
         m_document->on_lbutton_up(float(p.x()), float(p.y()), float(p.x()), float(p.y()), boxes);
     }
-    m_dragging = false;
+    setDragging(false);
+    event->accept();
+}
+
+void MailDocument::extendSelection(qreal x, qreal y)
+{
+    if (m_anchorFrom.run < 0) return;
+    const Hit now = hitText(toPage(QPointF(x, y)));
+    if (now.run >= 0) selectTo(now);
+}
+
+void MailDocument::setDragging(bool dragging)
+{
+    if (m_dragging == dragging) return;
+    m_dragging = dragging;
+    emit selectingChanged();
+}
+
+// The copy key copies the selection, and the select-all key selects the page, while the page has
+// the focus (Shift and the arrows are the reader's: it scrolls on them).
+bool MailDocument::event(QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if ((key->matches(QKeySequence::Copy) && hasSelection()) || key->matches(QKeySequence::SelectAll)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QQuickItem::event(event);
+}
+
+void MailDocument::keyPressEvent(QKeyEvent* event)
+{
+    if (event->matches(QKeySequence::Copy) && hasSelection()) {
+        copy();
+    } else if (event->matches(QKeySequence::SelectAll)) {
+        selectAll();
+    } else {
+        event->ignore();
+        return;
+    }
     event->accept();
 }
 
 // Selection
 
-MailDocument::Hit MailDocument::hitText(const QPointF& point, bool pressed) const
+MailDocument::Hit MailDocument::hitText(const QPointF& point) const
 {
     Hit hit;
     if (!m_drawing) return hit;
     const auto& ops = m_drawing->ops;
-    // The run under the point; else the nearest run on its line; else the last run above it.
+    // The run under the point; else the nearest run on its line; else the last run above it; else
+    // the first run (a press above the text starts at its beginning).
     int onLine = -1;
     qreal onLineDistance = 1e9;
     int above = -1;
+    int first = -1;
     for (size_t i = 0; i < ops.size(); ++i) {
         const auto& op = ops[i];
         if (op.op != HtmlContainer::Op::Text) continue;
+        if (first < 0) first = int(i);
         if (op.rect.top() <= point.y() && point.y() < op.rect.bottom()) {
             if (op.rect.left() <= point.x() && point.x() < op.rect.right()) {
                 hit.run = int(i);
@@ -1183,18 +1277,95 @@ MailDocument::Hit MailDocument::hitText(const QPointF& point, bool pressed) cons
         }
     }
     if (hit.run < 0) hit.run = onLine >= 0 ? onLine : above;
-    if (hit.run < 0) return hit;
+    if (hit.run < 0) {
+        hit.run = first;
+        return hit;
+    }
     const auto& op = ops[hit.run];
     if (point.x() >= op.rect.right() || point.y() >= op.rect.bottom()) {
         hit.character = op.text.length();
     } else if (point.x() > op.rect.left() && op.layout) {
         // From the run's shaped glyphs (a ligature such as "fi" splits its width between its
-        // letters): a press starts at the letter under the pointer, so a press inside a word's
-        // first letter selects from the word; the pointer's other end is the nearest boundary.
-        hit.character = op.layout->lineAt(0).xToCursor(point.x() - op.rect.left(),
-                                                        pressed ? QTextLine::CursorOnCharacter : QTextLine::CursorBetweenCharacters);
+        // letters): the boundary nearest the pointer, as in a browser, for the press too.
+        hit.character = op.layout->lineAt(0).xToCursor(point.x() - op.rect.left(), QTextLine::CursorBetweenCharacters);
     }
     return hit;
+}
+
+bool MailDocument::overText(const QPointF& point) const
+{
+    if (!m_drawing) return false;
+    return std::any_of(m_drawing->ops.cbegin(), m_drawing->ops.cend(), [&point](const auto& op) {
+        return op.op == HtmlContainer::Op::Text && op.rect.contains(point);
+    });
+}
+
+const litehtml::element* MailDocument::blockOf(int run) const
+{
+    if (!m_document || !m_document->root_render() || !m_drawing || run < 0 || run >= int(m_drawing->ops.size())) return nullptr;
+    const QPointF c = m_drawing->ops[run].rect.center();
+    auto el = m_document->root_render()->get_element_by_point(float(c.x()), float(c.y()), float(c.x()), float(c.y()), nullptr);
+    for (; el; el = el->parent()) {
+        const litehtml::style_display d = el->css().get_display();
+        if (d != litehtml::display_inline && d != litehtml::display_inline_text) return el.get();
+    }
+    return nullptr;
+}
+
+std::pair<MailDocument::Hit, MailDocument::Hit> MailDocument::unitAround(const Hit& at, Unit unit) const
+{
+    const auto& ops = m_drawing->ops;
+    const auto isText = [&ops](int i) { return i >= 0 && i < int(ops.size()) && ops[i].op == HtmlContainer::Op::Text; };
+    if (unit == Unit::Word && isText(at.run)) {
+        // The word (or the run of spaces or the mark) the boundary is in, by Unicode word breaking.
+        const QString& text = ops[at.run].text;
+        QTextBoundaryFinder words(QTextBoundaryFinder::Word, text);
+        // The letter whose unit it is: a boundary at a word's end is the word's (the pointer was on
+        // its last letter's second half).
+        int letter = qBound(0, at.character, int(text.length()));
+        words.setPosition(letter);
+        if (letter > 0 && (letter == text.length() || (words.isAtBoundary() && (words.boundaryReasons() & QTextBoundaryFinder::EndOfItem))))
+            --letter;
+        words.setPosition(letter);
+        const int from = words.isAtBoundary() ? letter : int(words.toPreviousBoundary());
+        words.setPosition(letter);
+        const int to = int(words.toNextBoundary());
+        return { Hit{ at.run, qMax(0, from) }, Hit{ at.run, to < 0 ? int(text.length()) : to } };
+    }
+    if (unit == Unit::Paragraph && isText(at.run)) {
+        // The runs of the block that holds this one (its lines, its links and its bold words);
+        // without the parsed document, the runs of the line.
+        const litehtml::element* block = blockOf(at.run);
+        const auto same = [&](int i) {
+            return isText(i) && (block ? blockOf(i) == block : qAbs(ops[i].rect.top() - ops[at.run].rect.top()) < 0.5);
+        };
+        int first = at.run, last = at.run;
+        for (int i = at.run - 1; i >= 0; --i) {
+            if (ops[i].op != HtmlContainer::Op::Text) continue;
+            if (!same(i)) break;
+            first = i;
+        }
+        for (int i = at.run + 1; i < int(ops.size()); ++i) {
+            if (ops[i].op != HtmlContainer::Op::Text) continue;
+            if (!same(i)) break;
+            last = i;
+        }
+        return { Hit{ first, 0 }, Hit{ last, int(ops[last].text.length()) } };
+    }
+    return { at, at };
+}
+
+void MailDocument::selectTo(const Hit& now)
+{
+    const auto before = [](const Hit& a, const Hit& b) { return a.run < b.run || (a.run == b.run && a.character < b.character); };
+    if (m_unit == Unit::Letter) {
+        setSelection(m_anchorFrom, now);
+        return;
+    }
+    // Whole units: from the anchor unit to the unit under the pointer, on either side.
+    const auto [from, to] = unitAround(now, m_unit);
+    if (before(now, m_anchorFrom)) setSelection(from, m_anchorTo);
+    else setSelection(m_anchorFrom, before(m_anchorTo, to) ? to : m_anchorTo);
 }
 
 void MailDocument::setSelection(const Hit& from, const Hit& to)
@@ -1204,6 +1375,10 @@ void MailDocument::setSelection(const Hit& from, const Hit& to)
     if (a.run == m_selectionStart && a.character == m_selectionStartChar && b.run == m_selectionEnd
         && b.character == m_selectionEndChar)
         return;
+    // One selection at a time, as in a browser window: the page that held one lets it go.
+    static QPointer<MailDocument> holder;
+    if (holder && holder != this) holder->clearSelection();
+    holder = this;
     m_selectionStart = a.run;
     m_selectionStartChar = a.character;
     m_selectionEnd = b.run;

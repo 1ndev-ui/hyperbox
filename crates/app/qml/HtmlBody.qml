@@ -175,7 +175,8 @@ Item {
             id: holder
             anchors { left: parent.left; right: parent.right; top: parent.top }
             height: root.page?.height ?? 0
-            // The page takes no keys: Space, PageDown and the rest go to the reader.
+            // The page takes the copy and the select-all keys once a click gave it the focus;
+            // Space, PageDown and the rest go on to the reader.
             Keys.onPressed: event => root.readingKey(event)
         }
     }
@@ -266,6 +267,34 @@ Item {
     Connections {
         target: root.reader
         function onImageReady(url, bytes) { if (root.page) root.page.supplyImage(url, bytes) }
+    }
+
+    // A drag that selects past the reader's top or bottom edge scrolls the reader, the faster the
+    // farther the pointer is past it, and the selection follows the text under the pointer.
+    property Flickable dragView: null
+    property point dragScene
+    Connections {
+        target: root.page
+        function onSelectingChanged() { root.dragView = root.page.selecting ? root.readerOf(root) : null }
+        function onSelectionDragged(x, y) { root.dragScene = root.page.mapToItem(null, x, y) }
+    }
+    function readerOf(item) {
+        for (let p = item.parent; p; p = p.parent)
+            if (p instanceof Flickable) return p
+        return null
+    }
+    FrameAnimation {
+        running: root.dragView !== null
+        onTriggered: {
+            const view = root.dragView
+            const y = view.mapFromItem(null, root.dragScene).y
+            const past = y < 0 ? y : Math.max(0, y - view.height)
+            if (past === 0 || !root.page) return
+            const top = view.originY, bottom = view.originY + Math.max(0, view.contentHeight - view.height)
+            view.contentY = Math.max(top, Math.min(bottom, view.contentY + past * 10 * frameTime))
+            const at = root.page.mapFromItem(null, root.dragScene)
+            root.page.extendSelection(at.x, at.y)
+        }
     }
 
     // Where a link goes, before the click (reading.md R6). A popup at the pointer.

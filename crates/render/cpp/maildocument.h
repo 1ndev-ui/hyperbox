@@ -140,8 +140,10 @@ private:
 // Qt's own text engine, images as textures, fills as rectangles. The item is as tall as the page
 // at its width; the reader scrolls, the page never does. A page wider than the item scales down
 // to fit (`fitScale`), never cut and never scrolled sideways; `textZoom` scales the whole page the
-// same way. Links hover and click, text selects with the pointer, a right click asks the host for
-// its menu with the selection and the link under the pointer. Nothing runs: no script, no form,
+// same way. Links hover and click, text selects with the pointer as in a browser (a drag, a
+// double click for a word, a triple click for a paragraph, Shift and a click to extend) and copies
+// with the copy key once a click gave the page the focus; a right click asks the host for its menu
+// with the selection and the link under the pointer. One page holds a selection at a time. Nothing runs: no script, no form,
 // no navigation, no network but the images the host allows and fetches.
 class MailDocument : public QQuickItem {
     Q_OBJECT
@@ -168,6 +170,9 @@ class MailDocument : public QQuickItem {
     Q_PROPERTY(qreal layoutWidth READ layoutWidth NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+    // A drag selects (the pointer is down and moved): the host scrolls the reader when the pointer
+    // is past its edge (`selectionDragged`, `extendSelection`).
+    Q_PROPERTY(bool selecting READ selecting NOTIFY selectingChanged)
     // The elements that carry this attribute (`data-hb` in the signature window) are reported in
     // `marks` after each layout: [{ name, x, y, width, height }] in item coordinates, in document
     // order, each box fitted to the element's text and images. The boxes are measured in the
@@ -203,6 +208,7 @@ public:
     qreal layoutWidth() const { return m_layoutWidth; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
+    bool selecting() const { return m_dragging; }
     QString markAttribute() const { return m_markAttribute; }
     void setMarkAttribute(const QString& attribute);
     QVariantList marks() const;
@@ -222,6 +228,9 @@ public:
     Q_INVOKABLE void clearSelection();
     // The selection to the clipboard.
     Q_INVOKABLE void copy();
+    // A drag's selection to the text at a point of the item, in the drag's unit (letters, words or
+    // paragraphs): the reader scrolled under a pointer that did not move.
+    Q_INVOKABLE void extendSelection(qreal x, qreal y);
     // The link at a point of the item, empty when none.
     Q_INVOKABLE QUrl linkAt(qreal x, qreal y) const;
     // The mark (see `markAttribute`) at a point of the item: the smallest box that holds it,
@@ -269,6 +278,9 @@ signals:
     void layoutsChanged();
     void hoveredLinkChanged();
     void selectionChanged();
+    void selectingChanged();
+    // While a drag selects: the pointer, in item coordinates.
+    void selectionDragged(qreal x, qreal y);
     void markAttributeChanged();
     void marksChanged();
     // The page has its height (after each layout at a new width or zoom too).
@@ -292,6 +304,9 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    bool event(QEvent* event) override;
     void itemChange(ItemChange change, const ItemChangeData& value) override;
     void releaseResources() override;
 
@@ -312,9 +327,21 @@ private:
     // `why` names the input that changed (the log); one layout runs per polish for all of them.
     void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;
-    // The text under a page point; `pressed` for the press that starts a selection.
-    Hit hitText(const QPointF& point, bool pressed = false) const;
+    // What a press and its drag select: letters, words (a double click) or paragraphs (a triple).
+    enum class Unit { Letter, Word, Paragraph };
+    // The letter boundary nearest a page point: in the text run under it, else the nearest run on
+    // its line, else the end of the last run above it, else the start of the first run.
+    Hit hitText(const QPointF& point) const;
+    // Whether a page point is over a drawn text run (the pointer is an I-beam there).
+    bool overText(const QPointF& point) const;
+    // The word or the paragraph around `at`: its first and its end boundary.
+    std::pair<Hit, Hit> unitAround(const Hit& at, Unit unit) const;
+    // The block element (a paragraph, a cell) that holds the text run, null when not known.
+    const litehtml::element* blockOf(int run) const;
+    // The selection from the anchor to `now`, grown to whole units.
+    void selectTo(const Hit& now);
     void setSelection(const Hit& from, const Hit& to);
+    void setDragging(bool dragging);
     QPointF toPage(const QPointF& point) const { return point / m_fitScale; }
     QRectF toItem(const QRectF& rect) const;
     void setHoveredLink(const QUrl& link);
@@ -416,4 +443,12 @@ private:
     Hit m_pressed;
     QPointF m_pressPoint;
     bool m_dragging = false;
+    // The unit a drag selects in, and the unit (or the point) it started from: the selection always
+    // holds it, as in a browser.
+    Unit m_unit = Unit::Letter;
+    Hit m_anchorFrom;
+    Hit m_anchorTo;
+    // A third press soon after a double click, near it: a triple click.
+    QElapsedTimer m_sinceDoubleClick;
+    QPointF m_doubleClickPoint;
 };

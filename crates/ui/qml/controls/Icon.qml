@@ -11,6 +11,9 @@ Item {
     id: root
 
     property string name
+    // Path data on the 24 px grid in place of Icons.qml's: an icon of the library an account's
+    // icon comes from (AccountMark), saved with the account.
+    property string path
     property int size: 16
     // Stroke width on the 24 px grid. "more" is three dots, drawn as thick round points.
     property real stroke: name === "more" ? 3 : 1.75
@@ -25,7 +28,7 @@ Item {
     // (Microsoft's squares) in `color`, the text color.
     readonly property var brand: Icons.brands[name] ?? null
 
-    onNameChanged: if (name !== "" && !(name in Icons.paths) && !(name in Icons.brands)) console.warn("Icon: no icon named " + name)
+    onNameChanged: if (name !== "" && path === "" && !(name in Icons.paths) && !(name in Icons.brands)) console.warn("Icon: no icon named " + name)
 
     // The paths are made the first time the icon shows, then kept: rows and buttons hold hidden
     // icons (health, trailing chevrons) from the start, and each path is triangulated on the CPU.
@@ -35,7 +38,7 @@ Item {
     onVisibleChanged: if (visible) shown = true
     Component.onCompleted: if (visible) shown = true
     Repeater {
-        model: root.shown ? root.brand ?? [] : []
+        model: root.shown && root.path === "" ? root.brand ?? [] : []
         Shape {
             required property var modelData
             anchors.fill: parent
@@ -51,7 +54,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: root.shown && root.brand === null
+        active: root.shown && (root.brand === null || root.path !== "")
         sourceComponent: Shape {
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
@@ -61,7 +64,7 @@ Item {
                 fillColor: root.name.endsWith("-fill") ? root.ink : "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
-                PathSvg { path: Icons.paths[root.name] ?? "" }
+                PathSvg { path: root.path !== "" ? root.path : Icons.paths[root.name] ?? "" }
             }
         }
     }

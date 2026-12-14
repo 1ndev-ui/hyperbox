@@ -1,12 +1,16 @@
 import QtQuick
 import Hyperbox.Ui
 
-// An account by its display name, with its dot and, where it helps, its address:
+// An account by its display name, with its mark and, where it helps, its address:
 // AccountName { tone: 1; name: "Gmail"; address: "sam@example.com" }
+// With `iconPath` or `letter`, the mark is the account's icon or first letter at 12 px
+// (AccountMark), as the reader's header shows it.
 Row {
     id: root
 
     property int tone: 1
+    property string iconPath
+    property string letter
     property string name
     property string address
     property QtObject style: Theme.text.caption
@@ -18,6 +22,10 @@ Row {
     AccountMark {
         anchors.verticalCenter: parent.verticalCenter
         tone: root.tone
+        glyph: root.iconPath !== "" || root.letter !== ""
+        iconPath: root.iconPath
+        letter: root.letter
+        size: 12
     }
     Label {
         anchors.verticalCenter: parent.verticalCenter

@@ -913,9 +913,15 @@ impl Service {
             .calendar_read(|store| store.calendars())
             .await
             .unwrap_or_default();
+        let tones = self
+            .accounts_ref()
+            .values()
+            .map(|a| (a.id, a.tone))
+            .collect();
         let colors = crate::calendar_week::colors::colors(
             &calendars,
             crate::calendar_week::colors::grounds(grounds).as_ref(),
+            &tones,
         );
         let accounts: Vec<serde_json::Value> = self
             .accounts()

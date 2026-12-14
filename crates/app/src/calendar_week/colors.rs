@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use hyperbox_core::contract::model::AccountId;
 use hyperbox_store::calendar::{Calendar, CalendarPick};
 use hyperbox_tokens::{
     calendar::{self as rule, Grounds, Placed, Source, Tone},
@@ -13,12 +14,22 @@ use hyperbox_tokens::{
 };
 use serde_json::{Value, json};
 
-/// The grounds QML sends (`setTheme`): `canvas`, `surface`, `surface-hover` and `cal-off-hours`
-/// as `#rrggbb`, separated by spaces.
-pub(crate) fn grounds(theme: &str) -> Option<Grounds> {
+/// What QML sends (`setTheme`): the grounds the colors are made for, and the account colors
+/// `acct-5` … `acct-12` of the theme in use. A calendar of an account in one of those colors, with
+/// no color of its own, is made from its account's color; accounts 1 … 4 keep their shades
+/// (`cal-1` … `cal-4`).
+pub(crate) struct Theme {
+    pub(crate) grounds: Grounds,
+    pub(crate) accounts: Vec<Oklch>,
+}
+
+/// `canvas`, `surface`, `surface-hover` and `cal-off-hours` as `#rrggbb`, then none or all eight
+/// of `acct-5` … `acct-12`, separated by spaces.
+pub(crate) fn grounds(theme: &str) -> Option<Theme> {
     let mut parts = theme.split(' ');
     let grounds = Grounds::from_hex(parts.next()?, parts.next()?, parts.next()?, parts.next()?)?;
-    parts.next().is_none().then_some(grounds)
+    let accounts: Vec<Oklch> = parts.map(rule::read).collect::<Option<_>>()?;
+    matches!(accounts.len(), 0 | 8).then_some(Theme { grounds, accounts })
 }
 
 /// The colors of every calendar, by calendar id, and the bar colors of the hues a person can pick.
@@ -42,8 +53,12 @@ impl Colors {
 /// The fixed order of the separation: accounts in the order they were added, then each account's
 /// main calendar, then the order the server first listed the others in. A new account or calendar
 /// comes last, so it never moves a color the person already knows; a hidden one keeps its place.
-pub(crate) fn colors(calendars: &[Calendar], grounds: Option<&Grounds>) -> Colors {
-    let Some(grounds) = grounds else {
+pub(crate) fn colors(
+    calendars: &[Calendar],
+    theme: Option<&Theme>,
+    tones: &HashMap<AccountId, u8>,
+) -> Colors {
+    let Some(theme) = theme else {
         return Colors {
             calendars: HashMap::new(),
             picks: Vec::new(),
@@ -59,12 +74,22 @@ pub(crate) fn colors(calendars: &[Calendar], grounds: Option<&Grounds>) -> Color
         Some(CalendarPick::Color(color)) => Some(pick_index(color).ok_or("account")),
         Some(CalendarPick::Account) => Some(Err("account")),
     };
+    let grounds = &theme.grounds;
+    // The account's own color, for an account past the four shaded ones.
+    let account = |c: &Calendar| {
+        let tone = *tones.get(&c.account)?;
+        let color = theme.accounts.get(usize::from(tone.checked_sub(5)?))?;
+        Some(Source::Server(*color))
+    };
     let sources: Vec<Source> = ordered
         .iter()
         .map(|c| match pick(c) {
-            None => server(c).map_or(Source::None, Source::Server),
+            None => server(c)
+                .map(Source::Server)
+                .or_else(|| account(c))
+                .unwrap_or(Source::None),
             Some(Ok(index)) => rule::pick(index).map_or(Source::None, Source::Picked),
-            Some(Err(_)) => Source::None,
+            Some(Err(_)) => account(c).unwrap_or(Source::None),
         })
         .collect();
     let by_id = ordered
@@ -118,7 +143,6 @@ fn tone_json(t: &Tone) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hyperbox_core::contract::model::AccountId;
 
     const DARK: &str = "#0b0b0e #141417 #1c1c20 #101013";
 
@@ -142,7 +166,7 @@ mod tests {
 
     #[test]
     fn reads_the_theme_grounds() {
-        assert!(grounds(DARK).is_some_and(|g| g.dark()));
+        assert!(grounds(DARK).is_some_and(|g| g.grounds.dark() && g.accounts.is_empty()));
         for bad in [
             "",
             "#0b0b0e #141417 #1c1c20",
@@ -153,6 +177,43 @@ mod tests {
         }
     }
 
+    /// acct-5 … acct-12 of the dark theme, as QML sends them after the grounds.
+    const ACCOUNTS: &str = "#f78c87 #e3a33b #70d987 #39c9c0 #b59af4 #f487b5 #a8826a #d7d8dc";
+
+    #[test]
+    fn an_account_past_the_four_shades_colors_its_calendars() {
+        let theme = grounds(&format!("{DARK} {ACCOUNTS}"));
+        assert_eq!(theme.as_ref().unwrap().accounts.len(), 8);
+        let tones = HashMap::from([(AccountId(1), 1), (AccountId(2), 7), (AccountId(3), 7)]);
+        let mut cals = vec![
+            calendar(1, 1, true, None),
+            calendar(2, 2, true, None),
+            calendar(3, 2, false, None),
+            calendar(4, 3, true, Some("#4986e7")),
+        ];
+        let made = colors(&cals, theme.as_ref(), &tones);
+        // Tone 1 keeps the theme's shades (QML's cal-1).
+        assert!(made.of(1)["colors"].is_null());
+        // Tone 7 (Green) is made from the account's color; its second calendar takes another
+        // step of the ladder, as a crowded server color does.
+        let green = rule::tone(
+            Placed {
+                color: rule::read("#70d987").unwrap(),
+                step: 0,
+            },
+            &theme.as_ref().unwrap().grounds,
+        );
+        assert_eq!(bar(&made, 2), Value::String(hex(green.bar)));
+        assert!(made.of(3)["colors"].is_object() && bar(&made, 3) != bar(&made, 2));
+        // A server color still wins over the account's.
+        assert_ne!(bar(&made, 4), bar(&made, 2));
+        // "Account color" picked: the account's color too.
+        cals[1].pick = Some(CalendarPick::Account);
+        assert!(colors(&cals, theme.as_ref(), &tones).of(3)["colors"].is_object());
+        // Without the account colors (an older QML), the shades.
+        assert!(colors(&cals, grounds(DARK).as_ref(), &tones).of(2)["colors"].is_null());
+    }
+
     #[test]
     fn a_pick_wins_and_the_account_color_is_a_pick_too() {
         let g = grounds(DARK);
@@ -161,7 +222,7 @@ mod tests {
             calendar(2, 1, false, Some("#fad165")),
             calendar(3, 2, true, None),
         ];
-        let before = colors(&cals, g.as_ref());
+        let before = colors(&cals, g.as_ref(), &HashMap::new());
         assert_eq!(before.of(1)["pick"], Value::Null);
         assert!(before.of(1)["server"].is_string());
         assert!(before.of(3)["colors"].is_null() && before.of(3)["server"].is_null());
@@ -169,7 +230,7 @@ mod tests {
 
         cals[1].pick = Some(CalendarPick::Color(pick_color(11).unwrap()));
         cals[0].pick = Some(CalendarPick::Account);
-        let after = colors(&cals, g.as_ref());
+        let after = colors(&cals, g.as_ref(), &HashMap::new());
         assert_eq!(after.of(2)["pick"], 11);
         assert_eq!(bar(&after, 2), Value::String(after.picks[11].clone()));
         // The account color: the shades, with the server swatch still in the menu.
@@ -194,7 +255,7 @@ mod tests {
             "#ff0000",
         ] {
             cals[1].pick = Some(CalendarPick::Color(bad.into()));
-            let shown = colors(&cals, g.as_ref());
+            let shown = colors(&cals, g.as_ref(), &HashMap::new());
             assert_eq!(
                 (
                     shown.of(2)["pick"].as_str(),
@@ -214,12 +275,12 @@ mod tests {
             calendar(5, 1, true, Some("#4986e7")),
             calendar(6, 1, false, Some("#4a87e8")),
         ];
-        let known = colors(&cals, g.as_ref());
+        let known = colors(&cals, g.as_ref(), &HashMap::new());
         assert_ne!(bar(&known, 5), bar(&known, 6));
         // A new account added later with the same blue, and a new calendar listed first by id.
         cals.insert(0, calendar(9, 2, true, Some("#4986e7")));
         cals.push(calendar(7, 1, false, Some("#4986e7")));
-        let now = colors(&cals, g.as_ref());
+        let now = colors(&cals, g.as_ref(), &HashMap::new());
         assert_eq!(
             (bar(&now, 5), bar(&now, 6)),
             (bar(&known, 5), bar(&known, 6))
@@ -229,7 +290,7 @@ mod tests {
     #[test]
     fn without_the_theme_every_calendar_keeps_the_account_shades() {
         let cals = [calendar(1, 1, true, Some("#4986e7"))];
-        let none = colors(&cals, None);
+        let none = colors(&cals, None, &HashMap::new());
         assert!(none.of(1)["colors"].is_null() && none.picks.is_empty());
     }
 }

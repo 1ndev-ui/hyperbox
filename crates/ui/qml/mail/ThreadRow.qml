@@ -3,8 +3,12 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 
 // One thread in a mail list. Compact (one line): unread dot, avatar, sender, subject and snippet, then
-// attachment, star, account dot and time. Comfortable: an avatar with the account dot, then sender over
-// subject and snippet. Full width in its list; the 12 px side margin is an inset.
+// attachment, star, account mark and time. Comfortable: an avatar, then sender over subject and
+// snippet. Full width in its list; the 12 px side margin is an inset.
+// The account mark follows `accountStyle` (Settings › Appearance › Account in the list; AccountMark
+// README): "bar", a 3 px bar in the account's color in the left inset, outside the row's fill;
+// "dot", a 6 px dot before the time (Compact) or on the avatar's corner (Comfortable); "icon", the
+// account's icon (`accountIconPath`) or first letter (`accountLetter`) before the time.
 // ThreadRow { from: "Lina Haddad"; subject: "…"; snippet: "…"; time: "09:41" }
 // Multi-select: `multiselect` shows a checkbox in the lead column; `checked` is the selection.
 // The checkbox also shows on the row under the pointer; a click on it emits `checkClicked`.
@@ -22,8 +26,14 @@ ThreadRowLayout {
     property string snippet
     property string time
     property string exactTime
-    // The account's tone, 1 … 4.
+    // The account's color, 1 … 12 (Theme.accountColor).
     property int account: 1
+    // bar | dot | icon
+    property string accountStyle: "dot"
+    property string accountIconPath
+    property string accountLetter
+    // The time column's least width: the list's widest short time, so icons stand in one column.
+    property int timeColumnWidth: timeWidth
     // Messages in the thread; shown when above 1.
     property int count: 1
     property bool unread: false
@@ -39,7 +49,7 @@ ThreadRowLayout {
     property string status: ""
     // The keyboard cursor while multi-selecting.
     property bool focused: false
-    // Every row is from one account: the dot keeps its space but hides.
+    // Every row is from one account: the mark keeps its space but hides.
     property bool oneAccount: false
     // Moved aside by a swipe (RowSwipe): the row draws its fill, so the actions under it stay hidden.
     property bool lifted: false
@@ -86,6 +96,19 @@ ThreadRowLayout {
         radius: Theme.radiusMd
         color: row.lifted || row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
         StateFade on color { instant: () => row.lifted || row.showHover || row.showActive || row.showSelected }
+    }
+
+    // The Bar style: 3 px in the account's color, 8 px left of the row's fill (in the 12 px inset),
+    // 7 px from the top and bottom (10 px in Comfortable). Hover, selection and press never touch it.
+    Rectangle {
+        objectName: "rowAccountBar"
+        visible: row.accountStyle === "bar" && !row.oneAccount
+        x: row.leftInset - 8
+        y: row.comfortable ? 10 : 7
+        width: 3
+        height: row.height - 2 * y
+        radius: 1.5
+        color: Theme.accountColor(row.account)
     }
 
     // The dot and the checkbox crossfade over duration-fast, with no width change.
@@ -222,9 +245,19 @@ ThreadRowLayout {
             size: 13
         },
         AccountMark {
-            visible: !row.comfortable
+            objectName: "rowAccountDot"
+            visible: row.accountStyle === "dot" && !row.comfortable
             tone: row.account
             dotSize: 6
+            opacity: row.oneAccount ? 0 : 1
+        },
+        AccountMark {
+            objectName: "rowAccountIcon"
+            visible: row.accountStyle === "icon"
+            tone: row.account
+            glyph: true
+            iconPath: row.accountIconPath
+            letter: row.accountLetter
             opacity: row.oneAccount ? 0 : 1
         },
         // .hb-thread__time--waiting: an alert icon 4 px before "Sign in", in warning.
@@ -237,7 +270,8 @@ ThreadRowLayout {
         },
         MailTimestamp {
             exactTime: row.status === "failed" || row.status === "waiting" ? "" : row.exactTime
-            Layout.minimumWidth: row.timeWidth // .hb-thread__time: min-width 38px, right-aligned
+            // .hb-thread__time: min-width 38px, right-aligned; the list's widest in the Icon style.
+            Layout.minimumWidth: row.accountStyle === "icon" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
             horizontalAlignment: Text.AlignRight
             opacity: row.textOpacity
             style: Theme.text.caption
@@ -277,7 +311,7 @@ ThreadRowLayout {
             name: row.from
             size: row.avatarSize
             Rectangle {
-                visible: row.comfortable && !row.oneAccount
+                visible: row.comfortable && row.accountStyle === "dot" && !row.oneAccount
                 anchors { right: parent.right; bottom: parent.bottom; rightMargin: -3; bottomMargin: -3 }
                 width: 14
                 height: 14

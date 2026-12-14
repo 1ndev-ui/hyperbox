@@ -38,7 +38,7 @@ pub struct Rule {
 
 /// Contrast rules, text first. `fix` in the System theme moves the lightness of `token` until it
 /// meets them.
-pub const RULES: [Rule; 18] = [
+pub const RULES: [Rule; 26] = [
     Rule {
         token: "fg",
         grounds: &GROUNDS,
@@ -125,6 +125,46 @@ pub const RULES: [Rule; 18] = [
         need: NON_TEXT,
     },
     Rule {
+        token: "acct-5",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-6",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-7",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-8",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-9",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-10",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-11",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
+        token: "acct-12",
+        grounds: &NON_TEXT_GROUNDS,
+        need: NON_TEXT,
+    },
+    Rule {
         token: "star",
         grounds: &NON_TEXT_GROUNDS,
         need: NON_TEXT,
@@ -148,6 +188,12 @@ const NON_TEXT_GROUNDS: [&str; 11] = [
 
 /// The Account dots and the colors they must stay apart from.
 pub const DOTS: [&str; 4] = ["acct-1", "acct-2", "acct-3", "acct-4"];
+/// The account colors a person picks beyond the four dots (AccountMark README). Twelve colors
+/// cannot stay 10 apart in every vision, so these keep apart from the accent (the unread dot) and
+/// the status colors in normal vision; an account's icon or letter tells accounts apart.
+pub const PICKED: [&str; 8] = [
+    "acct-5", "acct-6", "acct-7", "acct-8", "acct-9", "acct-10", "acct-11", "acct-12",
+];
 pub const STATUS: [&str; 3] = ["success", "warning", "danger"];
 /// ΔE between dots, and between a dot and the accent, in every vision.
 pub const DOT_SEPARATION: f64 = 10.0;
@@ -274,6 +320,22 @@ pub fn audit(colors: &ThemeColors) -> Result<Vec<String>, Error> {
             if de < STATUS_SEPARATION {
                 fails.push(format!(
                     "{dot} vs {status} ΔE {de:.1} < {STATUS_SEPARATION}"
+                ));
+            }
+        }
+    }
+    for color in PICKED {
+        let de = delta_e(p.rgb(color)?, p.rgb("accent-solid")?, Vision::Normal);
+        if de < DOT_SEPARATION {
+            fails.push(format!(
+                "{color} vs accent-solid ΔE {de:.1} < {DOT_SEPARATION}"
+            ));
+        }
+        for status in STATUS {
+            let de = delta_e(p.rgb(color)?, p.rgb(status)?, Vision::Normal);
+            if de < STATUS_SEPARATION {
+                fails.push(format!(
+                    "{color} vs {status} ΔE {de:.1} < {STATUS_SEPARATION}"
                 ));
             }
         }

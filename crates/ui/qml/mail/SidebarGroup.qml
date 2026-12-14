@@ -27,6 +27,9 @@ ColumnLayout {
 
     property string text
     property int tone: 1
+    // The account's icon (path data) and first letter (AccountMark).
+    property string iconPath
+    property string letter
     property bool open: false
     property bool animate: true
     // Mail: the unread mail in the folders under the head, shown while closed.
@@ -209,11 +212,17 @@ ColumnLayout {
 
         contentItem: RowLayout {
             spacing: head.spacing
-            // .gh__mark: 15 px wide, the dot centered.
+            // .gh__mark: 15 px wide, the account's icon or letter centered.
             Item {
                 implicitWidth: 15
                 implicitHeight: 15
-                AccountMark { anchors.centerIn: parent; tone: root.tone }
+                AccountMark {
+                    anchors.centerIn: parent
+                    tone: root.tone
+                    glyph: root.iconPath !== "" || root.letter !== ""
+                    iconPath: root.iconPath
+                    letter: root.letter
+                }
             }
             // The name takes its own width (cut when the row is short); the chevron follows it.
             Label {

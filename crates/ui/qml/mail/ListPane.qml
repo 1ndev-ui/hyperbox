@@ -69,6 +69,18 @@ T.Control {
     // current row and the row at the top of the list.
     property string density: "compact"
     property bool dimReadThreads: true
+    // How the rows show their account (ThreadRow `accountStyle`): bar | dot | icon. `markAccounts`:
+    // the list holds more than one account and is not grouped by account, so rows show a mark.
+    property string accountStyle: "dot"
+    property bool markAccounts: true
+    // Each account's icon and letter by id: { 3: { iconPath, letter } }.
+    property var accountMarks: ({})
+    // The widest short time a row shows, so the Icon style's icons stand in one column.
+    TextMetrics {
+        id: widestTime
+        font: Theme.text.caption.font
+        text: Format.relativeTimestamps ? qsTr("59 min ago") : "Sep 30"
+    }
     // The rows' density. It follows `density` only after the top row is noted: a ListView keeps
     // its pixel offset, so taller rows would scroll other threads into view.
     property string _rowDensity: "compact"
@@ -726,6 +738,11 @@ T.Control {
                 time: model.date !== undefined ? Format.displayTime(model.date) : (model.time ?? "")
                 exactTime: model.date !== undefined ? Format.exactTime(model.date) : ""
                 account: model.account ?? 1
+                accountStyle: root.accountStyle
+                oneAccount: !root.markAccounts
+                accountIconPath: root.accountMarks[model.accountId]?.iconPath ?? ""
+                accountLetter: root.accountMarks[model.accountId]?.letter ?? ""
+                timeColumnWidth: Math.ceil(widestTime.advanceWidth)
                 count: model.count ?? 1
                 unread: model.unread ?? false
                 status: model.status ?? (root.replyDraftThreads[model.threadId] ? "draft" : model.noReply ? "noReply" : "")

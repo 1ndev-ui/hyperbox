@@ -14,6 +14,7 @@ mod m19;
 mod m20;
 mod m21;
 mod m22;
+mod m27;
 
 /// One schema step: SQL, or code where the copy needs the store's own functions.
 enum Migration {
@@ -444,6 +445,9 @@ const MIGRATIONS: &[Migration] = &[
     Sql(r#"
     ALTER TABLE messages ADD COLUMN list_post TEXT;
     "#),
+    // 27: Twelve account colors. Tones 5 … 8 were rings in the colors of 1 … 4 and now name new
+    // colors: an account with a ring (or a tone out of range) takes a free color. Frozen in `m27`.
+    Code(m27::upgrade),
 ];
 
 /// The schema version this build writes.

@@ -53,7 +53,7 @@ T.AbstractButton {
                 radius: 4
                 color: "transparent"
                 border.width: 1.5
-                border.color: [Theme.acct1, Theme.acct2, Theme.acct3, Theme.acct4][(root.tone - 1) % 4] ?? Theme.acct1
+                border.color: Theme.accountColor(root.tone)
             }
         }
         Label {

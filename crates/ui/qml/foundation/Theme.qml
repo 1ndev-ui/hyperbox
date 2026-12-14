@@ -69,6 +69,14 @@ QtObject {
     readonly property color acct2: _palette.acct2
     readonly property color acct3: _palette.acct3
     readonly property color acct4: _palette.acct4
+    readonly property color acct5: _palette.acct5
+    readonly property color acct6: _palette.acct6
+    readonly property color acct7: _palette.acct7
+    readonly property color acct8: _palette.acct8
+    readonly property color acct9: _palette.acct9
+    readonly property color acct10: _palette.acct10
+    readonly property color acct11: _palette.acct11
+    readonly property color acct12: _palette.acct12
     readonly property color scrim: _palette.scrim
     readonly property color markFaceTop: _palette.markFaceTop
     readonly property color markFaceLeft: _palette.markFaceLeft
@@ -146,6 +154,10 @@ QtObject {
     // Islands, as JetBrains: the chrome's content dims while the window is not active.
     property bool windowActive: true
     readonly property real navOpacity: islands && !windowActive ? 0.56 : 1
+
+    // An account's color (tone 1 … 12, AccountMark README); past twelve the colors repeat.
+    readonly property list<color> accountColors: [acct1, acct2, acct3, acct4, acct5, acct6, acct7, acct8, acct9, acct10, acct11, acct12]
+    function accountColor(tone) { return accountColors[(Math.max(1, tone) - 1) % accountColors.length] }
 
     // Shadows, drawn by Surface: blur layers (BoxShadow), sharp rings, and the inset top highlight.
     readonly property QtObject shadow: QtObject {
@@ -346,6 +358,14 @@ QtObject {
             acct2: "#f97c3d",
             acct3: "#cedd46",
             acct4: "#ab58be",
+            acct5: "#fe8a88",
+            acct6: "#e2a520",
+            acct7: "#74e791",
+            acct8: "#35c9c2",
+            acct9: "#c698fa",
+            acct10: "#fa86b6",
+            acct11: "#b08060",
+            acct12: "#d6d7de",
             scrim: "#99000000",
             markFaceTop: "#26272a",
             markFaceLeft: "#202023",
@@ -480,6 +500,14 @@ QtObject {
             acct2: "#6e2b04",
             acct3: "#737c06",
             acct4: "#731f85",
+            acct5: "#ce484d",
+            acct6: "#775403",
+            acct7: "#06893e",
+            acct8: "#008580",
+            acct9: "#925ec6",
+            acct10: "#be5081",
+            acct11: "#724a3c",
+            acct12: "#4c4c54",
             scrim: "#2409090b",
             markFaceTop: "#e5e5e8",
             markFaceLeft: "#efeff2",
@@ -614,6 +642,14 @@ QtObject {
             acct2: "#f97c3d",
             acct3: "#cedd46",
             acct4: "#ab58be",
+            acct5: "#fe8a88",
+            acct6: "#e2a520",
+            acct7: "#a8df68",
+            acct8: "#35c5db",
+            acct9: "#c698fa",
+            acct10: "#fa86b6",
+            acct11: "#b08060",
+            acct12: "#d6d7de",
             scrim: "#99000000",
             markFaceTop: "#232924",
             markFaceLeft: "#1c221d",
@@ -748,6 +784,14 @@ QtObject {
             acct2: "#6e2b04",
             acct3: "#737c06",
             acct4: "#731f85",
+            acct5: "#ce484d",
+            acct6: "#775403",
+            acct7: "#06893e",
+            acct8: "#00838e",
+            acct9: "#925ec6",
+            acct10: "#be5081",
+            acct11: "#724a3c",
+            acct12: "#4c4c54",
             scrim: "#24101511",
             markFaceTop: "#dfe6e1",
             markFaceLeft: "#e9f0eb",

@@ -52,9 +52,13 @@ fn account_info(a: &Account) -> Value {
         ProfileId::Microsoft => hyperbox_backends::microsoft_profile(&a.address).help,
         _ => hyperbox_providers::of_account(a).help,
     };
+    let (icon, icon_path, letter) = crate::account_icons::mark(a);
     json!({
         "id": a.id.0,
         "tone": a.tone,
+        "icon": icon,
+        "iconPath": icon_path,
+        "letter": letter,
         "name": a.name,
         "address": a.address,
         "provider": a.profile,

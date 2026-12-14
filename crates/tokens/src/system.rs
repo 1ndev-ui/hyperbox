@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::audit::{
-    self, DOT_SEPARATION, DOTS, Palette, RULES, STATE_STEPS, STATUS, STATUS_PAIR_SEPARATION,
-    STATUS_SEPARATION, ThemeColors,
+    self, DOT_SEPARATION, DOTS, PICKED, Palette, RULES, STATE_STEPS, STATUS,
+    STATUS_PAIR_SEPARATION, STATUS_SEPARATION, ThemeColors,
 };
 use crate::color::{Oklch, Vision, contrast, delta_e, over};
 use crate::model::Tokens;
@@ -72,7 +72,7 @@ pub struct SystemTheme {
 enum Role {
     /// Takes the accent hue.
     Accent,
-    /// Account dots, status colors and the star: keep their meaning; dots and status colors
+    /// Account colors, status colors and the star: keep their meaning; account and status colors
     /// turn only to stay apart.
     Fixed,
     /// Calendar account hues stay distinct, with shades tuned to the neutral grid.
@@ -90,6 +90,7 @@ fn role(token: &str) -> Role {
     {
         Role::CalendarAccount
     } else if DOTS.contains(&token)
+        || PICKED.contains(&token)
         || STATUS.contains(&token)
         || DANGER_SOFT.contains(&token)
         || token == "star"
@@ -336,12 +337,12 @@ pub(crate) fn repair(colors: &mut ThemeColors, token: &str, dark: bool) -> Resul
 /// sees mostly lightness, so a dot may also move its lightness; a status color only turns its hue
 /// (its lightness is set by its AAA text rule).
 fn keep_apart(colors: &mut ThemeColors) -> Result<(), Error> {
-    for token in DOTS.iter().chain(&STATUS) {
+    for token in DOTS.iter().chain(&PICKED).chain(&STATUS) {
         let v = Palette(colors).get(token)?;
         if apart(colors, token, v)? {
             continue;
         }
-        let is_dot = DOTS.contains(token);
+        let is_dot = DOTS.contains(token) || PICKED.contains(token);
         // A status color may move its lightness too (its AAA rule is checked for each move).
         let max_shift = DOT_L_SHIFT;
         let chromas: &[f64] = if is_dot { &DOT_CHROMA } else { &[1.0] };
@@ -429,6 +430,13 @@ fn apart(colors: &ThemeColors, token: &str, c: Oklch) -> Result<bool, Error> {
         for dot in DOTS.iter().filter(|d| **d != token) {
             ok &= far(dot, &Vision::ALL, DOT_SEPARATION)?;
         }
+        for status in STATUS {
+            ok &= far(status, &[Vision::Normal], STATUS_SEPARATION)?;
+        }
+    } else if PICKED.contains(&token) {
+        // A picked account color keeps apart from the unread dot and the status colors; the icon,
+        // not the color, tells accounts apart.
+        ok &= far("accent-solid", &[Vision::Normal], DOT_SEPARATION)?;
         for status in STATUS {
             ok &= far(status, &[Vision::Normal], STATUS_SEPARATION)?;
         }

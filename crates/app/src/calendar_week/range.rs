@@ -1,11 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use hyperbox_core::contract::{Error, Result, store::Store};
+use hyperbox_core::contract::{Error, Result, model::AccountId, store::Store};
 use hyperbox_store::{
     SqliteStore,
     calendar::{CalendarEvent, When},
 };
-use hyperbox_tokens::calendar::Grounds;
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -114,7 +113,7 @@ pub(super) fn read_days(
     hidden: &str,
     tz: &TimeZone,
     days: usize,
-    grounds: Option<&Grounds>,
+    grounds: Option<&super::colors::Theme>,
 ) -> Result<String> {
     let start_date: Date = start.parse().map_err(invalid)?;
     let mut dates = Vec::with_capacity(days + 1);
@@ -150,7 +149,8 @@ pub(super) fn read_days(
     let mut accounts = store.accounts()?;
     accounts.sort_by_key(|account| (account.tone, account.id));
     let calendars = store.calendars()?;
-    let colors = super::colors::colors(&calendars, grounds);
+    let tones: HashMap<AccountId, u8> = accounts.iter().map(|a| (a.id, a.tone)).collect();
+    let colors = super::colors::colors(&calendars, grounds, &tones);
     let mut accounts_json = Vec::with_capacity(accounts.len());
     let mut visible = HashMap::new();
     for account in &accounts {

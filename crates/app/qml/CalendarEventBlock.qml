@@ -66,13 +66,23 @@ T.AbstractButton {
             width: titleText.width
             active: !block.occurrence.allDay && titleText.lineCount < block.lines
             sourceComponent: Label {
-                width: titleText.width
-                readonly property bool showPlace: titleText.lineCount + 1 < block.lines && block.occurrence.location !== ""
-                text: block.timeLabel + (showPlace ? "\n" + block.occurrence.location : "")
+                text: block.timeLabel
                 style: Theme.text.axis
-                maximumLineCount: showPlace ? 2 : 1
+                maximumLineCount: 1
                 elide: Text.ElideRight
                 color: block.ink
+
+                // Qt elides each detail independently when it has its own single-line label.
+                Label {
+                    y: parent.lineHeight
+                    width: parent.width
+                    visible: titleText.lineCount + 1 < block.lines
+                    text: block.occurrence.location ?? ""
+                    style: Theme.text.axis
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    color: block.ink
+                }
             }
         }
     }

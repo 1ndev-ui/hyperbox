@@ -252,7 +252,7 @@ Every event is a typed value in the code, and the server drops any field it does
 
 If you like Hyperbox, please support it. Your donation gives me more time to build it and pays for what it costs to run.
 
-[Donate with PayPal](https://paypal.me/hossamsaraya)
+<a href="https://paypal.me/hossamsaraya"><img src="https://img.shields.io/badge/Donate%20with%20PayPal-5a49f0?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate with PayPal" height="40"></a>
 
 ## Community and support
 

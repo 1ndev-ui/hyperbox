@@ -24,6 +24,8 @@ AppFrame {
     // Previews: the snippet line (Settings › Appearance). View options asks for a change of
     // these app-wide values; Main.qml keeps them.
     property alias previews: list.previews
+    // Settings › Appearance › Account in the list: bar | dot | icon.
+    property alias accountStyle: list.accountStyle
     signal densityRequested(string value)
     signal previewsRequested(bool on)
     readonly property alias listOptions: listOptions
@@ -1509,6 +1511,12 @@ AppFrame {
     ListPane {
         id: list
         enabled: root.mailContentActive
+        markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
+        accountMarks: {
+            const marks = {}
+            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "" }
+            return marks
+        }
         island: root.islands
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
@@ -1703,7 +1711,7 @@ AppFrame {
         const index = inbox.index(row, 0)
         // Roles from Qt.UserRole in ThreadListModel's order: subject 2, accountId 12.
         const account = root.accounts.find(a => a.id === inbox.data(index, 0x0100 + 12))
-        return { subject: inbox.data(index, 0x0100 + 2), tone: account?.tone ?? 1,
+        return { subject: inbox.data(index, 0x0100 + 2), tone: account?.tone ?? 1, id: account?.id ?? -1,
                  account: account?.name ?? "", address: account?.address ?? "" }
     }
     // The list's end (artboard OldMail, old-mail.md Part 1).
@@ -2035,6 +2043,10 @@ AppFrame {
             Layout.fillWidth: true
             subject: root.thread ? root.thread.subject : row?.subject ?? ""
             tone: root.thread ? root.thread.account.tone : row?.tone ?? 1
+            // The account's icon or letter before its name (AccountMark).
+            readonly property var mark: root.accounts.find(a => a.id === (root.thread ? root.thread.account.id : row?.id ?? -1)) ?? null
+            accountIconPath: mark?.iconPath ?? ""
+            accountLetter: mark?.letter ?? ""
             account: root.thread ? root.thread.account.name : row?.account ?? ""
             address: root.thread ? root.thread.account.address : row?.address ?? ""
             folders: root.thread ? root.thread.folders : []

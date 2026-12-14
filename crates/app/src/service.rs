@@ -581,6 +581,18 @@ impl Service {
             .await
     }
 
+    /// Saves the Account's icon: `name` from the icon library, with its path data; empty for none
+    /// (the first letter shows).
+    pub async fn set_account_icon(&self, id: AccountId, name: &str) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::account_icons::with_icon(&account.settings, name)
+            .ok_or_else(|| Error::Invalid(format!("There is no icon named {name}.")))?;
+        self.save_accounts(vec![account]).await
+    }
+
     /// Saves the sync window of every Account. A running loop keeps its window until Hyperbox
     /// starts again. Stops at the first error.
     pub async fn set_sync_window(&self, window: SyncWindow) -> Result<()> {
@@ -768,11 +780,18 @@ fn file_options(dir: PathBuf) -> hyperbox_sync::FileOptions {
     }
 }
 
-const MARKS: u8 = 8;
+/// The Account colors, `acct-1` … `acct-12` (AccountMark README).
+const MARKS: u8 = 12;
 
-/// The first Account color (1 … 4) that no Account has, else the least used one.
+/// The order new Accounts take colors in, the colors that stay apart in every color vision first
+/// (AccountMark README): Blue, Orange, Magenta, Green, Brown, Violet, Pink, Yellow, Teal, Red,
+/// Amber, Graphite. Store migration 27 gives old rings colors in the same order.
+const ORDER: [u8; 12] = [1, 2, 4, 7, 11, 9, 10, 3, 8, 5, 6, 12];
+
+/// The first Account color of [`ORDER`] that no Account has, else the least used one.
 fn free_tone(taken: &[u8]) -> u8 {
-    (1..=4u8)
+    ORDER
+        .into_iter()
         .min_by_key(|t| taken.iter().filter(|x| *x == t).count())
         .unwrap_or(1)
 }
@@ -1048,7 +1067,12 @@ mod tests {
     fn a_new_account_takes_the_first_free_color() {
         assert_eq!(free_tone(&[]), 1);
         assert_eq!(free_tone(&[1, 3]), 2);
-        assert_eq!(free_tone(&[1, 2, 3, 4, 1, 3]), 2);
+        // The order, not the number: Magenta (4) comes before Yellow (3).
+        assert_eq!(free_tone(&[1, 2]), 4);
+        assert_eq!(free_tone(&[1, 2, 3, 4, 1, 3]), 7);
+        // Past twelve, the least used color.
+        let all: Vec<u8> = (1..=12).chain([1]).collect();
+        assert_eq!(free_tone(&all), 2);
     }
 
     /// A rename and a new mark save to the store; a mark in use swaps; the sync window goes to
@@ -1081,7 +1105,7 @@ mod tests {
         assert_eq!(service.account(second.id).unwrap().tone, first.tone);
         assert!(stored.iter().all(|a| SyncWindow::of(a) == SyncWindow::All));
         assert!(stored.iter().all(|a| a.settings["demo"] == true));
-        for (name, tone) in [(" ", 1), ("Work", 0), ("Work", 9)] {
+        for (name, tone) in [(" ", 1), ("Work", 0), ("Work", 13)] {
             assert!(matches!(
                 service
                     .runtime
@@ -1095,6 +1119,38 @@ mod tests {
                 .block_on(service.engine.read(|s| s.accounts()))
                 .unwrap(),
             stored
+        );
+        // The icon: saved with its path data next to the other settings, refused when the library
+        // has no such icon, and removed with an empty name.
+        service
+            .runtime
+            .block_on(service.set_account_icon(first.id, "house"))
+            .unwrap();
+        let saved = service.account(first.id).unwrap().settings;
+        assert_eq!(saved["icon"]["name"], "house");
+        assert!(
+            saved["icon"]["path"]
+                .as_str()
+                .is_some_and(|p| p.starts_with('M'))
+        );
+        assert_eq!(saved["demo"], true);
+        assert!(matches!(
+            service
+                .runtime
+                .block_on(service.set_account_icon(first.id, "no-such-icon")),
+            Err(Error::Invalid(_))
+        ));
+        service
+            .runtime
+            .block_on(service.set_account_icon(first.id, ""))
+            .unwrap();
+        assert!(
+            service
+                .account(first.id)
+                .unwrap()
+                .settings
+                .get("icon")
+                .is_none()
         );
         service.runtime.block_on(service.engine.shutdown());
     }

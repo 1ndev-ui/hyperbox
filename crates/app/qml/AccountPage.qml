@@ -68,17 +68,24 @@ SettingsPage {
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
         icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
     })[account.provider] ?? qsTr("IMAP"))
-    // The other accounts' names by mark, for the swatches' tooltips.
+    // The other accounts' names by color, for the swatches' tooltips, and their marks.
     readonly property var usedBy: {
         const used = {}
         for (const a of accounts)
             if (a.id !== account.id) used[a.tone] = a.name
         return used
     }
+    readonly property var usedMarks: {
+        const used = {}
+        for (const a of accounts)
+            if (a.id !== account.id) used[a.tone] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "" }
+        return used
+    }
 
     // For tst_Settings.qml.
     readonly property alias nameField: nameField
     readonly property alias swatches: swatches
+    readonly property alias iconPicker: iconPicker
     readonly property Item signInButton: root.fix !== "" ? root.card.actionButton(root.fix === "adminConsent" ? 1 : 0)
         : root.microsoft ? microsoftSignIn : signIn
     readonly property alias microsoftSignInRow: microsoftSignInRow
@@ -91,7 +98,11 @@ SettingsPage {
     readonly property alias sending: sending
 
     signal renamed(string name)
+    // The icon library's search: query → [{ name, label, path }] (MailService.searchIcons).
+    property var iconSearch: query => []
     signal colorChosen(int tone)
+    // An icon from the library; "" for the first letter.
+    signal iconChosen(string name)
     // Sending (AccountSending): the name people see, an alias added, renamed or removed, a
     // signature, Gmail's list.
     signal senderNameSaved(string name)
@@ -180,6 +191,11 @@ SettingsPage {
         nameField.error = ""
         if (name !== account.name) renamed(name)
     }
+    // "graduation-cap" reads "Graduation cap"; a version suffix goes ("gamepad-2": "Gamepad").
+    function iconLabel(name) {
+        const words = name.split("-").filter(w => !/^[0-9]+$/.test(w)).join(" ")
+        return words.charAt(0).toUpperCase() + words.slice(1)
+    }
     function restoreName() {
         nameField.error = ""
         nameField.text = account.name
@@ -188,11 +204,28 @@ SettingsPage {
     title: account.name
     lede: account.address + " · " + providerName
     back: qsTr("Accounts")
-    heading: AccountAvatar {
-        name: root.account.name
-        tone: root.account.tone
-        size: 40
-        ground: Theme.pageGround
+    // The account's mark at 40 px, as the rail's disc: a live view of its color and icon.
+    heading: Rectangle {
+        objectName: "accountDisc"
+        implicitWidth: 40
+        implicitHeight: 40
+        radius: 20
+        color: Theme.accountColor(root.account.tone)
+        Icon {
+            visible: (root.account.iconPath ?? "") !== ""
+            anchors.centerIn: parent
+            path: root.account.iconPath ?? ""
+            size: 20
+            stroke: 2
+            color: Theme.pageGround
+        }
+        Label {
+            visible: (root.account.iconPath ?? "") === ""
+            anchors.centerIn: parent
+            style: Theme.text.subtitle
+            color: Theme.pageGround
+            text: root.account.letter ?? root.account.name.charAt(0).toUpperCase()
+        }
     }
 
     SettingGroup {
@@ -200,7 +233,7 @@ SettingsPage {
         SettingCard {
             SettingRow {
                 title: qsTr("Name")
-                description: qsTr("Hyperbox shows it next to the color dot.")
+                description: qsTr("Hyperbox shows it with the account’s color and icon.")
                 TextField {
                     id: nameField
                     Layout.preferredWidth: 240
@@ -221,15 +254,29 @@ SettingsPage {
             }
             SettingRow {
                 title: qsTr("Color")
-                description: qsTr("Choosing a used color swaps it with that account.")
+                description: qsTr("A color in use shows which account has it. Choosing it swaps the colors.")
                 ColorSwatches {
                     id: swatches
-                    // The four dots; the rings too when more accounts need them.
-                    marks: root.accounts.length > 4 || root.account.tone > 4 ? 8 : 4
                     label: qsTr("Color for %1").arg(root.account.name)
                     value: root.account.tone
                     usedBy: root.usedBy
+                    usedMarks: root.usedMarks
                     onChosen: tone => root.colorChosen(tone)
+                }
+            }
+            SettingRow {
+                title: qsTr("Icon")
+                description: qsTr("Shows in the rail and the sidebar, and in the mail list when the list shows icons.")
+                AccountIconPicker {
+                    id: iconPicker
+                    tone: root.account.tone
+                    icon: root.account.icon ?? ""
+                    iconPath: root.account.iconPath ?? ""
+                    letter: root.account.letter ?? ""
+                    accountName: root.account.name
+                    iconLabel: root.iconLabel(root.account.icon ?? "")
+                    search: root.iconSearch
+                    onChosen: name => root.iconChosen(name)
                 }
             }
         }

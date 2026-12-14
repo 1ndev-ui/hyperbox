@@ -85,11 +85,14 @@ QtObject {
     readonly property date today: MailService.nowMs > 0 ? new Date(Date.UTC(2026, 10, 12, 13, 20)) : new Date(Format.clockMs)
     // The calendars' colors for the theme on screen (the calendar panel's rule).
     function loadAccounts() {
-        Booking.loadAccounts([Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours].map(String).join(" "))
+        Booking.loadAccounts([Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours]
+            .concat(Theme.accountColors.slice(4)).map(String).join(" "))
     }
-    // A calendar's bar color: its own, else its account's shade.
+    // A calendar's bar color: its own, else its account's shade (an account past the four shaded
+    // colors gets its calendars' colors from Rust).
     function barOf(account, calendar) {
         if (calendar?.colors?.bar) return calendar.colors.bar
+        if ((account?.tone ?? 1) > 4) return Theme.accountColor(account.tone)
         const family = "cal" + (1 + (Math.max(1, account?.tone ?? 1) - 1) % 4)
         const shade = Math.max(1, Math.min(3, calendar?.shade ?? 1))
         return Theme[family + "Bar" + (shade > 1 ? shade : "")]

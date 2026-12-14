@@ -144,10 +144,14 @@ fn read(
             Some(&mark) => total(&new_since(account.id, mark))?,
             None => 0,
         };
+        let (icon, icon_path, letter) = crate::account_icons::mark(account);
         list.push(json!({
             "id": account.id.0,
             "name": account.name,
             "tone": account.tone,
+            "icon": icon,
+            "iconPath": icon_path,
+            "letter": letter,
             "address": account.address,
             "unread": inbox,
             "new": new,

@@ -20,6 +20,8 @@ ColumnLayout {
     readonly property bool serverColors: swatches.some(s => s !== null)
 
     function shade(index) {
+        // The account colors past the four shaded ones have no shades: the account's color.
+        if (tone > 4) return Theme.accountColor(tone)
         const family = "cal" + (1 + (Math.max(1, tone) - 1) % 4)
         const tint = 1 + index % 3
         return Theme[family + "Bar" + (tint === 1 ? "" : String(tint))]

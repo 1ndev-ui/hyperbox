@@ -207,6 +207,9 @@ T.Pane {
                     id: panelMark
                     visible: root.account !== null && !root.single
                     tone: root.account?.tone ?? 1
+                    glyph: (root.account?.letter ?? "") !== ""
+                    iconPath: root.account?.iconPath ?? ""
+                    letter: root.account?.letter ?? ""
                 }
                 Label {
                     id: panelTitle
@@ -348,6 +351,8 @@ T.Pane {
                         animate: root.visible
                         text: modelData.name
                         tone: modelData.tone
+                        iconPath: modelData.iconPath ?? ""
+                        letter: modelData.letter ?? ""
                         open: modelData.open ?? false
                         // The Inbox is not under the head, so no mail counts twice.
                         // A folder that is not counted has -1.

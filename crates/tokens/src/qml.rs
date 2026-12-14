@@ -133,6 +133,9 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
         "    // Islands, as JetBrains: the chrome's content dims while the window is not active.\n",
         "    property bool windowActive: true\n",
         "    readonly property real navOpacity: islands && !windowActive ? 0.56 : 1\n",
+        "\n    // An account's color (tone 1 … 12, AccountMark README); past twelve the colors repeat.\n",
+        "    readonly property list<color> accountColors: [acct1, acct2, acct3, acct4, acct5, acct6, acct7, acct8, acct9, acct10, acct11, acct12]\n",
+        "    function accountColor(tone) { return accountColors[(Math.max(1, tone) - 1) % accountColors.length] }\n",
     ));
 
     q.push_str("\n    // Shadows, drawn by Surface: blur layers (BoxShadow), sharp rings, and the inset top highlight.\n");

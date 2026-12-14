@@ -221,11 +221,21 @@ pub mod qobject {
         #[cxx_name = "accountRemoved"]
         fn account_removed(self: Pin<&mut MailService>, account: f64, error: QString);
 
-        /// Saves the Account's name and mark (1 … 8); a mark in use swaps with that Account.
+        /// Saves the Account's name and color (1 … 12); a color in use swaps with that Account.
         /// Answers with `accountUpdated`.
         #[qinvokable]
         #[cxx_name = "updateAccount"]
         fn update_account(self: &MailService, account: f64, name: &QString, tone: i32);
+        /// Saves the Account's icon (a name from the icon library; empty: the first letter).
+        /// Answers with `accountUpdated`.
+        #[qinvokable]
+        #[cxx_name = "setAccountIcon"]
+        fn set_account_icon(self: &MailService, account: f64, name: &QString);
+        /// The icons of the library that match `query`, as JSON `[{name, label, path}]`: the
+        /// suggested icons for an empty query (`account_icons::search`).
+        #[qinvokable]
+        #[cxx_name = "searchIcons"]
+        fn search_icons(self: &MailService, query: &QString) -> QString;
         /// `error` is empty when the change is saved, else why it is not.
         #[qsignal]
         #[cxx_name = "accountUpdated"]
@@ -618,6 +628,21 @@ impl qobject::MailService {
                 service.account_updated(account, QString::from(error.as_str()));
             });
         });
+    }
+
+    fn set_account_icon(&self, account: f64, name: &QString) {
+        let name = name.to_string();
+        self.change_sending(account, move |s| async move {
+            s.set_account_icon(AccountId(account as i64), &name).await
+        });
+    }
+
+    fn search_icons(&self, query: &QString) -> QString {
+        QString::from(
+            crate::account_icons::search(&query.to_string())
+                .to_string()
+                .as_str(),
+        )
     }
 
     /// Runs a change of the Account's sending on the mail runtime and answers with

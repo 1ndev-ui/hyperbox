@@ -11,6 +11,9 @@ ColumnLayout {
 
     property string subject
     property int tone: 1
+    // The account's icon (path data) and first letter: its mark before its name.
+    property string accountIconPath
+    property string accountLetter
     property string account
     property string address
     property var folders: []
@@ -67,6 +70,8 @@ ColumnLayout {
                 // The window font (.hb-window: 13px), which the meta line inherits.
                 style: Theme.text.control
                 tone: root.tone
+                iconPath: root.accountIconPath
+                letter: root.accountLetter
                 name: root.account
                 address: root.address
             }

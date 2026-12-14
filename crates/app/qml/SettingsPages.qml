@@ -129,6 +129,7 @@ Item {
     readonly property alias themeControl: themeControl
     readonly property alias layoutControl: layoutControl
     readonly property alias densityControl: densityControl
+    readonly property alias accountStyleControl: accountStyleControl
     readonly property alias motionControl: motionControl
     readonly property alias windowControl: windowControl
     readonly property alias remoteImages: remoteImages
@@ -777,6 +778,21 @@ Item {
                     }
                 }
                 SettingRow {
+                    title: qsTr("Account in the list")
+                    description: qsTr("How lists with more than one account show each thread’s account.")
+                    details: [
+                        AccountStyleChoice {
+                            id: accountStyleControl
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            value: root.appearance.accountStyle ?? "bar"
+                            accounts: root.accounts
+                            density: root.appearance.density ?? "compact"
+                            onActivated: v => root.appearance.accountStyle = v
+                        }
+                    ]
+                }
+                SettingRow {
                     title: qsTr("Relative timestamps")
                     description: qsTr("Hover shows the exact time.")
                     Switch {
@@ -1024,6 +1040,8 @@ Item {
         onBackClicked: root.accountId = -1
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
+        onIconChosen: name => MailService.setAccountIcon(root.account.id, name)
+        iconSearch: query => JSON.parse(MailService.searchIcons(query))
         onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)
         onIdentitySaved: (address, name) => MailService.saveIdentity(root.account.id, address, name)
         onIdentityRemoved: address => MailService.removeIdentity(root.account.id, address)

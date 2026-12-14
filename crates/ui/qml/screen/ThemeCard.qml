@@ -71,12 +71,11 @@ T.AbstractButton {
         onTapped: root.moreClicked()
     }
 
-    background: Rectangle {
-        radius: Theme.radiusMd
-        color: root.down && !root.deleted ? Theme.surfacePressed : root._hovered ? Theme.surfaceHover : "transparent"
-        border.width: root.selected ? 1.5 : 1
-        border.color: root.selected ? Theme.fg : Theme.line
-        FocusRing { radius: Theme.radiusMd; visible: root.visualFocus || root.forceState === "focus" }
+    background: ChoiceSurface {
+        selected: root.selected
+        hovered: root._hovered
+        down: root.down && !root.deleted
+        focused: root.visualFocus || root.forceState === "focus"
     }
 
     contentItem: RowLayout {

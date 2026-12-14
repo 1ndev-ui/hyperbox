@@ -845,8 +845,10 @@ FocusScope {
     // Opens a page in the browser; a test puts its own function here.
     property var openUrl: url => Qt.openUrlExternally(url)
     CalendarPalette { id: eventPalette; accounts: root.accounts; picks: root.week.picks ?? [] }
-    // The calendar colors are made for the grounds of the theme in use.
+    // The calendar colors are made for the grounds of the theme in use; the account colors past
+    // the four shaded ones (acct-5 … acct-12) color their accounts' calendars.
     readonly property var themeGrounds: [Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours].map(String)
+        .concat([Theme.accountColors.slice(4).map(String).join(" ")])
     onThemeGroundsChanged: if (ready) weekModel.setTheme?.(...themeGrounds)
     Component.onCompleted: {
         weekModel.setTheme?.(...themeGrounds)

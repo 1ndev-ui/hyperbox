@@ -35,7 +35,7 @@ Item {
         const row = `from: "Lina Haddad"; subject: "Flight"; snippet: "Moved"; time: "09:41"; width: 420`
         for (const id of Theme.themes) {
             Theme.current = id
-            // .hb-thread: hover, pressed, selected and checked fills; --row-bg rings the avatar dot.
+            // .hb-thread: hover, pressed, selected and checked fills; --row-bg, the row's own fill.
             const states = [
                 ["", false, false, "transparent", Theme.surface],
                 ["hover", false, false, Theme.surfaceHover, Theme.surfaceHover],
@@ -47,7 +47,7 @@ Item {
             for (const [state, selected, checked, fill, ring] of states) {
                 const r = make(`ThreadRow { ${row}; density: "comfortable"; multiselect: true; forceState: "${state}"; highlighted: ${selected}; checked: ${checked} }`)
                 check(same(r.background.color, fill), `${id} row "${state}" selected=${selected} checked=${checked} fill`)
-                check(same(r.rowFill, ring), `${id} row "${state}" selected=${selected} checked=${checked} avatar dot ring`)
+                check(same(r.rowFill, ring), `${id} row "${state}" selected=${selected} checked=${checked} row fill`)
                 r.destroy()
             }
             // Color ladder: unread fg at 600, read subject fg-muted, automated fg-subtle at 400.

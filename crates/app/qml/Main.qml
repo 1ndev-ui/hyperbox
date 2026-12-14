@@ -133,6 +133,9 @@ Window {
         property string layout: "classic"
         // compact | comfortable
         property string density: "compact"
+        // How lists with more than one account show each thread's account: bar | dot | icon.
+        // An upgrade with no stored value takes the bar (AccountMark README).
+        property string accountStyle: "bar"
         // The snippet line in the list (View options, Previews).
         property bool previews: true
         property bool dimReadThreads: true
@@ -826,6 +829,7 @@ Window {
                 readingVisible: !window.calendarOpen && window.lookingAtMail && !window.settingsOpen && !window.adding
                 density: appearanceSettings.density
                 previews: appearanceSettings.previews
+                accountStyle: appearanceSettings.accountStyle
                 onDensityRequested: v => appearanceSettings.density = v
                 onPreviewsRequested: on => appearanceSettings.previews = on
                 dimReadThreads: appearanceSettings.dimReadThreads

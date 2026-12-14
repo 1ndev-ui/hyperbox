@@ -163,17 +163,19 @@ T.Pane {
         }
     }
 
-    // An account's mark: a 28 px disc in its color with its first letter; new mail is a dot that
-    // pops in (S9), a problem its health icon.
+    // An account's mark: a 28 px disc in its color with its icon, else its first letter
+    // (AccountMark README); new mail is a dot that pops in (S9), a problem its health icon.
     component AccountButton: T.Button {
         id: mark
         property int tone: 1
+        property string iconPath
+        property string letter
         property bool fresh: false
         property string health: ""
         property string kbd
         property bool current: false
         property bool all: false
-        readonly property color tint: [Theme.acct1, Theme.acct2, Theme.acct3, Theme.acct4][(tone - 1) % 4] ?? Theme.acct1
+        readonly property color tint: Theme.accountColor(tone)
         Layout.alignment: Qt.AlignHCenter
         implicitWidth: 40
         implicitHeight: 40
@@ -190,9 +192,9 @@ T.Pane {
                 width: 28
                 height: 28
                 radius: 14
-                color: mark.all ? Theme.navSelected : mark.tone > 4 ? "transparent" : mark.tint
-                border.width: mark.all && !Theme.islands ? 1 : mark.tone > 4 && !mark.all ? 2 : 0
-                border.color: mark.all ? Theme.lineStrong : mark.tint
+                color: mark.all ? Theme.navSelected : mark.tint
+                border.width: mark.all && !Theme.islands ? 1 : 0
+                border.color: Theme.lineStrong
                 Icon {
                     visible: mark.all
                     anchors.centerIn: parent
@@ -200,13 +202,22 @@ T.Pane {
                     size: 15
                     color: Theme.fg
                 }
+                Icon {
+                    objectName: "accountIcon"
+                    visible: !mark.all && mark.iconPath !== ""
+                    anchors.centerIn: parent
+                    path: mark.iconPath
+                    size: 15
+                    stroke: 2
+                    color: Theme.island
+                }
                 Label {
-                    visible: !mark.all
+                    visible: !mark.all && mark.iconPath === ""
                     anchors.centerIn: parent
                     style: Theme.text.labelSm
                     font.weight: 600
-                    color: mark.tone > 4 ? mark.tint : Theme.island
-                    text: mark.text.charAt(0).toUpperCase()
+                    color: Theme.island
+                    text: mark.letter !== "" ? mark.letter : mark.text.charAt(0).toUpperCase()
                 }
             }
             // New mail: a dot in a ring of the chrome, popped in from scale 0 (duration-pop).
@@ -378,6 +389,8 @@ T.Pane {
                             required property int index
                             enabled: root.contextEnabled
                             tone: modelData.tone
+                            iconPath: modelData.iconPath ?? ""
+                            letter: modelData.letter ?? ""
                             fresh: (modelData.new ?? 0) > 0
                             health: modelData.health ?? ""
                             current: root.scopeIndex === index

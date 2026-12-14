@@ -212,8 +212,10 @@ pub mod qobject {
         fn open_consent(self: Pin<&mut CalendarWeekModel>, url: QString);
 
         /// The theme's grounds as `#rrggbb` (`canvas`, `surface`, `surface-hover`,
-        /// `cal-off-hours`): the calendar colors are made for them. QML calls it at start and
-        /// on every theme change; the range is laid out again.
+        /// `cal-off-hours`): the calendar colors are made for them. `accounts`: `acct-5` …
+        /// `acct-12` as `#rrggbb`, separated by spaces: an account in one of those colors makes
+        /// its calendars' colors from it. QML calls it at start and on every theme change; the
+        /// range is laid out again.
         #[qinvokable]
         #[cxx_name = "setTheme"]
         fn set_theme(
@@ -222,6 +224,7 @@ pub mod qobject {
             surface: QString,
             surface_hover: QString,
             off_hours: QString,
+            accounts: QString,
         );
         /// The person's color for a calendar ("c:N"): "server", "account" or the index of a
         /// hue. It is kept on this computer only.
@@ -1109,10 +1112,13 @@ impl qobject::CalendarWeekModel {
         surface: QString,
         surface_hover: QString,
         off_hours: QString,
+        accounts: QString,
     ) {
-        let theme = [canvas, surface, surface_hover, off_hours]
+        let theme = [canvas, surface, surface_hover, off_hours, accounts]
             .map(|c| c.to_string())
-            .join(" ");
+            .join(" ")
+            .trim()
+            .to_string();
         if theme == self.theme {
             return;
         }

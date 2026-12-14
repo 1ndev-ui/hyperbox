@@ -9,6 +9,7 @@
   <img src="https://img.shields.io/badge/Rust-2024-5a49f0?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/Qt-6%20%C2%B7%20QML-5a49f0?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 and QML">
   <a href="https://discord.gg/SWndJDP7tn"><img src="https://img.shields.io/badge/Discord-community-5a49f0?style=flat-square&logo=discord&logoColor=white" alt="Discord: the Hyperbox community"></a>
+  <a href="https://paypal.me/hossamsaraya"><img src="https://img.shields.io/badge/Donate-PayPal-5a49f0?style=flat-square&logo=paypal&logoColor=white" alt="Donate to Hyperbox with PayPal"></a>
 </p>
 
 <p align="center">
@@ -17,6 +18,7 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#how-hyperbox-compares">Compare</a> ·
   <a href="#documentation">Docs</a> ·
+  <a href="#support-hyperbox">Donate</a> ·
   <a href="https://discord.gg/SWndJDP7tn">Discord</a>
 </p>
 
@@ -245,6 +247,12 @@ Every event is a typed value in the code, and the server drops any field it does
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
+
+## Support Hyperbox
+
+Hyperbox is free, with no ads and no tracking, and one developer builds it. Donations pay for what it costs to run: Google's yearly security review, so that everyone can sign in with Gmail, and the booking server and the domain.
+
+[Donate with PayPal](https://paypal.me/hossamsaraya), once or as often as you like. Thank you.
 
 ## Community and support
 

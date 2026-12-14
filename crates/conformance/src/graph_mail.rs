@@ -36,6 +36,8 @@
 //!   `includeHiddenFolders=true`, and takes `$filter=displayName eq '…'`;
 //!   `GET /me/mailFolders/{id}/messages` takes `$filter=internetMessageId eq '…'`, and
 //!   without it lists the folder's messages in pages (`$top`, `$skip`).
+//! - A `POST` without `Content-Length` (and not chunked) is a 411 `LengthRequired`, as Graph
+//!   answers it before it reads the token (checked on graph.microsoft.com, 2026-12-14).
 //! - Faults: queued answers (a 429 with `Retry-After`, a 503) for the next requests, whatever
 //!   they are; a request without the fake's token (or [`NO_SEND_TOKEN`]) is a 401. A one-request
 //!   server next to it cuts a send: [`FakeGraphMail::close_before_status`] takes the message
@@ -426,6 +428,13 @@ impl Respond for Responder {
             body: serde_json::from_slice(&request.body).unwrap_or(Value::Null),
             arrived: std::time::Instant::now(),
         });
+        if request.method.as_str() == "POST"
+            && header("content-length").is_none()
+            && header("transfer-encoding").is_none()
+        {
+            let (status, _, body) = error(411, "LengthRequired");
+            return ResponseTemplate::new(status).set_body_json(body);
+        }
         if let Some(reply) = mime(&mut state, request, header("authorization")) {
             return reply;
         }

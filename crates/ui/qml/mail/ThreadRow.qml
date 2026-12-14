@@ -7,7 +7,7 @@ import Hyperbox.Ui
 // snippet. Full width in its list; the 12 px side margin is an inset.
 // The account mark follows `accountStyle` (Settings › Appearance › Account in the list; AccountMark
 // README): "bar", a 3 px bar in the account's color in the left inset, outside the row's fill;
-// "dot", a 6 px dot before the time (Compact) or on the avatar's corner (Comfortable); "icon", the
+// "dot", a 6 px dot before the time, in both densities (owner, 2026-12-14); "icon", the
 // account's icon (`accountIconPath`) or first letter (`accountLetter`) before the time.
 // ThreadRow { from: "Lina Haddad"; subject: "…"; snippet: "…"; time: "09:41" }
 // Multi-select: `multiselect` shows a checkbox in the lead column; `checked` is the selection.
@@ -80,7 +80,7 @@ ThreadRowLayout {
     readonly property color nameColor: automated || dimmed ? secondaryTextColor : Theme.fg
     readonly property color subjectColor: automated || dimmed ? secondaryTextColor : unread ? Theme.fg : Theme.fgMuted
     readonly property int nameWeight: unread && !automated ? 600 : 400
-    // --row-bg: the row's own fill, which rings the account dot on the avatar.
+    // --row-bg: the row's own fill.
     readonly property color rowFill: showActive ? Theme.surfacePressed : showSelected ? Theme.surfaceSelected : showHover ? Theme.surfaceHover : Theme.islands ? Theme.island : Theme.surface
 
     hoverEnabled: true
@@ -246,7 +246,7 @@ ThreadRowLayout {
         },
         AccountMark {
             objectName: "rowAccountDot"
-            visible: row.accountStyle === "dot" && !row.comfortable
+            visible: row.accountStyle === "dot"
             tone: row.account
             dotSize: 6
             opacity: row.oneAccount ? 0 : 1
@@ -302,27 +302,12 @@ ThreadRowLayout {
         }
     }
 
-    // .hb-avatar-wrap: the 10 px account dot at the avatar's corner (right and bottom -1 px), ringed
-    // 2 px in the row's own fill.
     Component {
         id: avatar
         Avatar {
             photoSource: row.photoSource
             name: row.from
             size: row.avatarSize
-            Rectangle {
-                visible: row.comfortable && row.accountStyle === "dot" && !row.oneAccount
-                anchors { right: parent.right; bottom: parent.bottom; rightMargin: -3; bottomMargin: -3 }
-                width: 14
-                height: 14
-                radius: 7
-                color: row.rowFill
-                AccountMark {
-                    anchors.centerIn: parent
-                    tone: row.account
-                    dotSize: 10
-                }
-            }
         }
     }
 

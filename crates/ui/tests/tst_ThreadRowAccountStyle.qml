@@ -4,7 +4,7 @@ import "support"
 
 // Run by crates/app/tests/qml.rs. ThreadRow's account mark (AccountMark README, "In thread lists"):
 // "bar" draws a 3 px bar in the account's color 8 px left of the row's fill, in both densities;
-// "dot" the 6 px dot before the time (Compact) or on the avatar (Comfortable); "icon" the account's
+// "dot" the 6 px dot before the time, in both densities; "icon" the account's
 // icon or letter before the time, with the time column at the list's widest short time. A list of
 // one account (`oneAccount`) shows no mark in any style; the unread dot stays.
 Item {
@@ -66,6 +66,8 @@ Item {
               then: () => {
                   const bar = find(row, "rowAccountBar")
                   check(bar.y === 10 && bar.height === row.height - 20, "10 px from the top and bottom")
+                  row.accountStyle = "dot"
+                  check(find(row, "rowAccountDot").visible, "Comfortable: the dot by the time")
                   row.accountStyle = "icon"
               } },
             { what: "the icon", until: () => find(row, "rowAccountIcon").visible,

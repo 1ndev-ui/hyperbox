@@ -5,8 +5,8 @@ import Hyperbox.Ui
 
 // Settings › Appearance › Mail list › Account in the list (AccountMark README): three choice cards
 // (ChoiceSurface, the theme picker's rule), each with a small list in that style, so the person sees
-// what they choose, in the list's density (Comfortable: two lines, a larger avatar, and the Dot
-// style's dot at the avatar's corner, as ThreadRow draws them). The preview's rows are the person's first three accounts in their own colors
+// what they choose, in the list's density (Comfortable: two lines and a larger avatar, as ThreadRow
+// draws them). The preview's rows are the person's first three accounts in their own colors
 // and icons; with fewer, sample accounts fill in. One tab stop on the chosen card; all four arrows,
 // Home and End move the choice and the focus together; the list restyles at once.
 T.Control {
@@ -24,7 +24,7 @@ T.Control {
 
     readonly property var choices: [
         { value: "bar", label: qsTr("Bar"), detail: qsTr("A colored line at the left") },
-        { value: "dot", label: qsTr("Dot"), detail: comfortable ? qsTr("A colored dot on the avatar") : qsTr("A colored dot by the time") },
+        { value: "dot", label: qsTr("Dot"), detail: qsTr("A colored dot by the time") },
         { value: "icon", label: qsTr("Icon"), detail: qsTr("The account’s icon by the time") }
     ]
     // Three rows: the first unread and selected, as a list shows one.
@@ -166,21 +166,6 @@ T.Control {
                                         Avatar {
                                             name: previewRow.modelData.name
                                             size: root.comfortable ? 24 : 16
-                                            // Comfortable and Dot: the dot at the avatar's corner, ringed in the row's fill.
-                                            Rectangle {
-                                                objectName: "previewAvatarDot"
-                                                visible: root.comfortable && card.modelData.value === "dot"
-                                                anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: -2 }
-                                                width: 11
-                                                height: 11
-                                                radius: 5.5
-                                                color: previewRow.index === 0 ? (Theme.islands ? Theme.islandSelected : Theme.surfaceSelected) : (Theme.islands ? Theme.island : Theme.surface)
-                                                AccountMark {
-                                                    anchors.centerIn: parent
-                                                    tone: previewRow.modelData.tone
-                                                    dotSize: 7
-                                                }
-                                            }
                                         }
                                         ColumnLayout {
                                             Layout.fillWidth: true
@@ -212,7 +197,7 @@ T.Control {
                                                 }
                                                 AccountMark {
                                                     objectName: "previewTimeDot"
-                                                    visible: card.modelData.value === "dot" && !root.comfortable
+                                                    visible: card.modelData.value === "dot"
                                                     tone: previewRow.modelData.tone
                                                     dotSize: 6
                                                 }

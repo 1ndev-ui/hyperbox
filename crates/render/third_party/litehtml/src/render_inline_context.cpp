@@ -31,17 +31,20 @@ namespace
 		}
 	}
 
-	// Whether the text may break inside a word, and whether anywhere (word-break: break-all,
-	// overflow-wrap: anywhere) or only where no other break is possible (overflow-wrap:
-	// break-word). A line that does not wrap (nowrap, pre) breaks nowhere.
-	enum class word_breaks { none, when_needed, anywhere };
+	// Whether the text may break inside a word, and where: anywhere (word-break: break-all), or
+	// only where no other break is possible on the line (overflow-wrap: break-word and
+	// anywhere; anywhere's breaks also count for the least width). A line that does not wrap
+	// (nowrap, pre) breaks nowhere. Hyperbox: overflow-wrap: anywhere (and word-break:
+	// break-word) once broke every word at a line's end, as break-all does; newsletters set it
+	// on their text, and "diff / erent" showed on each line (CSS Text 3, 5.5).
+	enum class word_breaks { none, when_needed, when_needed_narrow, anywhere };
 
 	word_breaks breaks_of(const litehtml::css_properties& css)
 	{
 		const litehtml::white_space ws = css.get_white_space();
 		if (ws == litehtml::white_space_nowrap || ws == litehtml::white_space_pre) return word_breaks::none;
-		if (css.get_word_break() == litehtml::word_break_break_all || css.get_overflow_wrap() == litehtml::overflow_wrap_anywhere)
-			return word_breaks::anywhere;
+		if (css.get_word_break() == litehtml::word_break_break_all) return word_breaks::anywhere;
+		if (css.get_overflow_wrap() == litehtml::overflow_wrap_anywhere) return word_breaks::when_needed_narrow;
 		if (css.get_overflow_wrap() == litehtml::overflow_wrap_break_word) return word_breaks::when_needed;
 		return word_breaks::none;
 	}
@@ -80,8 +83,10 @@ namespace
 		ri->pos().width = text->part_width(from, bytes);
 		// A break made only because no other was possible does not count for the least width
 		// (CSS Text 3, 5.5): a table cell with such a word still widens to the whole word, as in
-		// browsers. A word that may break anywhere is as narrow as its parts.
-		item->set_rendered_min_width(breaks == word_breaks::anywhere ? ri->pos().width : text->part_width(from, whole));
+		// browsers. A word that may break anywhere, or with overflow-wrap: anywhere, is as narrow as
+		// its parts.
+		const bool narrow = breaks == word_breaks::anywhere || breaks == word_breaks::when_needed_narrow;
+		item->set_rendered_min_width(narrow ? ri->pos().width : text->part_width(from, whole));
 	}
 }
 
@@ -383,9 +388,8 @@ void litehtml::render_item_inline_context::place_inline(std::unique_ptr<line_box
 		}
 	}
 
-	// Hyperbox: a word that may break anywhere (word-break: break-all, overflow-wrap: anywhere)
-	// fills the rest of its line first: the part that fits stays, the rest goes on as an item
-	// of its own (CSS Text 3, 5.2).
+	// Hyperbox: a word that may break anywhere (word-break: break-all) fills the rest of its line
+	// first: the part that fits stays, the rest goes on as an item of its own (CSS Text 3, 5.2).
 	if (!m_line_boxes.empty() && word_break_of(item) == word_breaks::anywhere)
 	{
 		const pixel_t free = m_line_boxes.back()->free_width();
@@ -415,12 +419,13 @@ void litehtml::render_item_inline_context::place_inline(std::unique_ptr<line_box
 	// 5.5), when no other break is possible on the line: it is the line's first text. At least
 	// one letter goes on each line. A line with no width at all is a measure of the least width
 	// (a table cell's): there, overflow-wrap: break-word keeps the word whole (its breaks do not
-	// count for the least width), and a word that may break anywhere is as narrow as one letter.
+	// count for the least width), and a word with word-break: break-all or overflow-wrap:
+	// anywhere is as narrow as one letter.
 	if (!m_line_boxes.empty() && !m_line_boxes.back()->get_first_text_part())
 	{
 		const word_breaks breaks = word_break_of(item);
 		const pixel_t free = m_line_boxes.back()->free_width();
-		if (breaks != word_breaks::none && item->width() > free && (free > 0 || breaks == word_breaks::anywhere))
+		if (breaks != word_breaks::none && item->width() > free && (free > 0 || breaks != word_breaks::when_needed))
 		{
 			break_word(item, std::max<pixel_t>(free, 0), true, breaks);
 		}

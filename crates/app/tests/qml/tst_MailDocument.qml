@@ -71,6 +71,13 @@ Item {
     // breaking), never inside a run of letters.
     readonly property string compoundText: "Our well-known state-of-the-art client reads docs.example.com/guides/getting-started/installation-and-configuration today."
     readonly property string compoundBody: "<style>body{overflow-wrap:break-word}</style><div style='width:200px'>" + compoundText + "</div>"
+    // overflow-wrap: anywhere (and its old name word-break: break-word) breaks a word only when
+    // it is too long for a line of its own, as break-word does; its breaks count for a cell's
+    // least width, so the 300 px table keeps its width.
+    readonly property string proseText: "What exactly is a quantum computer? How is it different from the computer you are using right now? And if they are so powerful, why do we not have one in our phones?"
+    readonly property string anywhereBody: "<div style='width:200px;word-break:break-word'>" + proseText + " " + "x".repeat(60) + "</div>"
+        + "<div style='width:200px;overflow-wrap:anywhere'>" + proseText + " " + "x".repeat(60) + "</div>"
+        + "<table style='width:300px' cellpadding='0' cellspacing='0'><tr><td style='background:#00ff00;overflow-wrap:anywhere'>" + "_".repeat(60) + "</td></tr></table>"
     readonly property string paraBody: "<p>First paragraph has <b>bold words</b> and it goes on long enough to wrap onto a second line of text in its block, surely.</p><p>Second paragraph here.</p>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
@@ -215,6 +222,17 @@ Item {
                 check(joined === test.compoundText, "the lines break only at spaces, hyphens and slashes: " + JSON.stringify(lines))
                 check(page.ops().every(o => o.op !== "text" || o.x + o.width <= 201), "every line fits its 200 px")
                 check(lines[0].endsWith("state-of-the-") || lines[0].endsWith("state-of-") || lines[0].endsWith("state-"), "the first line takes the start of the compound: " + JSON.stringify(lines[0]))
+                page.html = test.doc(test.anywhereBody)
+            } },
+            { what: "overflow-wrap: anywhere breaks only a word too long for its line", until: () => page.measured && page.loaded === test.doc(test.anywhereBody), then: () => {
+                const texts = page.ops().filter(o => o.op === "text")
+                const words = test.proseText.split(" ")
+                const cut = texts.map(o => o.text.trim().split(/\s+/)).reduce((all, part) => all.concat(part), []).filter(w => !words.includes(w) && !/^(x+|_+)$/.test(w))
+                check(cut.length === 0, "every word that fits a line stays whole: " + JSON.stringify(cut))
+                const xs = texts.filter(o => /^x+$/.test(o.text.trim()))
+                check(xs.length >= 4 && xs.every(o => o.x + o.width <= 201), "the 60-letter word breaks into lines of at most 200 px: " + JSON.stringify(xs.map(o => o.width)))
+                const green = page.ops().filter(o => o.op === "fill" && o.color.g > 0.9 && o.color.r < 0.1)
+                check(green.length === 1 && Math.abs(green[0].width - 300) < 1, "a cell with overflow-wrap: anywhere keeps its 300 px table's width: " + JSON.stringify(green.map(o => o.width)))
                 page.html = test.doc(test.paraBody)
                 other.html = test.doc(test.plainBody)
             } },

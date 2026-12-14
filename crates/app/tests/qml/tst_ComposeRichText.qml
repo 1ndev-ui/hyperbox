@@ -92,8 +92,9 @@ Item {
                   sheet.bodyEditor.selectAll()
                   key(Qt.Key_B, Qt.ControlModifier)
                   check(sheet.bodyEditor.content().html === "", "keys make no formats")
-                  key(Qt.Key_Escape)
               } },
+            // Esc while the More menu still fades out closes the menu, not the sheet.
+            { what: "the More menu is closed", until: () => !test.named("plainTextItem"), then: () => key(Qt.Key_Escape) },
             { what: "the plain draft is kept", until: () => !sheet.visible && toast.visible && toast.action === "Open",
               then: () => toast.actionClicked() },
             { what: "it opens in plain text", until: () => sheet.opened, then: () => {

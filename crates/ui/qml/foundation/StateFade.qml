@@ -37,10 +37,14 @@ Behavior {
         return from.a === 0 ? Qt.rgba(target.r, target.g, target.b, 0) : from
     }
 
+    // A binding can run once more on an object that Qt is destroying, after its functions are gone
+    // ("is not a function"): `alive` skips that run.
+    readonly property bool alive: typeof durationFor === "function"
+
     ColorAnimation {
-        duration: root.durationFor(root.targetValue)
-        from: root.fromFor(root.targetValue)
-        to: root.toFor(root.targetValue)
+        duration: root.alive ? root.durationFor(root.targetValue) : 0
+        from: root.alive ? root.fromFor(root.targetValue) : root.targetValue
+        to: root.alive ? root.toFor(root.targetValue) : root.targetValue
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.standard
     }

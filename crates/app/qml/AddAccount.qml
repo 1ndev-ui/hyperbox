@@ -130,7 +130,7 @@ Rectangle {
             text: st === "refused" ? limitText : googleError.text
         }
     }
-    readonly property string limitText: qsTr("Until Google ends its review of Hyperbox, Google limits how many people can sign in to Hyperbox, and that limit is full. An app\u00a0password still gives mail and sending.")
+    readonly property string limitText: qsTr("Until Google ends its review of Hyperbox, Google limits how many people can sign in to Hyperbox, and that limit is full. An app\u00a0password still connects mail and sending.")
 
     // ---- Gmail (artboard GmailConnect) ----
 
@@ -2582,7 +2582,7 @@ Rectangle {
                     visible: root.shownView === "gmailPassword" && !root.googleSignIn
                     Layout.fillWidth: true
                     icon: "info"
-                    text: qsTr("Until Google ends its review of Hyperbox, an app\u00a0password connects mail and sending. The calendar comes later.")
+                    text: qsTr("Until Google ends its review of Hyperbox, an app\u00a0password connects mail and sending. The\u00a0calendar comes later.")
                 }
 
                 // SetupAddress: the address. It stays editable: a change starts again (T5).

@@ -250,9 +250,9 @@ Every event is a typed value in the code, and the server drops any field it does
 
 ## Support Hyperbox
 
-Hyperbox is free, with no ads and no tracking, and one developer builds it. Donations pay for what it costs to run: Google's yearly security review, so that everyone can sign in with Gmail, and the booking server and the domain.
+If you like Hyperbox, please support it. Your donation gives me more time to build it and pays for what it costs to run.
 
-[Donate with PayPal](https://paypal.me/hossamsaraya), once or as often as you like. Thank you.
+[Donate with PayPal](https://paypal.me/hossamsaraya)
 
 ## Community and support
 

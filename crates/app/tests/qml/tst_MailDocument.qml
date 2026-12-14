@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // quote opens on a click of its summary; align=center and cell widths lay out as in browsers; a
 // right-to-left block starts its lines, blocks and columns at the right; empty blocks, keyword
 // font sizes and the root's padding lay out as in browsers; a word wider than its line breaks
-// inside (overflow-wrap, word-break), a right-to-left list keeps its bullets at the right, a
+// inside (overflow-wrap, word-break), a compound or an address breaks after its hyphens and
+// slashes as in browsers, a right-to-left list keeps its bullets at the right, a
 // missing `cid:` image shows its alt text, and a font list with no font to be had reads in the
 // browser's standard font.
 Item {
@@ -64,6 +65,10 @@ Item {
         + "<ul dir='rtl' style='width:300px'><li>واحد</li></ul>"
         + "<p>Before <img src='cid:logo@example.com' alt='Company logo' width='120' height='40'> after.</p>"
         + "<p style=\"font-family:'Open Sans', 'Hyperbox No Such Font'\">Standard font</p>"
+    // Hyphenated compounds and a long address: lines break after a hyphen or a slash (Unicode line
+    // breaking), never inside a run of letters.
+    readonly property string compoundText: "Our well-known state-of-the-art client reads docs.example.com/guides/getting-started/installation-and-configuration today."
+    readonly property string compoundBody: "<style>body{overflow-wrap:break-word}</style><div style='width:200px'>" + compoundText + "</div>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
@@ -192,6 +197,14 @@ Item {
                 check(alt.text !== undefined && Math.abs(alt.y - before.y) < 1 && alt.x > before.x, "a cid: image without data shows its alt text in its line: " + JSON.stringify([alt.x, alt.y, before.y]))
                 const standard = page.probe("Standard font").family
                 check(standard === "Times New Roman" || standard === "Liberation Serif", "a font list with no font to be had reads in the standard serif: " + standard)
+                page.html = test.doc(test.compoundBody)
+            } },
+            { what: "a compound and an address break after a hyphen or a slash", until: () => page.measured && page.loaded === test.doc(test.compoundBody), then: () => {
+                const lines = page.ops().filter(o => o.op === "text").map(o => o.text.trim())
+                const joined = lines.reduce((all, line) => all + (all === "" || /[-\/]$/.test(all) ? "" : " ") + line, "")
+                check(joined === test.compoundText, "the lines break only at spaces, hyphens and slashes: " + JSON.stringify(lines))
+                check(page.ops().every(o => o.op !== "text" || o.x + o.width <= 201), "every line fits its 200 px")
+                check(lines[0].endsWith("state-of-the-") || lines[0].endsWith("state-of-") || lines[0].endsWith("state-"), "the first line takes the start of the compound: " + JSON.stringify(lines[0]))
             } },
         ]
     }

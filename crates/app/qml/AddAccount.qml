@@ -2415,7 +2415,8 @@ Rectangle {
                         : root.calendarSignIn === "failed" ? { state: "warn", label: qsTr("Calendar"), detail: root.calendarSignInText }
                         : { state: "info", label: qsTr("Calendar"), detail: root.refusedBy === "none"
                             ? qsTr("An app\u00a0password gives no access to Google Calendar. The Google sign-in does. Google shows a warning first, because its review of Hyperbox is not finished.")
-                            : qsTr("Google does not let Hyperbox sign in to the calendar now. Add the calendar later in the account settings.") }
+                            : root.googleSignIn ? qsTr("Google does not let Hyperbox sign in to the calendar now. Add the calendar later in the account settings.")
+                            : qsTr("The calendar needs the Google sign-in. It opens when Google ends its review of Hyperbox.") }
                     ]
                 }
 
@@ -2581,7 +2582,7 @@ Rectangle {
                     visible: root.shownView === "gmailPassword" && !root.googleSignIn
                     Layout.fillWidth: true
                     icon: "info"
-                    text: qsTr("The Google sign-in opens when Google ends its security review of Hyperbox. Until then, an app password gives mail and sending.")
+                    text: qsTr("Until Google ends its review of Hyperbox, an app\u00a0password connects mail and sending. The calendar comes later.")
                 }
 
                 // SetupAddress: the address. It stays editable: a change starts again (T5).
@@ -2827,7 +2828,8 @@ Rectangle {
                     Button {
                         id: backButton
                         visible: !root.connected && !["confirm", "gmailCalendar", "ownAppTesting", "importSignIn", "importSummary"].includes(root.shownView)
-                            && !(root.importing && (["proton", "trust"].includes(root.shownView) || (root.shownView === "manual" && root.importCheck !== "")))
+                            && !(root.importing && (["proton", "trust"].includes(root.shownView) || (root.shownView === "manual" && root.importCheck !== "")
+                                || (root.shownView === "gmailPassword" && !root.googleSignIn)))
                         Layout.fillWidth: true
                         variant: "ghost"
                         size: "lg"
@@ -2933,7 +2935,10 @@ Rectangle {
             size: "lg"
             icon.name: "google"
             text: parent.googleSignIn ? qsTr("Continue with Google") : qsTr("Continue with Gmail")
-            tooltip: parent.googleSignIn ? "" : qsTr("Connects with an app password until Google ends its security review of Hyperbox")
+            tooltip: parent.googleSignIn ? "" : qsTr("Uses an app password until Google ends its review of Hyperbox")
+            // Above: below, it would cover the next choice.
+            tooltipAbove: true
+            Accessible.description: tooltip
             enabled: !parent.working
             onClicked: parent.picked("google")
         }

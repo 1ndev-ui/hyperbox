@@ -8,7 +8,8 @@ import "../../../ui/tests/support"
 // security review ends): the chooser's Gmail button, a typed gmail.com address and the own app's
 // Back all lead to the app password page, with its notice and the own app as the only link, and
 // no page offers the Google sign-in. The save ends on "Gmail is connected" with no calendar
-// sign-in.
+// sign-in. In an import, a Google account opens the app password page as its first page: no Back,
+// Esc does nothing, Skip goes on.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -34,13 +35,29 @@ Item {
     }
     function linkKeys() { return flow.shownLinks.map(l => l.key).join(",") }
 
+    readonly property var importFlow: importLoader.item
+    function google(address) {
+        return { address: address, name: "", label: "", kind: "google", sign_in: "oauth", needs_check: false, check: "", added: false,
+            found: { address: address, profile: "google", from: "profile", verified: true,
+                     settings: { imap: { host: "imap.gmail.com", port: 993, security: "tls" }, smtp: { host: "smtp.gmail.com", port: 465, security: "tls" },
+                                 user: address, sent_copy: false } } }
+    }
+
     TestEvent { id: events }
 
     AddAccount {
         id: flow
         anchors.fill: parent
+        visible: !importLoader.active
         firstRun: false
         openUrl: url => {}
+    }
+    // A second setup for the import, made after the first one is done.
+    Loader {
+        id: importLoader
+        anchors.fill: parent
+        active: false
+        sourceComponent: AddAccount { firstRun: false; openUrl: url => {} }
     }
 
     StepDriver {
@@ -57,7 +74,7 @@ Item {
             { what: "Gmail opens the app password page, not the Google sign-in", until: () => flow.settled && flow.step === "gmailPassword" && flow.addressField.input.activeFocus,
               then: () => {
                   check(flow.sceneTitle.text === "Sign in with an app password", "the title, got " + flow.sceneTitle.text)
-                  check(flow.signInOffBanner.visible && flow.signInOffBanner.text.includes("security review"), "the notice")
+                  check(flow.signInOffBanner.visible && flow.signInOffBanner.text.includes("review of Hyperbox"), "the notice")
                   check(flow.quietLinks.visible && test.linkKeys() === "ownapp", "only the own app link, got " + test.linkKeys())
                   check(flow.backButton.text === "Back", "Back")
                   click(flow.quietLinks.link("ownapp"))
@@ -92,7 +109,30 @@ Item {
               then: () => {
                   check(flow.sceneTitle.text === "Gmail is connected" && flow.primaryButton.text === "Go to your mail", "the words, got " + flow.sceneTitle.text)
                   check(!flow.secondaryButton.visible, "no Not now")
-              } }
+                  check(flow.calendarSteps.steps[2].detail.startsWith("The calendar needs the Google sign-in."), "the calendar waits for the review")
+                  importLoader.active = true
+              } },
+            { what: "the import's chooser", until: () => importFlow && importFlow.settled && importFlow.step === "welcome",
+              then: () => {
+                  importFlow.mailApps = [{ app: "thunderbird", name: "Thunderbird", profile_name: "", accounts: [test.google("w@example.net"), test.google("x@example.net")] }]
+              } },
+            { what: "the import card", until: () => importFlow.settled && importFlow.importCard.visible,
+              then: () => click(importFlow.importCard.headButton) },
+            { what: "the import's choices", until: () => importFlow.settled && importFlow.step === "importChoose",
+              then: () => click(importFlow.primaryButton) },
+            { what: "a Google account opens the app password page, with its address",
+              until: () => importFlow.settled && importFlow.step === "gmailPassword" && importFlow.importIndex === 0,
+              then: () => {
+                  check(importFlow.address === "w@example.net" && importFlow.settings().imap.host === "imap.gmail.com", "the account's address and servers")
+                  check(!importFlow.backButton.visible && importFlow.importSkipButton.visible, "no Back, Skip")
+                  check(importFlow.signInOffBanner.visible, "the notice")
+                  events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+                  check(importFlow.step === "gmailPassword" && importFlow.importIndex === 0, "Esc does nothing")
+                  click(importFlow.importSkipButton)
+              } },
+            { what: "Skip: the next Google account on its app password page",
+              until: () => importFlow.settled && importFlow.step === "gmailPassword" && importFlow.importIndex === 1,
+              then: () => check(importFlow.address === "x@example.net", "the next address, got " + importFlow.address) }
         ]
     }
 }

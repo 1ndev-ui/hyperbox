@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn secrets_after_a_key_are_removed() {
         assert_eq!(
-            redact(r#"{"access_token":"ya29.a0AfB","expires_in":3599}"#),
+            redact(r#"{"access_token":"fake-access-token","expires_in":3599}"#),
             r#"{"access_token":"<redacted>","expires_in":3599}"#
         );
         assert_eq!(

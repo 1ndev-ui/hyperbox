@@ -250,7 +250,7 @@ Every event is a typed value in the code, and the server drops any field it does
 
 ## Support Hyperbox
 
-If you like Hyperbox, please support it. Your donation gives me more time to build it and pays for what it costs to run.
+Hyperbox is free and open source, and it always will be. I build it alone, with no investors and no ads. If Hyperbox makes your mail a little better, a donation gives me more time to work on it: new features, faster fixes, and the costs of keeping it running. Every donation helps, big or small. Thank you!
 
 <a href="https://paypal.me/hossamsaraya"><img src="https://img.shields.io/badge/Donate%20with%20PayPal-5a49f0?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate with PayPal" height="40"></a>
 

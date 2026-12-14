@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use hyperbox_core::contract::source::TokenSource;
 use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter, Transport};
-use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, HeaderMap, IF_MATCH};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HeaderMap, IF_MATCH};
 use reqwest::{Method, StatusCode, Url};
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -279,7 +279,9 @@ impl Api {
                     .header(CONTENT_TYPE, "application/json")
                     .body(json.to_string()),
                 Body::Mime(base64) => req.header(CONTENT_TYPE, "text/plain").body(base64.clone()),
-                Body::Empty => req.body(Vec::new()),
+                // hyper writes no length for an empty body, and Graph answers a POST without
+                // one with 411 Length Required.
+                Body::Empty => req.header(CONTENT_LENGTH, 0).body(Vec::new()),
             };
         } else if request.method == Method::POST {
             req = req.header(CONTENT_TYPE, "application/json").body("{}");

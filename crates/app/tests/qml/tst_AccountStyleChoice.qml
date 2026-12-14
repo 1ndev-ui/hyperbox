@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. Settings › Appearance › Account in the list: three cards with a
 // preview each; a click chooses; one tab stop, the arrows choose; the chosen card has the fg edge
 // and its check; the previews show the person's accounts (their colors and icons) with three or
-// more, else the samples; one card per row when the room is short.
+// more, else the samples; Comfortable makes the rows taller and moves the Dot style's dot to the
+// avatar; one card per row when the room is short.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -21,6 +22,13 @@ Item {
         events.keyClick(k, Qt.NoModifier, -1)
     }
     TestEvent { id: events }
+    // The visible items under `item` named `name`.
+    function named(item, name) {
+        let out = item.visible && item.objectName === name ? [item] : []
+        for (const c of item.children) out = out.concat(named(c, name))
+        return out
+    }
+    property real compactHeight: 0
 
     property var chosen: []
     Column {
@@ -62,6 +70,17 @@ Item {
                   check(choice.value === "bar", "Home chooses Bar")
                   test.key(Qt.Key_Up)
                   check(choice.value === "bar", "Up stops at the first")
+                  const dot = choice.cards.itemAt(1)
+                  check(named(dot, "previewTimeDot").length === 3 && named(dot, "previewAvatarDot").length === 0, "Compact: the dot by the time")
+                  test.compactHeight = dot.height
+                  choice.density = "comfortable"
+              } },
+            { what: "Comfortable: taller rows, the dot at the avatar", until: () => choice.cards.itemAt(1).height > test.compactHeight,
+              then: () => {
+                  const dot = choice.cards.itemAt(1)
+                  check(named(dot, "previewTimeDot").length === 0 && named(dot, "previewAvatarDot").length === 3, "Comfortable: the dot at the avatar")
+                  check(named(choice.cards.itemAt(2), "previewAvatarDot").length === 0, "the Icon style has no avatar dot")
+                  check(choice.choices[1].detail === "A colored dot on the avatar", "the Dot card says where the dot is")
                   choice.accounts = []
                   choice.width = 400
               } },

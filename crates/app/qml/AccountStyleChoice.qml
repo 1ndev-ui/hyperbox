@@ -5,7 +5,8 @@ import Hyperbox.Ui
 
 // Settings › Appearance › Mail list › Account in the list (AccountMark README): three choice cards
 // (ChoiceSurface, the theme picker's rule), each with a small list in that style, so the person sees
-// what they choose. The preview's rows are the person's first three accounts in their own colors
+// what they choose, in the list's density (Comfortable: two lines, a larger avatar, and the Dot
+// style's dot at the avatar's corner, as ThreadRow draws them). The preview's rows are the person's first three accounts in their own colors
 // and icons; with fewer, sample accounts fill in. One tab stop on the chosen card; all four arrows,
 // Home and End move the choice and the focus together; the list restyles at once.
 T.Control {
@@ -15,12 +16,15 @@ T.Control {
     property string value: "bar"
     // [{ tone, iconPath, letter }], the person's accounts in sidebar order.
     property var accounts: []
+    // compact | comfortable: the list's density (the Appearance setting).
+    property string density: "compact"
+    readonly property bool comfortable: density === "comfortable"
 
     signal activated(string value)
 
     readonly property var choices: [
         { value: "bar", label: qsTr("Bar"), detail: qsTr("A colored line at the left") },
-        { value: "dot", label: qsTr("Dot"), detail: qsTr("A colored dot by the time") },
+        { value: "dot", label: qsTr("Dot"), detail: comfortable ? qsTr("A colored dot on the avatar") : qsTr("A colored dot by the time") },
         { value: "icon", label: qsTr("Icon"), detail: qsTr("The account’s icon by the time") }
     ]
     // Three rows: the first unread and selected, as a list shows one.
@@ -128,7 +132,7 @@ T.Control {
                                     required property var modelData
                                     required property int index
                                     Layout.fillWidth: true
-                                    implicitHeight: 24
+                                    implicitHeight: root.comfortable ? 38 : 24
                                     // Selected: the row's fill, 12 px in, as in the list.
                                     Rectangle {
                                         anchors { fill: parent; leftMargin: 12; rightMargin: 6 }
@@ -138,9 +142,9 @@ T.Control {
                                     Rectangle {
                                         visible: card.modelData.value === "bar"
                                         x: 4
-                                        y: 5
+                                        y: root.comfortable ? 7 : 5
                                         width: 3
-                                        height: parent.height - 10
+                                        height: parent.height - 2 * y
                                         radius: 1.5
                                         color: Theme.accountColor(previewRow.modelData.tone)
                                     }
@@ -161,44 +165,81 @@ T.Control {
                                         }
                                         Avatar {
                                             name: previewRow.modelData.name
-                                            size: 16
+                                            size: root.comfortable ? 24 : 16
+                                            // Comfortable and Dot: the dot at the avatar's corner, ringed in the row's fill.
+                                            Rectangle {
+                                                objectName: "previewAvatarDot"
+                                                visible: root.comfortable && card.modelData.value === "dot"
+                                                anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: -2 }
+                                                width: 11
+                                                height: 11
+                                                radius: 5.5
+                                                color: previewRow.index === 0 ? (Theme.islands ? Theme.islandSelected : Theme.surfaceSelected) : (Theme.islands ? Theme.island : Theme.surface)
+                                                AccountMark {
+                                                    anchors.centerIn: parent
+                                                    tone: previewRow.modelData.tone
+                                                    dotSize: 7
+                                                }
+                                            }
                                         }
-                                        Label {
-                                            Layout.maximumWidth: 90
-                                            style: Theme.text.caption
-                                            font.weight: previewRow.modelData.unread ? 600 : 400
-                                            color: previewRow.modelData.unread ? Theme.fg : Theme.fgMuted
-                                            elide: Text.ElideRight
-                                            text: previewRow.modelData.name
-                                        }
-                                        // The subject, as a placeholder line.
-                                        Rectangle {
+                                        ColumnLayout {
                                             Layout.fillWidth: true
-                                            Layout.minimumWidth: 8
-                                            implicitHeight: 6
-                                            radius: 3
-                                            color: previewRow.index === 0 ? Theme.surfacePressed : Theme.surfaceSelected
-                                        }
-                                        AccountMark {
-                                            visible: card.modelData.value === "dot"
-                                            tone: previewRow.modelData.tone
-                                            dotSize: 6
-                                        }
-                                        AccountMark {
-                                            visible: card.modelData.value === "icon"
-                                            tone: previewRow.modelData.tone
-                                            glyph: true
-                                            iconPath: previewRow.modelData.iconPath ?? ""
-                                            letter: previewRow.modelData.letter ?? ""
-                                            size: 13
-                                        }
-                                        Label {
-                                            Layout.minimumWidth: 30
-                                            horizontalAlignment: Text.AlignRight
-                                            style: Theme.text.caption
-                                            color: Theme.fgSubtle
-                                            font.features: { "tnum": 1 }
-                                            text: previewRow.modelData.time
+                                            spacing: 5
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+                                                Label {
+                                                    Layout.maximumWidth: 90
+                                                    Layout.fillWidth: root.comfortable
+                                                    style: Theme.text.caption
+                                                    font.weight: previewRow.modelData.unread ? 600 : 400
+                                                    color: previewRow.modelData.unread ? Theme.fg : Theme.fgMuted
+                                                    elide: Text.ElideRight
+                                                    text: previewRow.modelData.name
+                                                }
+                                                // The subject, as a placeholder line; Comfortable has it on its own line.
+                                                Rectangle {
+                                                    visible: !root.comfortable
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 8
+                                                    implicitHeight: 6
+                                                    radius: 3
+                                                    color: previewRow.index === 0 ? Theme.surfacePressed : Theme.surfaceSelected
+                                                }
+                                                Item {
+                                                    visible: root.comfortable
+                                                    Layout.fillWidth: true
+                                                }
+                                                AccountMark {
+                                                    objectName: "previewTimeDot"
+                                                    visible: card.modelData.value === "dot" && !root.comfortable
+                                                    tone: previewRow.modelData.tone
+                                                    dotSize: 6
+                                                }
+                                                AccountMark {
+                                                    visible: card.modelData.value === "icon"
+                                                    tone: previewRow.modelData.tone
+                                                    glyph: true
+                                                    iconPath: previewRow.modelData.iconPath ?? ""
+                                                    letter: previewRow.modelData.letter ?? ""
+                                                    size: 13
+                                                }
+                                                Label {
+                                                    Layout.minimumWidth: 30
+                                                    horizontalAlignment: Text.AlignRight
+                                                    style: Theme.text.caption
+                                                    color: Theme.fgSubtle
+                                                    font.features: { "tnum": 1 }
+                                                    text: previewRow.modelData.time
+                                                }
+                                            }
+                                            Rectangle {
+                                                visible: root.comfortable
+                                                Layout.preferredWidth: parent.width * 0.75
+                                                implicitHeight: 6
+                                                radius: 3
+                                                color: previewRow.index === 0 ? Theme.surfacePressed : Theme.surfaceSelected
+                                            }
                                         }
                                     }
                                 }

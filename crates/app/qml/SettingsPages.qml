@@ -787,6 +787,7 @@ Item {
                             Layout.topMargin: 6
                             value: root.appearance.accountStyle ?? "bar"
                             accounts: root.accounts
+                            density: root.appearance.density ?? "compact"
                             onActivated: v => root.appearance.accountStyle = v
                         }
                     ]

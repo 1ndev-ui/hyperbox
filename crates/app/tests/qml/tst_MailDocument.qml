@@ -10,7 +10,10 @@ import "../../../ui/tests/support"
 // quote opens on a click of its summary; align=center and cell widths lay out as in browsers; a
 // right-to-left block starts its lines, blocks and columns at the right; empty blocks, keyword
 // font sizes and the root's padding lay out as in browsers; a word wider than its line breaks
-// inside (overflow-wrap, word-break), a right-to-left list keeps its bullets at the right, a
+// inside (overflow-wrap, word-break), a compound or an address breaks after its hyphens and
+// slashes as in browsers, a double click selects a word and a triple click a paragraph, Shift
+// and a click extends, the copy key copies once a click gave the page the focus, one page holds a
+// selection at a time, a right-to-left list keeps its bullets at the right, a
 // missing `cid:` image shows its alt text, and a font list with no font to be had reads in the
 // browser's standard font.
 Item {
@@ -64,9 +67,20 @@ Item {
         + "<ul dir='rtl' style='width:300px'><li>واحد</li></ul>"
         + "<p>Before <img src='cid:logo@example.com' alt='Company logo' width='120' height='40'> after.</p>"
         + "<p style=\"font-family:'Open Sans', 'Hyperbox No Such Font'\">Standard font</p>"
+    // Hyphenated compounds and a long address: lines break after a hyphen or a slash (Unicode line
+    // breaking), never inside a run of letters.
+    readonly property string compoundText: "Our well-known state-of-the-art client reads docs.example.com/guides/getting-started/installation-and-configuration today."
+    readonly property string compoundBody: "<style>body{overflow-wrap:break-word}</style><div style='width:200px'>" + compoundText + "</div>"
+    readonly property string paraBody: "<p>First paragraph has <b>bold words</b> and it goes on long enough to wrap onto a second line of text in its block, surely.</p><p>Second paragraph here.</p>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
+    MailDocument { id: other; y: 700; width: 600; defaultFont: Theme.text.body.font }
+    // Reads the clipboard back.
+    TextEdit { id: pasteBox; visible: false }
+    function clickAt(probe, modifiers = Qt.NoModifier, part = 0.75) {
+        input.mouseClick(page, probe.x + probe.width * part, probe.y + probe.height / 2, Qt.LeftButton, modifiers, -1)
+    }
     property url clicked
     property int linksSeen: 0
     Connections {
@@ -101,7 +115,8 @@ Item {
                 page.clearSelection()
                 check(page.selection() === "", "the selection clears")
                 const first = page.probe("first paragraph")
-                input.mousePress(page, first.x + 2, first.y + first.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+                // On the first letter's first half: the drag starts before it (the nearest boundary).
+                input.mousePress(page, first.x + 1, first.y + first.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                 input.mouseMove(page, first.x + 60, first.y + first.height / 2, -1, Qt.LeftButton, Qt.NoModifier)
                 input.mouseRelease(page, first.x + 60, first.y + first.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                 check(page.selection().length > 2 && "first paragraph of the message".startsWith(page.selection()), "a drag selects from the pressed word: " + JSON.stringify(page.selection()))
@@ -192,6 +207,42 @@ Item {
                 check(alt.text !== undefined && Math.abs(alt.y - before.y) < 1 && alt.x > before.x, "a cid: image without data shows its alt text in its line: " + JSON.stringify([alt.x, alt.y, before.y]))
                 const standard = page.probe("Standard font").family
                 check(standard === "Times New Roman" || standard === "Liberation Serif", "a font list with no font to be had reads in the standard serif: " + standard)
+                page.html = test.doc(test.compoundBody)
+            } },
+            { what: "a compound and an address break after a hyphen or a slash", until: () => page.measured && page.loaded === test.doc(test.compoundBody), then: () => {
+                const lines = page.ops().filter(o => o.op === "text").map(o => o.text.trim())
+                const joined = lines.reduce((all, line) => all + (all === "" || /[-\/]$/.test(all) ? "" : " ") + line, "")
+                check(joined === test.compoundText, "the lines break only at spaces, hyphens and slashes: " + JSON.stringify(lines))
+                check(page.ops().every(o => o.op !== "text" || o.x + o.width <= 201), "every line fits its 200 px")
+                check(lines[0].endsWith("state-of-the-") || lines[0].endsWith("state-of-") || lines[0].endsWith("state-"), "the first line takes the start of the compound: " + JSON.stringify(lines[0]))
+                page.html = test.doc(test.paraBody)
+                other.html = test.doc(test.plainBody)
+            } },
+            { what: "a double click selects the word under it", until: () => page.measured && page.loaded === test.doc(test.paraBody) && other.measured, then: () => {
+                const word = page.probe("bold")
+                input.mouseDoubleClickSequence(page, word.x + word.width * 0.9, word.y + word.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+                check(page.selection() === "bold", "a double click on a word's last letter selects the word: " + JSON.stringify(page.selection()))
+            } },
+            { what: "a triple click selects the paragraph", then: () => {
+                const word = page.probe("bold")
+                input.mouseDoubleClickSequence(page, word.x + 2, word.y + word.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+                test.clickAt(word, Qt.NoModifier, 0)
+                const text = page.selection().replace(/\n/g, " ")
+                check(text.startsWith("First paragraph") && text.endsWith("surely.") && !text.includes("Second"), "a triple click selects its paragraph's lines, links and bold words, no more: " + JSON.stringify(text))
+            } },
+            { what: "Shift and a click extends the selection", then: () => {
+                test.clickAt(page.probe("First"), Qt.NoModifier, 0)
+                check(!page.hasSelection, "a click clears the selection")
+                test.clickAt(page.probe("here"), Qt.ShiftModifier, 1)
+                const text = page.selection().replace(/\n/g, " ")
+                check(text.startsWith("First") && text.endsWith("here"), "Shift and a click selects from the last click: " + JSON.stringify(text))
+                check(page.activeFocus, "a click gives the page the focus")
+                pasteBox.text = ""
+                input.keyClick(Qt.Key_C, Qt.ControlModifier, -1)
+                pasteBox.paste()
+                check(pasteBox.text === page.selection(), "the copy key copies the selection: " + JSON.stringify(pasteBox.text))
+                check(other.selectText("second paragraph"), "the other page selects")
+                check(!page.hasSelection, "one page holds a selection at a time")
             } },
         ]
     }

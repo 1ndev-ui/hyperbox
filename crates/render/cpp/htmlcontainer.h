@@ -123,6 +123,8 @@ public:
     litehtml::uint_ptr create_font(const litehtml::font_description& descr, const litehtml::document* doc,
                                    litehtml::font_metrics* fm) override;
     void delete_font(litehtml::uint_ptr hFont) override;
+    void split_text(const char* text, const std::function<void(const char*)>& on_word,
+                    const std::function<void(const char*)>& on_space) override;
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override;
     void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color,
                    const litehtml::position& pos, bool rtl) override;

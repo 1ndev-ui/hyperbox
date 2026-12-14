@@ -4,6 +4,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QStringList>
+#include <QtCore/QTextBoundaryFinder>
 #include <QtCore/QtMath>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontInfo>
@@ -193,6 +194,38 @@ litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& 
 }
 
 void HtmlContainer::delete_font(litehtml::uint_ptr) {}
+
+// A word ends at a space and at every other place a line may break (Unicode line breaking, as
+// browsers do): after a hyphen or a dash, after a slash or a question mark in a link, between CJK
+// letters. litehtml breaks lines only between its words, so with spaces alone a compound such as
+// "state-of-the-art" or a long address moved down whole and left a ragged right edge, or broke
+// at any letter once it was wider than the line. A soft hyphen is no break: the line would end
+// without the hyphen a browser shows there.
+void HtmlContainer::split_text(const char* text, const std::function<void(const char*)>& on_word,
+                               const std::function<void(const char*)>& on_space)
+{
+    const QString s = QString::fromUtf8(text);
+    const auto isSpace = [](QChar c) {
+        return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == u'\f';
+    };
+    // Every space splits too, as before: a break may be barred after one ("word !").
+    qsizetype start = 0;
+    const auto split = [&](qsizetype end) {
+        for (qsizetype i = start; i < end; ++i) {
+            if (!isSpace(s[i])) continue;
+            if (i > start) on_word(s.sliced(start, i - start).toUtf8().constData());
+            on_space(QString(s[i]).toUtf8().constData());
+            start = i + 1;
+        }
+        if (end > start) on_word(s.sliced(start, end - start).toUtf8().constData());
+        start = end;
+    };
+    QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, s);
+    for (qsizetype at = breaks.toNextBoundary(); at > 0 && at < s.size(); at = breaks.toNextBoundary()) {
+        if (s[at - 1] != QChar(0x00AD)) split(at);
+    }
+    split(s.size());
+}
 
 litehtml::pixel_t HtmlContainer::text_width(const char* text, litehtml::uint_ptr hFont)
 {

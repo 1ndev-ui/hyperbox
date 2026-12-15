@@ -1126,12 +1126,23 @@ Item {
                     status: allowed && state === "needsYou" ? "warning" : ""
                     description: !allowed ? qsTr("Shows when notifications are on.")
                         : state === "needsYou" ? qsTr("Turned off in System Settings.")
-                        : qsTr("The new-mail count shows on the Hyperbox icon.")
+                        : root.notifications.dockCount === "unread" ? qsTr("Counts every unread thread in your inboxes.")
+                        : qsTr("Counts new mail from people since you last looked at your inbox.")
                     Button {
                         visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou" && root.system.opensSettings
                         text: qsTr("Open System Settings")
                         trailingIcon: "external"
                         onClicked: root.system.openSettings("notifications")
+                    }
+                    Select {
+                        objectName: "dockCount"
+                        visible: systemBadgeRow.allowed && systemBadgeRow.state !== "needsYou"
+                        Layout.preferredWidth: 240
+                        label: qsTr("Badge counts")
+                        hideLabel: true
+                        options: [{ value: "new", label: qsTr("New mail") }, { value: "unread", label: qsTr("All unread mail") }]
+                        value: root.notifications.dockCount
+                        onActivated: v => root.notifications.dockCount = v
                     }
                 }
             }

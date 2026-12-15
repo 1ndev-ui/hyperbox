@@ -915,11 +915,11 @@ async fn send_composition(
     };
     let id = if let Some(key) = key {
         s.engine
-            .send_editor(key, account, draft, reply, request.at, watch)
+            .send_editor(key, account, draft, reply, request.at, watch, None)
             .await?
     } else {
         s.engine
-            .send_watched(account, draft, reply, request.at, watch)
+            .send_watched(account, draft, reply, request.at, watch, None)
             .await?
     };
     let offline = matches!(

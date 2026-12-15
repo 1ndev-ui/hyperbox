@@ -1,6 +1,6 @@
 //! The Outbox side of an Account's loop: sends the Messages that are due.
 
-use hyperbox_core::contract::model::{AccountId, FlagChanges, Flags, FolderRole};
+use hyperbox_core::contract::model::{AccountId, FlagChanges, Flags, FolderRole, Timestamp};
 use hyperbox_core::contract::source::{Action, SentCopy};
 use hyperbox_core::contract::{Error, Result};
 
@@ -8,6 +8,7 @@ use crate::account::Worker;
 use crate::db::{Db, State};
 use crate::delta;
 use crate::jobs::Job;
+use crate::outcomes::Ending;
 use crate::queue::Claimed;
 use crate::{Event, OutboxId, OutboxState, Service};
 
@@ -45,9 +46,16 @@ impl Drop for Claim {
         // When the runtime is gone, `Queue::open` does the same at the next start.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                let _ = db
-                    .call(move |s| s.queue.set_outbox_state(id, error.as_deref()))
+                let reason = error.clone();
+                let changed = db
+                    .call(move |s| s.queue.set_outbox_state(id, reason.as_deref()))
                     .await;
+                // The app reads the Outbox again on an event only: without one, a view of
+                // this send would stay on Sending.
+                if let Ok(Some(account)) = changed {
+                    let state = error.map_or(OutboxState::Queued, OutboxState::Failed);
+                    let _ = db.events.send(Event::Outbox { id, account, state });
+                }
             });
         }
     }
@@ -71,6 +79,8 @@ impl Worker {
                 return Ok(());
             }
             let now = self.clock.now_ms();
+            // The Date header of a Message claimed now.
+            let date = now / 1000;
             let synced = self.synced.get(account);
             let recovery = self.db.clone();
             let (claimed, held, waiting) = self
@@ -84,6 +94,7 @@ impl Worker {
                     // If the worker stops while SQLite is claiming the row, dropping the
                     // undelivered result must release the claim as well.
                     let claimed = s.queue.claim_due_synced(account, now, synced)?.map(|row| {
+                        s.queue.outcomes.claimed(row.id, date);
                         let claim = Claim::new(recovery, row.id);
                         (row, claim)
                     });
@@ -102,11 +113,7 @@ impl Worker {
                 return Ok(());
             };
             self.outbox_event(claimed.id, OutboxState::Sending);
-            let (draft, message_id, date) = (
-                claimed.draft.clone(),
-                claimed.message_id.clone(),
-                now / 1000,
-            );
+            let (draft, message_id) = (claimed.draft.clone(), claimed.message_id.clone());
             let built = tokio::task::spawn_blocking(move || {
                 hyperbox_mime::build(&draft, date, &message_id)
             })
@@ -147,7 +154,7 @@ impl Worker {
                 Ok((raw, sent)) => {
                     // It left: whatever happens next, it is not sent again in this run.
                     claim.settle();
-                    let done = self.after_send(&claimed, raw, sent).await;
+                    let done = self.after_send(&claimed, date, raw, sent).await;
                     self.outbox_event(claimed.id, OutboxState::Sent);
                     done?;
                 }
@@ -183,13 +190,28 @@ impl Worker {
     /// submission says no server keeps one ([`SentCopy::AppendNeeded`]; contract v5: a failed
     /// append is retried alone and never sends again), and so is the answered flag of the
     /// Message it replies to. Then the store marks that Message answered. A store failure here
-    /// does not stop the completion.
-    async fn after_send(&self, claimed: &Claimed, raw: Vec<u8>, sent: SentCopy) -> Result<()> {
+    /// does not stop the completion. `date` is the Date header it left with.
+    async fn after_send(
+        &self,
+        claimed: &Claimed,
+        date: Timestamp,
+        raw: Vec<u8>,
+        sent: SentCopy,
+    ) -> Result<()> {
         let (account, id, reply) = (self.account, claimed.id, claimed.reply);
         let now = self.clock.now_ms();
+        let ending = Ending {
+            id,
+            account,
+            message_id: claimed.message_id.clone(),
+            replied_message_id: claimed.draft.in_reply_to.clone(),
+        };
         let answered = self
             .db
             .call(move |s| {
+                // First: a store failure below leaves the row, and the Message left all the
+                // same.
+                s.queue.outcomes.sent(ending, date);
                 let append = match sent {
                     SentCopy::ServerKept(_) => None,
                     SentCopy::AppendNeeded => sent_folder(s, account).map(|folder| Job::Append {
@@ -343,5 +365,62 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1)).await;
         let items = db.call(|s| s.queue.outbox(0)).await.unwrap();
         assert_eq!(items[0].state, OutboxState::Sending);
+    }
+
+    /// A stop of the loop between a claim and its end puts the Message back and tells the app:
+    /// a view of the send that heard Sending must not wait on it for another event. Only the
+    /// loop's own drop can cut a claim there, so this test drops the claim itself.
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_claim_reports_its_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let queue = Queue::open(&dir.path().join("q.sqlite3")).unwrap();
+        let db = Db::new(Box::new(SqliteStore::in_memory().unwrap()), queue);
+        let mut events = db.events.subscribe();
+        let account = AccountId(1);
+        let id = db
+            .call(move |s| {
+                s.queue.add_outbox(NewOutbox {
+                    account,
+                    draft: Draft::default(),
+                    message_id: "x@example.com".into(),
+                    provider_thread: None,
+                    reply: None,
+                    send_at: 0,
+                    undo_window: false,
+                })
+            })
+            .await
+            .unwrap();
+        let claim = || async {
+            db.call(move |s| s.queue.claim_due(account, 1))
+                .await
+                .unwrap()
+                .unwrap();
+            Claim::new(db.clone(), id)
+        };
+        let event = |state| Event::Outbox { id, account, state };
+
+        // Stopped before the provider had the bytes: it is queued again.
+        drop(claim().await);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(events.try_recv(), Ok(event(OutboxState::Queued)));
+        assert!(events.try_recv().is_err(), "one event");
+        let items = db.call(|s| s.queue.outbox(0)).await.unwrap();
+        assert_eq!(items[0].state, OutboxState::Queued);
+
+        // Stopped while the provider may have taken it: it waits for review.
+        let mut sending = claim().await;
+        sending.submitting = true;
+        drop(sending);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let unconfirmed = OutboxState::Failed(Error::SendUnconfirmed.to_string());
+        assert_eq!(events.try_recv(), Ok(event(unconfirmed.clone())));
+        let items = db.call(|s| s.queue.outbox(0)).await.unwrap();
+        assert_eq!(items[0].state, unconfirmed);
+
+        // A claim whose Message is no longer sending changes nothing, and says nothing.
+        drop(Claim::new(db.clone(), id));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert!(events.try_recv().is_err());
     }
 }

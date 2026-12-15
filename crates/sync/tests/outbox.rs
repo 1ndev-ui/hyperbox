@@ -1,18 +1,23 @@
 //! The Outbox: undo window, scheduled send, offline, failures, the Sent copy and restarts.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::HashSet;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hyperbox_conformance::engine::*;
 use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
+use hyperbox_core::contract::calendar::Rsvp;
 use hyperbox_core::contract::model::{
-    Account, Address, Draft, DraftAttachment, Flags, Identity, MailBackend, MessageBody,
+    Account, AccountId, Address, Draft, DraftAttachment, Flags, Identity, MailBackend, MessageBody,
     MessageMeta,
 };
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::{Action, Change, RemoteSummary, SentCopy};
-use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event, OutboxId, OutboxState};
+use hyperbox_core::contract::source::{Action, Change, RemoteMessage, RemoteSummary, SentCopy};
+use hyperbox_sync::{
+    DEFAULT_POLL, DEFAULT_UNDO_WINDOW, EditorDraft, Engine, Event, OutboxEnd, OutboxId, OutboxItem,
+    OutboxOutcome, OutboxState, Watch,
+};
 
 fn draft() -> Draft {
     Draft {
@@ -820,4 +825,595 @@ async fn the_sent_copy_has_the_body_of_the_bytes_that_left() {
     assert!(files.missing, "a sent Message with files downloads");
     assert!(meta.attachments.is_empty());
     assert!(t.fake.script().body_ids.is_empty());
+}
+
+const KEY: &str = "22222222-1234-4123-8123-222222222222";
+
+/// A saved editor, for the send of an editor.
+fn editor(account: AccountId) -> EditorDraft {
+    EditorDraft {
+        key: KEY.into(),
+        account,
+        revision: 1,
+        updated: 100,
+        editor: "editor".into(),
+        summary: String::new(),
+        content: draft(),
+    }
+}
+
+/// How each Outbox Message ended, in the order they ended.
+fn ends(outcomes: &[OutboxOutcome]) -> Vec<(OutboxId, &'static str)> {
+    (outcomes.iter())
+        .map(|o| match o.how {
+            OutboxEnd::Sent { .. } => (o.id, "sent"),
+            OutboxEnd::Undone { .. } => (o.id, "undone"),
+        })
+        .collect()
+}
+
+/// The headers of the `n`th Message the server took.
+fn left(fake: &Fake, n: usize) -> MessageMeta {
+    let raw = fake.script().sent[n].0.clone();
+    hyperbox_mime::parse(&raw, AccountId(1), "sent", None)
+        .unwrap()
+        .0
+}
+
+/// How a send ended is kept with the Outbox, not only told in its events: an app that heard
+/// none of them still reads which Message left and which were taken back.
+#[tokio::test(start_paused = true)]
+async fn outcomes_list_sent_and_undone_without_a_listener() {
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    let dir = tempfile::tempdir().unwrap();
+    // Nothing subscribes to the engine's events.
+    let engine = Engine::open(
+        file_store(&dir),
+        dir.path().join("queue"),
+        DEFAULT_UNDO_WINDOW,
+    )
+    .await
+    .unwrap();
+    let account = engine.add_account(gmail_account()).await.unwrap();
+    engine
+        .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+        .unwrap();
+    run_for(1).await;
+
+    let mut answer = draft();
+    answer.in_reply_to = Some("msg-1@mail.example.com".into());
+    let sent = engine.send(account, answer, None, None).await.unwrap();
+    let undone = engine.send(account, draft(), None, None).await.unwrap();
+    engine.undo(undone).await.unwrap();
+    engine.save_editor(editor(account), None).await.unwrap();
+    let edited = engine
+        .send_editor(
+            KEY.into(),
+            account,
+            draft(),
+            None,
+            None,
+            Watch::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    engine
+        .undo_editor(edited, |_, _| {
+            Err(Error::Invalid("the editor is saved".into()))
+        })
+        .await
+        .unwrap();
+    run_for(11).await;
+
+    let (rows, outcomes) = engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(
+        ends(&outcomes),
+        [(undone, "undone"), (edited, "undone"), (sent, "sent")]
+    );
+    let wire = left(&fake, 0);
+    let outcome = &outcomes[2];
+    assert_eq!(outcome.account, account);
+    assert_eq!(Some(&outcome.message_id), wire.message_id.as_ref());
+    assert_eq!(
+        outcome.replied_message_id.as_deref(),
+        Some("msg-1@mail.example.com")
+    );
+    assert!(matches!(outcome.how, OutboxEnd::Sent { date, .. } if date == wire.date));
+    assert_eq!(outcome.copy, None);
+
+    // A Message of a removed Account never leaves.
+    let removed = engine.send(account, draft(), None, None).await.unwrap();
+    engine.remove_account(account).await.unwrap();
+    let (rows, outcomes) = engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(ends(&outcomes).last(), Some(&(removed, "undone")));
+}
+
+/// A take that fails leaves the Message in the Outbox to leave at its time, so no outcome may
+/// say that it was taken back: the app would then show a delivered Message as taken back.
+#[tokio::test(start_paused = true)]
+async fn a_failed_take_records_no_outcome() {
+    let t = online(gmail_account()).await;
+    // A send with no saved editor: the take needs the fallback, which fails.
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let refused = (t.engine)
+        .undo_editor(id, |_, _| Err(Error::Invalid("no editor".into())))
+        .await;
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+
+    run_for(11).await;
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(ends(&outcomes), [(id, "sent")]);
+}
+
+/// The same for an Account removal that the store refuses: nothing is dropped, and the Message
+/// leaves when the loop runs again.
+#[tokio::test(start_paused = true)]
+async fn a_failed_account_removal_records_no_outcome() {
+    let store = FailingStore::new();
+    let remove_fails = store.remove_fails.clone();
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    let t = setup_on(gmail_account(), fake, Box::new(store)).await;
+    t.start();
+    run_for(1).await;
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    *remove_fails.lock().unwrap() = true;
+    let refused = t.engine.remove_account(t.account).await;
+    assert!(matches!(refused, Err(Error::Storage(_))), "{refused:?}");
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+
+    // The removal left the loop stopped.
+    t.start();
+    run_for(11).await;
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(ends(&outcomes), [(id, "sent")]);
+}
+
+/// Every read has each Message that was in the Outbox as a row or as an outcome, also between
+/// the store change and its event: a view of the send never loses it. Most of the Messages
+/// leave at once (no undo window), and some are taken back.
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_never_lacks_both_the_row_and_its_outcome() {
+    let mut t = online(gmail_account()).await;
+    let engine = t.engine.clone();
+    // The test gives the reader each Message that it sent; the reader tells which it saw end.
+    let (acked, mut new) = tokio::sync::mpsc::unbounded_channel();
+    let (saw_end, mut ended) = tokio::sync::watch::channel(HashSet::new());
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    // Reads the Outbox again and again while its Messages leave it.
+    let reader = tokio::spawn(async move {
+        let (mut open, mut lost) = (HashSet::new(), Vec::new());
+        while !*stopped.borrow() {
+            // Taken before the read, so the row of each was added before the read.
+            while let Ok(id) = new.try_recv() {
+                open.insert(id);
+            }
+            let (rows, outcomes) = engine.outbox_snapshot().await.unwrap();
+            for id in open.clone() {
+                if outcomes.iter().any(|o| o.id == id) {
+                    open.remove(&id);
+                    saw_end.send_modify(|ended| {
+                        ended.insert(id);
+                    });
+                } else if rows.iter().all(|r| r.id != id) {
+                    lost.push(id);
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+        lost
+    });
+    let mut expected = Vec::new();
+    for n in 1..=200 {
+        let id = (t.engine)
+            .send_watched(
+                t.account,
+                draft(),
+                None,
+                None,
+                Watch::default(),
+                Some(Duration::ZERO),
+            )
+            .await
+            .unwrap();
+        acked.send(id).unwrap();
+        loop {
+            if let Event::Outbox {
+                id: event,
+                state: OutboxState::Sent,
+                ..
+            } = t.events.recv().await.unwrap()
+                && event == id
+            {
+                break;
+            }
+        }
+        ended.wait_for(|ended| ended.contains(&id)).await.unwrap();
+        expected.push((id, "sent"));
+        if n % 10 == 0 {
+            let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+            acked.send(id).unwrap();
+            t.engine.undo(id).await.unwrap();
+            ended.wait_for(|ended| ended.contains(&id)).await.unwrap();
+            expected.push((id, "undone"));
+        }
+    }
+    stop.send_replace(true);
+    let lost = reader.await.unwrap();
+    assert!(lost.is_empty(), "in neither list: {lost:?}");
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(ends(&outcomes), expected[expected.len() - 64..]);
+}
+
+/// A row names its Message as the server will get it, the Message it answers, and when it
+/// leaves: a time, which the clock alone does not move, for the undo window of its own send.
+#[tokio::test(start_paused = true)]
+async fn outbox_rows_carry_the_message_id_reply_and_deadline() {
+    let t = online(gmail_account()).await;
+    let reply = t.message_id(1).await;
+    let window = |secs| Some(Duration::from_secs(secs));
+    let quick = t
+        .engine
+        .send_watched(
+            t.account,
+            draft(),
+            Some(reply),
+            None,
+            Watch::default(),
+            window(3),
+        )
+        .await
+        .unwrap();
+    t.engine.save_editor(editor(t.account), None).await.unwrap();
+    let edited = t
+        .engine
+        .send_editor(
+            KEY.into(),
+            t.account,
+            draft(),
+            None,
+            None,
+            Watch::default(),
+            window(7),
+        )
+        .await
+        .unwrap();
+    let plain = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let at = unix_now() + 3600;
+    let later = t
+        .engine
+        .send(t.account, draft(), None, Some(at))
+        .await
+        .unwrap();
+    let rows = t.engine.outbox().await.unwrap();
+    let row = |id| rows.iter().find(|r: &&OutboxItem| r.id == id).unwrap();
+    let (quick_row, edited_row, plain_row, later_row) =
+        (row(quick), row(edited), row(plain), row(later));
+
+    assert_eq!(quick_row.reply, Some(reply));
+    assert_eq!(plain_row.reply, None);
+    // Each send's own window; the setting (10 s) when it names none.
+    let after_quick = |r: &OutboxItem| r.send_at_ms - quick_row.send_at_ms;
+    assert!(
+        (3_500..4_500).contains(&after_quick(edited_row)),
+        "{edited_row:?}"
+    );
+    assert!(
+        (6_500..7_500).contains(&after_quick(plain_row)),
+        "{plain_row:?}"
+    );
+    assert_eq!(quick_row.send_at, quick_row.send_at_ms.div_euclid(1000));
+    assert!(quick_row.undo_window && edited_row.undo_window && plain_row.undo_window);
+    assert_eq!(
+        (later_row.send_at_ms, later_row.undo_window),
+        (at * 1000, false)
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r.held_ms.is_none() && r.sent_date.is_none())
+    );
+    assert_eq!(
+        t.engine.outbox_deadline(quick).await.unwrap(),
+        Some((quick_row.send_at_ms, None))
+    );
+    assert_eq!(t.engine.outbox_deadline(later).await.unwrap(), None);
+
+    run_for(2).await;
+    assert_eq!(
+        t.engine.outbox().await.unwrap(),
+        rows,
+        "the clock moves no field"
+    );
+    run_for(2).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    assert_eq!(
+        left(&t.fake, 0).message_id.as_ref(),
+        Some(&quick_row.message_id)
+    );
+    assert_eq!(
+        t.engine.outbox_deadline(quick).await.unwrap(),
+        None,
+        "it left"
+    );
+    assert_eq!(
+        t.engine.outbox_deadline(edited).await.unwrap(),
+        Some((edited_row.send_at_ms, None))
+    );
+}
+
+/// While the undo window is held, the row has the time the window has left, and that time
+/// stays still until the hold ends.
+#[tokio::test(start_paused = true)]
+async fn a_held_row_reports_its_held_time() {
+    let t = online(gmail_account()).await;
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let (at, held) = t.engine.outbox_deadline(id).await.unwrap().unwrap();
+    assert_eq!(held, None);
+    run_for(4).await;
+    t.engine.set_undo_held(id, true).await.unwrap();
+    let rows = t.engine.outbox().await.unwrap();
+    let left = rows[0].held_ms.expect("held");
+    assert!((5_900..=6_000).contains(&left), "{left}");
+    assert_eq!(rows[0].send_at_ms, at, "the time it had");
+    assert_eq!(
+        t.engine.outbox_deadline(id).await.unwrap(),
+        Some((at, Some(left)))
+    );
+    run_for(100).await;
+    assert_eq!(
+        t.engine.outbox().await.unwrap(),
+        rows,
+        "a held time stays still"
+    );
+
+    t.engine.set_undo_held(id, false).await.unwrap();
+    let resumed = t.engine.outbox().await.unwrap().remove(0);
+    assert_eq!(resumed.held_ms, None);
+    let moved = resumed.send_at_ms - at;
+    assert!((99_900..=100_100).contains(&moved), "{moved}");
+    assert_eq!(
+        t.engine.outbox_deadline(id).await.unwrap(),
+        Some((resumed.send_at_ms, None))
+    );
+    run_for(5).await;
+    assert!(t.fake.script().sent.is_empty());
+    run_for(2).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    assert_eq!(t.engine.outbox_deadline(id).await.unwrap(), None);
+}
+
+/// The row and the outcome give the Date header of the bytes the server got. Each try builds
+/// the Message again, with the Date of its own time.
+#[tokio::test(start_paused = true)]
+async fn the_claim_date_is_the_date_header_that_left() {
+    let mut t = online(gmail_account()).await;
+    t.fake.script().send_answers.push_back(Err(Error::Server {
+        message: "451 try again later".into(),
+        retry_after: Some(30),
+    }));
+    let id = t
+        .engine
+        .send_watched(
+            t.account,
+            draft(),
+            None,
+            None,
+            Watch::default(),
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+    run_for(1).await;
+    let first = t.engine.outbox().await.unwrap().remove(0);
+    assert_eq!(first.state, OutboxState::Queued, "a try that waits");
+    let tried = first.sent_date.expect("tried");
+    assert!(t.fake.script().sent.is_empty());
+
+    // The second try is on the wire for a while.
+    t.fake.script().send_delay = Some(Duration::from_secs(10));
+    run_for(30).await;
+    let sending = t.engine.outbox().await.unwrap().remove(0);
+    assert_eq!(sending.state, OutboxState::Sending);
+    let date = sending.sent_date.expect("sending");
+    assert!(date >= tried + 30, "{date} after {tried}");
+    assert_eq!(left(&t.fake, 0).date, date);
+
+    run_for(10).await;
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].id, id);
+    assert!(matches!(outcomes[0].how, OutboxEnd::Sent { date: d, .. } if d == date));
+    assert!(t.events().contains(&Event::Outbox {
+        id,
+        account: t.account,
+        state: OutboxState::Sent
+    }));
+}
+
+/// With no undo window a fast server takes the Message before the app asks for it: its row is
+/// gone, and its preview is still there.
+#[tokio::test(start_paused = true)]
+async fn the_preview_survives_a_fast_delivery() {
+    let t = online(gmail_account()).await;
+    let (thread, original) = t.find(1).await;
+    let mut answer = draft();
+    answer.in_reply_to = original.message_id.clone();
+    let id = t
+        .engine
+        .send_watched(
+            t.account,
+            answer,
+            Some(original.id),
+            None,
+            Watch::default(),
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+    run_for(1).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    assert!(matches!(
+        t.engine.outbox_draft(id).await,
+        Err(Error::NotFound(_))
+    ));
+
+    // The app asks from a task of its own runtime.
+    let engine = t.engine.clone();
+    let preview = tokio::spawn(async move { engine.outbox_preview(id).await })
+        .await
+        .unwrap()
+        .unwrap();
+    let raw = t.fake.script().sent[0].0.clone();
+    let (sent, body) = hyperbox_mime::parse(&raw, t.account, "", None).unwrap();
+    assert_eq!(
+        (preview.reply, preview.thread),
+        (Some(original.id), Some(thread))
+    );
+    assert_eq!(preview.meta.message_id, sent.message_id);
+    assert_eq!(preview.meta.in_reply_to, original.message_id);
+    assert_eq!(preview.meta.subject, "Boarding pass");
+    assert_eq!(preview.meta.attachments, sent.attachments);
+    assert_eq!(preview.body, body);
+
+    t.engine.forget_preview(id);
+    assert!(matches!(
+        t.engine.outbox_preview(id).await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+/// The send returns as soon as its Message is queued: the preview's parse of its 20 MB of
+/// files runs after.
+#[tokio::test(start_paused = true)]
+async fn the_ack_does_not_wait_for_the_preview() {
+    let t = online(gmail_account()).await;
+    let mut large = draft();
+    large.attachments[0].data = vec![b'x'; 20 * 1024 * 1024];
+    let id = t.engine.send(t.account, large, None, None).await.unwrap();
+    let at_once = tokio::time::timeout(Duration::ZERO, t.engine.outbox_preview(id)).await;
+    assert!(at_once.is_err(), "the parse still runs");
+
+    let preview = t.engine.outbox_preview(id).await.unwrap();
+    assert_eq!(preview.meta.attachments.len(), 1);
+    assert_eq!(preview.meta.attachments[0].name, "pass.pdf");
+    assert_eq!(preview.meta.attachments[0].size, 20 * 1024 * 1024);
+}
+
+const INVITATION: &[u8] = include_bytes!("fixtures/imip/google-request.eml");
+
+/// The undo window a send gives is its own: an answer to an invitation waits the setting, and
+/// so does a send that names no window. A changed answer takes the first one's mail back.
+#[tokio::test(start_paused = true)]
+async fn a_send_window_does_not_change_invitation_holds() {
+    let fake = Fake::new(imap_folders());
+    let invitation = Change::New(RemoteMessage {
+        remote_id: "g1".into(),
+        provider_thread: None,
+        folders: vec!["INBOX".into()],
+        flags: Flags::default(),
+        received: None,
+        raw: INVITATION.to_vec(),
+    });
+    fake.page(vec![invitation], "c1", false);
+    let t = setup(imap_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+
+    let quick = t
+        .engine
+        .send_watched(
+            t.account,
+            draft(),
+            None,
+            None,
+            Watch::default(),
+            Some(Duration::from_secs(2)),
+        )
+        .await
+        .unwrap();
+    let (_, mail) = t.find_remote("g1").await;
+    let id = t
+        .engine
+        .invitation(mail.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .id
+        .unwrap();
+    (t.engine)
+        .answer_invitation(t.account, id, Rsvp::Yes, "answer-1".into())
+        .await
+        .unwrap();
+    let plain = t.engine.send(t.account, draft(), None, None).await.unwrap();
+
+    let rows = t.engine.outbox().await.unwrap();
+    let at = |id| {
+        rows.iter()
+            .find(|r: &&OutboxItem| r.id == id)
+            .unwrap()
+            .send_at_ms
+    };
+    let answers: Vec<OutboxId> = (rows.iter())
+        .map(|r| r.id)
+        .filter(|r| ![quick, plain].contains(r))
+        .collect();
+    assert!(!answers.is_empty());
+    // The setting is 10 s; the quick send gave 2 s.
+    for waits in answers.iter().copied().chain([plain]) {
+        let later = at(waits) - at(quick);
+        assert!((7_500..8_500).contains(&later), "{later}");
+    }
+
+    (t.engine)
+        .answer_invitation(t.account, id, Rsvp::No, "answer-2".into())
+        .await
+        .unwrap();
+    let (rows, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    for answer in answers {
+        assert!(rows.iter().all(|r| r.id != answer));
+        assert!(
+            ends(&outcomes).contains(&(answer, "undone")),
+            "{outcomes:?}"
+        );
+    }
+}
+
+/// The outcomes keep the newest 64 sends of the last day: a long session does not grow them.
+#[tokio::test(start_paused = true)]
+async fn outcomes_are_bounded() {
+    let t = online(gmail_account()).await;
+    let mut ids = Vec::new();
+    for _ in 0..70 {
+        let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+        t.engine.undo(id).await.unwrap();
+        ids.push(id);
+    }
+    let listed = |outcomes: Vec<OutboxOutcome>| outcomes.iter().map(|o| o.id).collect::<Vec<_>>();
+    let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(listed(outcomes), ids[6..]);
+
+    t.engine.advance_clock(Duration::from_secs(24 * 3600 - 60));
+    let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(outcomes.len(), 64, "less than a day");
+    t.engine.advance_clock(Duration::from_secs(120));
+    let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert!(outcomes.is_empty(), "a day old");
+
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    t.engine.undo(id).await.unwrap();
+    let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(listed(outcomes), [id]);
 }

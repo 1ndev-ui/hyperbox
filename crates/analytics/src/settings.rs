@@ -87,6 +87,7 @@ settings! {
     // Notifications
     SystemNotifications = "system_notifications": Choice(&["on", "off", "unasked"]),
     DockBadge = "dock_badge": Bool,
+    DockBadgeCount = "dock_badge_count": Choice(&["new", "unread"]),
     NotifyAbout = "notify_about": Choice(&["all", "people", "nothing"]),
     NotifyByAccount = "notify_by_account": Count,
     // Booking

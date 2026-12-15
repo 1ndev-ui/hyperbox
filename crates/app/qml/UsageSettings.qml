@@ -91,6 +91,7 @@ QtObject {
             const system = ({ ok: "on", needsYou: "off", unasked: "unasked" })[SystemSetup.notifications]
             if (system) s.system_notifications = system
             if (SystemSetup.badge === "ok" || SystemSetup.badge === "needsYou") s.dock_badge = SystemSetup.badge === "ok"
+            if (SystemSetup.badge !== "unsupported") s.dock_badge_count = text(notifications, "dockCount", "new")
         }
         s.notify_about = text(notifications, "scope", "people")
         s.notify_by_account = size(jsonOf(notifications, "accountScopes", {}))

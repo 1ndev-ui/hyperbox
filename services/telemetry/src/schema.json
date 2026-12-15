@@ -38,6 +38,7 @@
     "sync_window": ["14", "30", "90", "365", "all"],
     "system_notifications": ["on", "off", "unasked"],
     "dock_badge": "bool",
+    "dock_badge_count": ["new", "unread"],
     "notify_about": ["all", "people", "nothing"],
     "notify_by_account": "count",
     "booking": "bool",

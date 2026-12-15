@@ -26,6 +26,7 @@ fn endpoints(server: &MockServer) -> Endpoints {
         authorize: Url::parse("https://auth.example.com/oauth/authorize").unwrap(),
         token: Url::parse(&format!("{}/oauth/refresh", server.uri())).unwrap(),
         userinfo: Url::parse(&format!("{}/userinfo", server.uri())).unwrap(),
+        revoke: None,
     }
 }
 
@@ -269,6 +270,7 @@ async fn only_a_registered_client_gets_the_trailing_slash() {
         authorize: Url::parse("https://auth.example.com/authorize").unwrap(),
         token: Url::parse("https://auth.example.com/token").unwrap(),
         userinfo: Url::parse("https://auth.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     for (profile, slash) in [
         (&hyperbox_auth::GOOGLE, ""),

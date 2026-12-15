@@ -124,6 +124,7 @@ fn fake_google() -> Google {
         authorize: Url::parse("https://accounts.example.com/o/oauth2/auth").unwrap(),
         token: Url::parse("https://accounts.example.com/token").unwrap(),
         userinfo: Url::parse("https://accounts.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     Google {
         oauth: OAuth::new(client, endpoints).unwrap(),
@@ -138,6 +139,7 @@ fn fake_microsoft() -> Microsoft {
         authorize: Url::parse("https://login.example.com/authorize").unwrap(),
         token: Url::parse("https://login.example.com/token").unwrap(),
         userinfo: Url::parse("https://login.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     Microsoft {
         oauth: OAuth::new(client, endpoints).unwrap(),
@@ -629,6 +631,7 @@ async fn a_refresh_in_flight_saves_nothing_after_a_remove() {
         authorize: Url::parse("https://login.example.com/authorize").unwrap(),
         token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
         userinfo: Url::parse("https://login.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::new());
     let backends = Backends::new(Some(Arc::clone(&secrets)), None).with_microsoft(Microsoft {
@@ -746,6 +749,7 @@ async fn microsoft_token_server(
         authorize: Url::parse("https://login.example.com/authorize").unwrap(),
         token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
         userinfo: Url::parse("https://login.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     let microsoft = Microsoft {
         oauth: OAuth::new(client, endpoints).unwrap(),
@@ -844,6 +848,7 @@ async fn microsoft_sends_through_graph_with_a_graph_token_and_one_switch_per_pro
         authorize: Url::parse("https://login.example.com/authorize").unwrap(),
         token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
         userinfo: Url::parse("https://login.example.com/userinfo").unwrap(),
+        revoke: None,
     };
     let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::new());
     let backends = Backends::new(Some(Arc::clone(&secrets)), None).with_microsoft(Microsoft {
@@ -1332,6 +1337,7 @@ fn fake_fastmail(token: &str) -> Fastmail {
             authorize: Url::parse("https://auth.example.com/oauth/authorize").unwrap(),
             token: Url::parse(token).unwrap(),
             userinfo: Url::parse("https://auth.example.com/userinfo").unwrap(),
+            revoke: None,
         },
         registration: Url::parse(FASTMAIL_REGISTRATION).unwrap(),
     }

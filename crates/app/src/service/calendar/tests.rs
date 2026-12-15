@@ -104,6 +104,7 @@ fn oauth_for_base(base: Url) -> GoogleOAuth {
             authorize: base.join("/authorize").unwrap(),
             token: base.join("/token").unwrap(),
             userinfo: base.join("/userinfo").unwrap(),
+            revoke: None,
         },
     )
     .unwrap()
@@ -1401,6 +1402,7 @@ fn microsoft_service(
                 authorize: base.join("/authorize").unwrap(),
                 token: base.join("/token").unwrap(),
                 userinfo: base.join("/userinfo").unwrap(),
+                revoke: None,
             },
         )
         .unwrap(),

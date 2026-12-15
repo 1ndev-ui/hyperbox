@@ -41,6 +41,7 @@ pub use notifications::{notify_once, send_test_notification};
 pub mod plain;
 pub mod platform;
 pub mod platform_qml;
+mod public_host;
 pub mod qml_dev;
 pub mod sender_photo;
 pub mod service;

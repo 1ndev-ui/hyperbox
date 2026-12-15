@@ -320,6 +320,7 @@ pub(super) mod tests {
             authorize: Url::parse("https://accounts.example.com/o/oauth2/auth").unwrap(),
             token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
             userinfo: Url::parse(&format!("{}/userinfo", server.uri())).unwrap(),
+            revoke: Some(Url::parse(&format!("{}/revoke", server.uri())).unwrap()),
         };
         Google {
             oauth: OAuth::new(client, endpoints).unwrap(),
@@ -338,6 +339,7 @@ pub(super) mod tests {
                 .unwrap(),
             token: Url::parse(&format!("{}/microsoft/token", server.uri())).unwrap(),
             userinfo: Url::parse(&format!("{}/microsoft/userinfo", server.uri())).unwrap(),
+            revoke: None,
         };
         Microsoft {
             oauth: OAuth::new(client, endpoints).unwrap(),
@@ -1303,5 +1305,142 @@ pub(super) mod tests {
         let keyring = SignInError::Keyring(Error::Storage("the keyring failed: locked".into()));
         assert!(keyring.details().contains("locked"));
         assert!(SignInError::TimedOut.details().is_empty());
+    }
+
+    /// The fake revocation endpoint: it answers `status` and notes, for each request, its body
+    /// and whether the keyring still held the mail grant then.
+    struct RevokeEndpoint {
+        status: u16,
+        secrets: Arc<MemorySecrets>,
+        account: Arc<std::sync::Mutex<AccountId>>,
+        seen: Arc<std::sync::Mutex<Vec<(String, bool)>>>,
+    }
+
+    impl wiremock::Respond for RevokeEndpoint {
+        fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+            let id = *self.account.lock().unwrap();
+            // MemorySecrets answers at once: its future is ready on the first poll.
+            let load = self.secrets.load(id, SecretKind::RefreshToken);
+            let held = matches!(
+                std::pin::pin!(load)
+                    .poll(&mut std::task::Context::from_waker(std::task::Waker::noop())),
+                std::task::Poll::Ready(Ok(Some(_)))
+            );
+            let body = String::from_utf8_lossy(&request.body).into_owned();
+            self.seen.lock().unwrap().push((body, held));
+            ResponseTemplate::new(self.status).set_body_json(json!({ "error": "invalid_token" }))
+        }
+    }
+
+    /// Removes a saved Gmail Account (mail grant `saved`, calendar grant `calendar`) while the
+    /// revocation endpoint answers `status`.
+    fn remove_with_revoke(name: &str, status: u16) -> Removal {
+        let account = Arc::new(std::sync::Mutex::new(AccountId(0)));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let test = Test::start(name, LONG, |rt, server, dir, secrets| {
+            let id = save(
+                rt,
+                dir,
+                secrets,
+                gmail_api_account(ADDRESS, "Gmail", 1),
+                Some("saved"),
+            );
+            *account.lock().unwrap() = id;
+            rt.block_on(async {
+                secrets
+                    .store(id, SecretKind::CalendarRefreshToken, "calendar")
+                    .await
+                    .unwrap();
+                refresh(server, "saved", access("access-1")).await;
+                userinfo(server, ADDRESS).await;
+                Mock::given(method("POST"))
+                    .and(path("/revoke"))
+                    .respond_with(RevokeEndpoint {
+                        status,
+                        secrets: Arc::clone(secrets),
+                        account: Arc::clone(&account),
+                        seen: Arc::clone(&seen),
+                    })
+                    .mount(server)
+                    .await;
+            });
+        });
+        let id = *account.lock().unwrap();
+        test.wait_for(id, |s| *s == AccountState::Idle);
+        let removed = test.block_on(test.service.remove_account(id));
+        let seen = seen.lock().unwrap().clone();
+        Removal {
+            seen,
+            removed,
+            test,
+            id,
+        }
+    }
+
+    struct Removal {
+        seen: Vec<(String, bool)>,
+        removed: Result<()>,
+        test: Test,
+        id: AccountId,
+    }
+
+    #[test]
+    fn removing_a_google_account_revokes_its_grants_before_it_forgets_them() {
+        let Removal {
+            seen,
+            removed,
+            test,
+            id,
+        } = remove_with_revoke("revoke", 200);
+        removed.unwrap();
+        // Each grant goes as a form body, never in the URL; the keyring still held the mail
+        // grant when Google got it.
+        assert_eq!(
+            seen,
+            vec![
+                ("token=saved".into(), true),
+                ("token=calendar".into(), true)
+            ]
+        );
+        assert!(test.service.account(id).is_none());
+        assert_eq!(test.refresh_token(id), None);
+    }
+
+    #[test]
+    fn a_refused_revoke_still_removes_the_account() {
+        let Removal {
+            seen,
+            removed,
+            test,
+            id,
+        } = remove_with_revoke("revoke-refused", 400);
+        removed.unwrap();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(test.service.accounts().is_empty());
+        assert_eq!(test.refresh_token(id), None);
+        let calendar = test.block_on(test.secrets.load(id, SecretKind::CalendarRefreshToken));
+        assert_eq!(calendar.unwrap(), None);
+    }
+
+    /// Google out of reach: the error says so, with neither the token nor the address.
+    #[test]
+    fn an_unreachable_revoke_endpoint_is_offline_and_names_nothing() {
+        let mut endpoints = Endpoints::google();
+        // Port 9 (discard) has no listener on a test machine.
+        endpoints.revoke = Some(Url::parse("http://127.0.0.1:9/revoke").unwrap());
+        let runtime = Runtime::new().unwrap();
+        let err = runtime
+            .block_on(hyperbox_auth::revoke_token(
+                &endpoints,
+                "Google",
+                "secret-grant",
+            ))
+            .unwrap_err();
+        assert!(matches!(err, Error::Offline(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(
+            !text.contains("secret-grant") && !text.contains("127.0.0.1"),
+            "{text}"
+        );
     }
 }

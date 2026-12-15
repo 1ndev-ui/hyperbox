@@ -50,6 +50,7 @@ async fn an_accept_error_does_not_end_the_sign_in() {
             authorize: Url::parse("https://accounts.example.com/o/oauth2/auth").unwrap(),
             token: Url::parse(&format!("http://127.0.0.1:{port}/token")).unwrap(),
             userinfo: Url::parse(&format!("http://127.0.0.1:{port}/userinfo")).unwrap(),
+            revoke: None,
         },
     )
     .unwrap();

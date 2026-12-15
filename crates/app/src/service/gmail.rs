@@ -1307,34 +1307,27 @@ pub(super) mod tests {
         assert!(SignInError::TimedOut.details().is_empty());
     }
 
-    /// The fake revocation endpoint: it answers `status` and notes, for each request, its body
-    /// and whether the keyring still held the mail grant then.
+    /// The fake revocation endpoint: it answers `status` after `delay` and notes each request's
+    /// body.
     struct RevokeEndpoint {
         status: u16,
-        secrets: Arc<MemorySecrets>,
-        account: Arc<std::sync::Mutex<AccountId>>,
-        seen: Arc<std::sync::Mutex<Vec<(String, bool)>>>,
+        delay: Duration,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl wiremock::Respond for RevokeEndpoint {
         fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
-            let id = *self.account.lock().unwrap();
-            // MemorySecrets answers at once: its future is ready on the first poll.
-            let load = self.secrets.load(id, SecretKind::RefreshToken);
-            let held = matches!(
-                std::pin::pin!(load)
-                    .poll(&mut std::task::Context::from_waker(std::task::Waker::noop())),
-                std::task::Poll::Ready(Ok(Some(_)))
-            );
             let body = String::from_utf8_lossy(&request.body).into_owned();
-            self.seen.lock().unwrap().push((body, held));
-            ResponseTemplate::new(self.status).set_body_json(json!({ "error": "invalid_token" }))
+            self.seen.lock().unwrap().push(body);
+            ResponseTemplate::new(self.status)
+                .set_body_json(json!({ "error": "invalid_token" }))
+                .set_delay(self.delay)
         }
     }
 
     /// Removes a saved Gmail Account (mail grant `saved`, calendar grant `calendar`) while the
-    /// revocation endpoint answers `status`.
-    fn remove_with_revoke(name: &str, status: u16) -> Removal {
+    /// revocation endpoint answers `status` after `delay`.
+    fn remove_with_revoke(name: &str, status: u16, delay: Duration) -> Removal {
         let account = Arc::new(std::sync::Mutex::new(AccountId(0)));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let test = Test::start(name, LONG, |rt, server, dir, secrets| {
@@ -1357,8 +1350,7 @@ pub(super) mod tests {
                     .and(path("/revoke"))
                     .respond_with(RevokeEndpoint {
                         status,
-                        secrets: Arc::clone(secrets),
-                        account: Arc::clone(&account),
+                        delay,
                         seen: Arc::clone(&seen),
                     })
                     .mount(server)
@@ -1367,59 +1359,76 @@ pub(super) mod tests {
         });
         let id = *account.lock().unwrap();
         test.wait_for(id, |s| *s == AccountState::Idle);
+        let started = Instant::now();
         let removed = test.block_on(test.service.remove_account(id));
-        let seen = seen.lock().unwrap().clone();
+        let took = started.elapsed();
         Removal {
             seen,
             removed,
+            took,
             test,
             id,
         }
     }
 
     struct Removal {
-        seen: Vec<(String, bool)>,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
         removed: Result<()>,
+        took: Duration,
         test: Test,
         id: AccountId,
     }
 
+    impl Removal {
+        /// The revoke request bodies, once `count` came (the requests run in the background).
+        fn revoked(&self, count: usize) -> Vec<String> {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                let mut seen = self.seen.lock().unwrap().clone();
+                if seen.len() >= count || Instant::now() > until {
+                    seen.sort();
+                    return seen;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     #[test]
-    fn removing_a_google_account_revokes_its_grants_before_it_forgets_them() {
-        let Removal {
-            seen,
-            removed,
-            test,
-            id,
-        } = remove_with_revoke("revoke", 200);
-        removed.unwrap();
-        // Each grant goes as a form body, never in the URL; the keyring still held the mail
-        // grant when Google got it.
-        assert_eq!(
-            seen,
-            vec![
-                ("token=saved".into(), true),
-                ("token=calendar".into(), true)
-            ]
-        );
-        assert!(test.service.account(id).is_none());
-        assert_eq!(test.refresh_token(id), None);
+    fn removing_a_google_account_revokes_its_grants() {
+        let removal = remove_with_revoke("revoke", 200, Duration::ZERO);
+        removal.removed.as_ref().unwrap();
+        // Each grant goes as a form body, never in the URL.
+        assert_eq!(removal.revoked(2), vec!["token=calendar", "token=saved"]);
+        assert!(removal.test.service.account(removal.id).is_none());
+        assert_eq!(removal.test.refresh_token(removal.id), None);
     }
 
     #[test]
     fn a_refused_revoke_still_removes_the_account() {
-        let Removal {
-            seen,
-            removed,
-            test,
-            id,
-        } = remove_with_revoke("revoke-refused", 400);
-        removed.unwrap();
-        assert_eq!(seen.len(), 2, "{seen:?}");
-        assert!(test.service.accounts().is_empty());
-        assert_eq!(test.refresh_token(id), None);
-        let calendar = test.block_on(test.secrets.load(id, SecretKind::CalendarRefreshToken));
+        let removal = remove_with_revoke("revoke-refused", 400, Duration::ZERO);
+        removal.removed.as_ref().unwrap();
+        assert_eq!(removal.revoked(2).len(), 2);
+        assert!(removal.test.service.accounts().is_empty());
+        assert_eq!(removal.test.refresh_token(removal.id), None);
+        let calendar = removal.test.block_on(
+            removal
+                .test
+                .secrets
+                .load(removal.id, SecretKind::CalendarRefreshToken),
+        );
         assert_eq!(calendar.unwrap(), None);
+    }
+
+    /// Google that does not answer never holds the removal back: the revokes run in the
+    /// background.
+    #[test]
+    fn a_slow_revoke_does_not_hold_the_removal() {
+        let removal = remove_with_revoke("revoke-slow", 200, Duration::from_secs(20));
+        removal.removed.as_ref().unwrap();
+        assert!(removal.took < Duration::from_secs(3), "{:?}", removal.took);
+        assert!(removal.test.service.account(removal.id).is_none());
+        assert_eq!(removal.revoked(2).len(), 2);
     }
 
     /// Google out of reach: the error says so, with neither the token nor the address.

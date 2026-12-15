@@ -55,7 +55,9 @@ fn create_private(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Takes the group's and others' access away; a link is never followed.
+/// Takes the group's and others' access away; a link is never followed. A file system that
+/// refuses the change (exFAT, some network mounts, a folder of another user) only gets a
+/// warning: the store still opens there, as it did before.
 #[cfg(unix)]
 fn restrict(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -63,7 +65,10 @@ fn restrict(path: &Path, mode: u32) -> io::Result<()> {
     if meta.file_type().is_symlink() || meta.permissions().mode() & 0o777 == mode {
         return Ok(());
     }
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)) {
+        log::warn!("the mail store is not made private: {e}");
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]

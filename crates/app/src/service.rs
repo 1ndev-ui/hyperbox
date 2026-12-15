@@ -523,9 +523,9 @@ impl Service {
         Ok(())
     }
 
-    /// Removes an Account: first its Google grants at Google, then its sync loop, its queued work
-    /// and Outbox Messages, its mail, and its secrets in the keyring. A keyring that does not answer leaves the secret (no Account
-    /// uses it any more); that is not an error.
+    /// Removes an Account: its Google grants at Google (in the background), its sync loop, its
+    /// queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
+    /// does not answer leaves the secret (no Account uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
         let Some(account) = self.account(id) else {
@@ -557,8 +557,10 @@ impl Service {
 
     /// Revokes at Google each Google grant that a removed Account holds: its mail grant when it
     /// signs in with Google, and its calendar grants (always Google's), so the grant ends at
-    /// Google too, not only in the keyring. A revoke that fails (offline, a grant Google already
-    /// ended) never stops the removal: it is logged without the token.
+    /// Google too, not only in the keyring. The grants are read before the removal deletes them;
+    /// the requests then run in the background, together, so the removal never waits for Google
+    /// (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant Google
+    /// already ended) is logged without the token.
     async fn revoke_google_grants(&self, account: &Account) {
         let Some(secrets) = &self.secrets else {
             return;
@@ -585,9 +587,12 @@ impl Service {
                     continue;
                 }
             };
-            if let Err(e) = hyperbox_auth::revoke_token(&endpoints, "Google", &token).await {
-                log::warn!("Google did not revoke a removed account's grant: {e}");
-            }
+            let endpoints = endpoints.clone();
+            self.spawn(async move {
+                if let Err(e) = hyperbox_auth::revoke_token(&endpoints, "Google", &token).await {
+                    log::warn!("Google did not revoke a removed account's grant: {e}");
+                }
+            });
         }
     }
 

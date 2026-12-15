@@ -133,6 +133,8 @@ pub struct OAuthProfile {
     pub authorize: &'static str,
     pub token: &'static str,
     pub userinfo: &'static str,
+    /// The token revocation endpoint (RFC 7009), when the issuer has one.
+    pub revoke: Option<&'static str>,
     pub client: ClientKind,
     /// The environment variable with the client id. Empty for
     /// [`ClientKind::DynamicRegistration`].
@@ -162,6 +164,7 @@ pub static GOOGLE: OAuthProfile = OAuthProfile {
     authorize: "https://accounts.google.com/o/oauth2/v2/auth",
     token: "https://oauth2.googleapis.com/token",
     userinfo: "https://openidconnect.googleapis.com/v1/userinfo",
+    revoke: Some("https://oauth2.googleapis.com/revoke"),
     client: ClientKind::WithSecret {
         var: CLIENT_SECRET_VAR,
     },
@@ -186,6 +189,9 @@ pub static MICROSOFT: OAuthProfile = OAuthProfile {
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     userinfo: "https://graph.microsoft.com/oidc/userinfo",
+    // Microsoft has no endpoint that revokes one refresh token of a public client: a removed
+    // account's grant ends when the person removes the app from their account, or unused.
+    revoke: None,
     client: ClientKind::Public,
     client_id_var: MICROSOFT_CLIENT_ID_VAR,
     client_file: "microsoft.env",
@@ -209,6 +215,7 @@ pub static FASTMAIL: OAuthProfile = OAuthProfile {
     authorize: "https://api.fastmail.com/oauth/authorize",
     token: "https://api.fastmail.com/oauth/refresh",
     userinfo: "https://api.fastmail.com/userinfo",
+    revoke: None,
     client: ClientKind::DynamicRegistration {
         url: "https://api.fastmail.com/oauth/register",
     },
@@ -235,6 +242,7 @@ impl OAuthProfile {
             authorize: url(self.authorize),
             token: url(self.token),
             userinfo: url(self.userinfo),
+            revoke: self.revoke.map(url),
         }
     }
 

@@ -33,6 +33,7 @@ fn oauth(server: &MockServer) -> OAuth {
         authorize: Url::parse("https://login.example.com/common/oauth2/v2.0/authorize").unwrap(),
         token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
         userinfo: Url::parse(&format!("{}/userinfo", server.uri())).unwrap(),
+        revoke: None,
     };
     OAuth::new(client, endpoints).unwrap()
 }

@@ -297,6 +297,9 @@ pub struct Endpoints {
     pub token: Url,
     /// The OpenID Connect userinfo endpoint.
     pub userinfo: Url,
+    /// Where a removed account's refresh token is revoked (RFC 7009). `None`: the issuer has
+    /// no such endpoint for the app's tokens.
+    pub revoke: Option<Url>,
 }
 
 impl Endpoints {

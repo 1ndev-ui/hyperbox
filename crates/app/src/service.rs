@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
 use std::time::Duration;
 
-use hyperbox_auth::{MemorySecrets, SecretKind, Secrets};
+use hyperbox_auth::{Endpoints, MemorySecrets, SecretKind, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_core::contract::model::{
     Account, AccountId, CalendarBackend, CredentialRef, MailSemantics, ProfileId, ServiceConfig,
@@ -50,6 +50,7 @@ mod gmail;
 mod graph_move;
 mod microsoft;
 mod opening;
+mod private;
 mod senders;
 mod sign_in;
 mod staged;
@@ -363,16 +364,16 @@ impl Service {
         microsoft: Option<hyperbox_backends::Microsoft>,
         sync: bool,
     ) -> Result<Parts> {
-        std::fs::create_dir_all(data)
-            .map_err(|e| Error::Storage(format!("{}: {e}", data.display())))?;
+        let storage =
+            |path: &Path, e: std::io::Error| Error::Storage(format!("{}: {e}", path.display()));
+        private::private_folder(data).map_err(|e| storage(data, e))?;
         let path = data.join("mail.sqlite");
+        let queue = data.join("queue.sqlite");
+        for db in [&path, &queue] {
+            private::private_database(db).map_err(|e| storage(db, e))?;
+        }
         let store = SqliteStore::open(&path)?;
-        let engine = Engine::open(
-            Box::new(store),
-            data.join("queue.sqlite"),
-            DEFAULT_UNDO_WINDOW,
-        )
-        .await?;
+        let engine = Engine::open(Box::new(store), queue, DEFAULT_UNDO_WINDOW).await?;
         let saved = engine.read(|store| store.accounts()).await?;
         let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
         if let Some(microsoft) = microsoft {
@@ -522,14 +523,15 @@ impl Service {
         Ok(())
     }
 
-    /// Removes an Account: its sync loop, its queued work and Outbox Messages, its mail, and
-    /// its secrets in the keyring. A keyring that does not answer leaves the secret (no Account
-    /// uses it any more); that is not an error.
+    /// Removes an Account: its Google grants at Google (in the background), its sync loop, its
+    /// queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
+    /// does not answer leaves the secret (no Account uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
-        if self.account(id).is_none() {
+        let Some(account) = self.account(id) else {
             return Err(Error::Invalid("This account is already removed.".into()));
-        }
+        };
+        self.revoke_google_grants(&account).await;
         self.engine.remove_account(id).await?;
         self.accounts.send_modify(|map| {
             map.remove(&id);
@@ -551,6 +553,47 @@ impl Service {
             }
         }
         Ok(())
+    }
+
+    /// Revokes at Google each Google grant that a removed Account holds: its mail grant when it
+    /// signs in with Google, and its calendar grants (always Google's), so the grant ends at
+    /// Google too, not only in the keyring. The grants are read before the removal deletes them;
+    /// the requests then run in the background, together, so the removal never waits for Google
+    /// (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant Google
+    /// already ended) is logged without the token.
+    async fn revoke_google_grants(&self, account: &Account) {
+        let Some(secrets) = &self.secrets else {
+            return;
+        };
+        let mut kinds = vec![
+            SecretKind::CalendarRefreshToken,
+            SecretKind::CalendarWriteRefreshToken,
+        ];
+        if hyperbox_backends::signs_in_with_google(account) {
+            kinds.insert(0, SecretKind::RefreshToken);
+        }
+        // The revocation endpoint needs no client: Google's from the profile when no client is
+        // set up.
+        let endpoints = self
+            .backends
+            .google()
+            .map_or_else(|_| Endpoints::google(), |g| g.oauth.endpoints().clone());
+        for kind in kinds {
+            let token = match secrets.load(account.id, kind).await {
+                Ok(Some(token)) => token,
+                Ok(None) => continue,
+                Err(e) => {
+                    log::warn!("a removed account's grant is not revoked: {e}");
+                    continue;
+                }
+            };
+            let endpoints = endpoints.clone();
+            self.spawn(async move {
+                if let Err(e) = hyperbox_auth::revoke_token(&endpoints, "Google", &token).await {
+                    log::warn!("Google did not revoke a removed account's grant: {e}");
+                }
+            });
+        }
     }
 
     /// Saves an Account's name and mark (Settings, the account page). A mark that another

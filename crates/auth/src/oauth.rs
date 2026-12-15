@@ -24,6 +24,7 @@ const LEGACY_REST_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The token endpoint answers with a few hundred bytes.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const REVOKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// An access token this close to its expiry is refreshed before use, so a request that starts
 /// with it does not fail half-way (Thunderbird's grace time).
 const REFRESH_MARGIN: Duration = Duration::from_secs(30);
@@ -68,6 +69,33 @@ pub(crate) fn http_client() -> Result<Client> {
         .map_err(|e| Error::Invalid(format!("cannot start the HTTP client: {e}")))
 }
 
+/// Revokes `token` (a refresh token) at the issuer's revocation endpoint (RFC 7009), so a
+/// removed account's grant ends at the provider too, not only in the keyring. Ok when
+/// `endpoints` has none. The token goes in the form body, so no error text can show it.
+pub async fn revoke_token(endpoints: &Endpoints, issuer: &str, token: &str) -> Result<()> {
+    let Some(url) = &endpoints.revoke else {
+        return Ok(());
+    };
+    let response = http_client()?
+        .post(url.clone())
+        // The removal waits for this answer: it must not wait as long as a sign-in may.
+        .timeout(REVOKE_TIMEOUT)
+        .form(&[("token", token)])
+        .send()
+        .await
+        .map_err(|e| error::from_reqwest(issuer, e))?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let headers = response.headers().clone();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|e| error::from_reqwest(issuer, e))?;
+    Err(error::from_status(issuer, status, &headers, &body))
+}
+
 /// The OAuth client of one issuer and its HTTP connection. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct OAuth {
@@ -84,6 +112,11 @@ impl OAuth {
             endpoints,
             http: http_client()?,
         })
+    }
+
+    /// Where this client signs in, refreshes and revokes.
+    pub fn endpoints(&self) -> &Endpoints {
+        &self.endpoints
     }
 
     pub fn profile(&self) -> &'static OAuthProfile {

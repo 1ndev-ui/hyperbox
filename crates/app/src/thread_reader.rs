@@ -169,32 +169,41 @@ pub(crate) fn image_runtime() -> &'static tokio::runtime::Runtime {
 }
 
 /// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, at
-/// most 5 redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
+/// most 5 redirects, 15 s), capped at 8 MiB. Only https, and only to public addresses
+/// ([`crate::public_host`]): an `http:` URL is asked over `https:`. The URL never reaches the
+/// log.
 pub(crate) async fn remote_image(url: &str) -> Option<Vec<u8>> {
-    use std::sync::OnceLock;
+    use std::sync::{Arc, OnceLock};
+
+    use crate::public_host::{PublicResolver, allowed_hop, image_url};
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            // Image hosts redirect (an `http:` link to its `https:` home, a gallery to its CDN);
-            // a few hops are followed, to `http:` and `https:` only.
+            // Image hosts redirect (a gallery to its CDN); a few hops are followed, each with
+            // the checks of the first request.
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                let scheme = attempt.url().scheme();
-                if attempt.previous().len() >= 5 || !(scheme == "https" || scheme == "http") {
+                if attempt.previous().len() >= 5 || !allowed_hop(attempt.url()) {
                     attempt.stop()
                 } else {
                     attempt.follow()
                 }
             }))
+            // Every name goes through the public-address check, and the connection uses the
+            // addresses it checked. A proxy would resolve the name itself: none is used.
+            .dns_resolver(Arc::new(PublicResolver))
+            .no_proxy()
+            .https_only(true)
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .expect("the image client builds with its defaults")
     });
     const MOST: u64 = 8 * 1024 * 1024;
+    let url = image_url(url)?;
     let response = client
         .get(url)
         .send()
         .await
-        .inspect_err(|e| log::debug!("an image did not load: {e}"))
+        .map_err(|e| log::debug!("an image did not load: {}", e.without_url()))
         .ok()?;
     if !response.status().is_success() || response.content_length().is_some_and(|n| n > MOST) {
         return None;

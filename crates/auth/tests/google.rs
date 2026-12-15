@@ -32,6 +32,7 @@ fn oauth_at(token: &str) -> GoogleOAuth {
         authorize: Url::parse("https://accounts.example.com/o/oauth2/auth").unwrap(),
         token: Url::parse(token).unwrap(),
         userinfo: Url::parse(token).unwrap().join("/userinfo").unwrap(),
+        revoke: None,
     };
     GoogleOAuth::new(client, endpoints).unwrap()
 }

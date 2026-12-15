@@ -76,7 +76,7 @@ pub use issuers::{
 #[cfg(target_os = "macos")]
 pub use keychain::Keychain;
 pub use loopback::{ADMIN_POLICY_ENFORCED, refusal_code};
-pub use oauth::{Grant, OAuth, SignIn, SignInFailure};
+pub use oauth::{Grant, OAuth, SignIn, SignInFailure, revoke_token};
 pub use registration::forget as forget_registration;
 #[cfg(target_os = "linux")]
 pub use secret_service::SecretService;

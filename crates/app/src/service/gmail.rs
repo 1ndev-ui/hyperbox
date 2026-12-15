@@ -320,6 +320,7 @@ pub(super) mod tests {
             authorize: Url::parse("https://accounts.example.com/o/oauth2/auth").unwrap(),
             token: Url::parse(&format!("{}/token", server.uri())).unwrap(),
             userinfo: Url::parse(&format!("{}/userinfo", server.uri())).unwrap(),
+            revoke: Some(Url::parse(&format!("{}/revoke", server.uri())).unwrap()),
         };
         Google {
             oauth: OAuth::new(client, endpoints).unwrap(),
@@ -338,6 +339,7 @@ pub(super) mod tests {
                 .unwrap(),
             token: Url::parse(&format!("{}/microsoft/token", server.uri())).unwrap(),
             userinfo: Url::parse(&format!("{}/microsoft/userinfo", server.uri())).unwrap(),
+            revoke: None,
         };
         Microsoft {
             oauth: OAuth::new(client, endpoints).unwrap(),
@@ -1303,5 +1305,151 @@ pub(super) mod tests {
         let keyring = SignInError::Keyring(Error::Storage("the keyring failed: locked".into()));
         assert!(keyring.details().contains("locked"));
         assert!(SignInError::TimedOut.details().is_empty());
+    }
+
+    /// The fake revocation endpoint: it answers `status` after `delay` and notes each request's
+    /// body.
+    struct RevokeEndpoint {
+        status: u16,
+        delay: Duration,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl wiremock::Respond for RevokeEndpoint {
+        fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+            let body = String::from_utf8_lossy(&request.body).into_owned();
+            self.seen.lock().unwrap().push(body);
+            ResponseTemplate::new(self.status)
+                .set_body_json(json!({ "error": "invalid_token" }))
+                .set_delay(self.delay)
+        }
+    }
+
+    /// Removes a saved Gmail Account (mail grant `saved`, calendar grant `calendar`) while the
+    /// revocation endpoint answers `status` after `delay`.
+    fn remove_with_revoke(name: &str, status: u16, delay: Duration) -> Removal {
+        let account = Arc::new(std::sync::Mutex::new(AccountId(0)));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let test = Test::start(name, LONG, |rt, server, dir, secrets| {
+            let id = save(
+                rt,
+                dir,
+                secrets,
+                gmail_api_account(ADDRESS, "Gmail", 1),
+                Some("saved"),
+            );
+            *account.lock().unwrap() = id;
+            rt.block_on(async {
+                secrets
+                    .store(id, SecretKind::CalendarRefreshToken, "calendar")
+                    .await
+                    .unwrap();
+                refresh(server, "saved", access("access-1")).await;
+                userinfo(server, ADDRESS).await;
+                Mock::given(method("POST"))
+                    .and(path("/revoke"))
+                    .respond_with(RevokeEndpoint {
+                        status,
+                        delay,
+                        seen: Arc::clone(&seen),
+                    })
+                    .mount(server)
+                    .await;
+            });
+        });
+        let id = *account.lock().unwrap();
+        test.wait_for(id, |s| *s == AccountState::Idle);
+        let started = Instant::now();
+        let removed = test.block_on(test.service.remove_account(id));
+        let took = started.elapsed();
+        Removal {
+            seen,
+            removed,
+            took,
+            test,
+            id,
+        }
+    }
+
+    struct Removal {
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+        removed: Result<()>,
+        took: Duration,
+        test: Test,
+        id: AccountId,
+    }
+
+    impl Removal {
+        /// The revoke request bodies, once `count` came (the requests run in the background).
+        fn revoked(&self, count: usize) -> Vec<String> {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                let mut seen = self.seen.lock().unwrap().clone();
+                if seen.len() >= count || Instant::now() > until {
+                    seen.sort();
+                    return seen;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    #[test]
+    fn removing_a_google_account_revokes_its_grants() {
+        let removal = remove_with_revoke("revoke", 200, Duration::ZERO);
+        removal.removed.as_ref().unwrap();
+        // Each grant goes as a form body, never in the URL.
+        assert_eq!(removal.revoked(2), vec!["token=calendar", "token=saved"]);
+        assert!(removal.test.service.account(removal.id).is_none());
+        assert_eq!(removal.test.refresh_token(removal.id), None);
+    }
+
+    #[test]
+    fn a_refused_revoke_still_removes_the_account() {
+        let removal = remove_with_revoke("revoke-refused", 400, Duration::ZERO);
+        removal.removed.as_ref().unwrap();
+        assert_eq!(removal.revoked(2).len(), 2);
+        assert!(removal.test.service.accounts().is_empty());
+        assert_eq!(removal.test.refresh_token(removal.id), None);
+        let calendar = removal.test.block_on(
+            removal
+                .test
+                .secrets
+                .load(removal.id, SecretKind::CalendarRefreshToken),
+        );
+        assert_eq!(calendar.unwrap(), None);
+    }
+
+    /// Google that does not answer never holds the removal back: the revokes run in the
+    /// background.
+    #[test]
+    fn a_slow_revoke_does_not_hold_the_removal() {
+        let removal = remove_with_revoke("revoke-slow", 200, Duration::from_secs(20));
+        removal.removed.as_ref().unwrap();
+        assert!(removal.took < Duration::from_secs(3), "{:?}", removal.took);
+        assert!(removal.test.service.account(removal.id).is_none());
+        assert_eq!(removal.revoked(2).len(), 2);
+    }
+
+    /// Google out of reach: the error says so, with neither the token nor the address.
+    #[test]
+    fn an_unreachable_revoke_endpoint_is_offline_and_names_nothing() {
+        let mut endpoints = Endpoints::google();
+        // Port 9 (discard) has no listener on a test machine.
+        endpoints.revoke = Some(Url::parse("http://127.0.0.1:9/revoke").unwrap());
+        let runtime = Runtime::new().unwrap();
+        let err = runtime
+            .block_on(hyperbox_auth::revoke_token(
+                &endpoints,
+                "Google",
+                "secret-grant",
+            ))
+            .unwrap_err();
+        assert!(matches!(err, Error::Offline(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(
+            !text.contains("secret-grant") && !text.contains("127.0.0.1"),
+            "{text}"
+        );
     }
 }

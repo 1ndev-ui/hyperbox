@@ -78,7 +78,8 @@ pub async fn revoke_token(endpoints: &Endpoints, issuer: &str, token: &str) -> R
     };
     let response = http_client()?
         .post(url.clone())
-        // The removal waits for this answer: it must not wait as long as a sign-in may.
+        // A revoke runs in the background of a removal: a short limit ends it soon when the
+        // network hangs.
         .timeout(REVOKE_TIMEOUT)
         .form(&[("token", token)])
         .send()

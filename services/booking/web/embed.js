@@ -54,6 +54,7 @@
     const id = `hb_${++seq}`;
     const u = buildUrl(rawUrl, {
       embed_id: id,
+      parent_origin: location.origin,
       hide_details: opts.hideDetails ? "1" : undefined,
     });
     const iframe = document.createElement("iframe");

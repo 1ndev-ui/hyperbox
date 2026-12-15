@@ -34,7 +34,7 @@ RUN case "$TARGETARCH" in \
   && rm /opt/qt/current/plugins/position/libqtposition_nmea.so
 # vpk (Velopack's packer, docs/adr/0017) makes the AppImage, the update packages and the feed.
 # The same version as the velopack crate in crates/app/Cargo.toml.
-ARG VPK_VERSION=1.2.161
+ARG VPK_VERSION=1.3.39-g8d2844f
 ENV DOTNET_ROOT=/usr/lib/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 RUN apt-get update && apt-get install -y --no-install-recommends dotnet-sdk-8.0 \
   && rm -rf /var/lib/apt/lists/* \

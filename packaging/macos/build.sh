@@ -7,7 +7,7 @@
 #   dist/macos/Hyperbox-*-macos-<arch>-full.nupkg, releases.macos-<arch>.json, assets.macos-<arch>.json
 #                                             the app's own updates (Velopack), as on Linux
 # Needs: Rust, Qt 6 (QMAKE names its qmake, else qmake6 on PATH), Homebrew's
-# icu4c, vpk (dotnet tool install -g vpk --version 1.2.161) and dmgbuild (pip install dmgbuild).
+# icu4c, vpk (dotnet tool install -g vpk --version 1.3.39-g8d2844f) and dmgbuild (pip install dmgbuild).
 # Signing: APPLE_SIGN_IDENTITY names a code signing identity in the keychain (its SHA-1 hash or
 # its name): Hyperbox's self-signed certificate, or a "Developer ID Application" certificate. With
 # a Developer ID, APPLE_NOTARY_PROFILE names a notarytool keychain profile, and the DMG is signed

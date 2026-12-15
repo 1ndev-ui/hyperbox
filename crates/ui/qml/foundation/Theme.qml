@@ -78,6 +78,12 @@ QtObject {
     readonly property color acct11: _palette.acct11
     readonly property color acct12: _palette.acct12
     readonly property color scrim: _palette.scrim
+    readonly property color sendEdgeBase: _palette.sendEdgeBase
+    readonly property color sendEdgeStill: _palette.sendEdgeStill
+    readonly property color sendEdgeFailed: _palette.sendEdgeFailed
+    readonly property color sendSeal: _palette.sendSeal
+    readonly property color sendHalo: _palette.sendHalo
+    readonly property color sendFailedTint: _palette.sendFailedTint
     readonly property color markFaceTop: _palette.markFaceTop
     readonly property color markFaceLeft: _palette.markFaceLeft
     readonly property color markFaceRight: _palette.markFaceRight
@@ -251,6 +257,41 @@ QtObject {
         readonly property list<real> pulse: [0.4, 0, 0.6, 1, 1, 1]
         readonly property list<real> linear: [0, 0, 1, 1, 1, 1]
     }
+    // Springs sampled as BezierSpline curves: the response in s, the damping fraction, the duration
+    // in ms (multiply it by motionScale) and the curve. Motion.springAt gives the time at which a
+    // spring reaches a share of its way.
+    readonly property QtObject spring: QtObject {
+        readonly property QtObject smooth: QtObject {
+            readonly property real response: 0.42
+            readonly property real damping: 1
+            readonly property int duration: 620
+            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04121, 0.055, 0.09329, 0.078333333, 0.15958, 0.101666667, 0.24394, 0.125, 0.32265, 0.156666667, 0.42947, 0.188333333, 0.52697, 0.22, 0.60486, 0.308333333, 0.82213, 0.396666667, 0.89782, 0.485, 0.93882, 0.558333333, 0.97286, 0.631666667, 0.98267, 0.705, 0.9891, 0.803333333, 0.99772, 0.901666667, 0.99921, 1, 1]
+        }
+        readonly property QtObject snappy: QtObject {
+            readonly property real response: 0.38
+            readonly property real damping: 0.86
+            readonly property int duration: 530
+            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.05172, 0.065, 0.11706, 0.09, 0.19245, 0.115, 0.28648, 0.14, 0.37407, 0.171666667, 0.48501, 0.203333333, 0.5863, 0.235, 0.66661, 0.291666667, 0.81031, 0.348333333, 0.88924, 0.405, 0.9339, 0.466666667, 0.9825, 0.528333333, 0.99476, 0.59, 1.00074, 0.67, 1.0085, 0.75, 1.00479, 0.83, 1.00336, 0.886666667, 1.00235, 0.943333333, 1.0005, 1, 1]
+        }
+        readonly property QtObject bouncy: QtObject {
+            readonly property real response: 0.36
+            readonly property real damping: 0.62
+            readonly property int duration: 590
+            readonly property list<real> curve: [0.023333333, 0, 0.046666667, 0.08418, 0.07, 0.18914, 0.093333333, 0.2941, 0.116666667, 0.41999, 0.14, 0.53335, 0.166666667, 0.66291, 0.193333333, 0.77644, 0.22, 0.86052, 0.256666667, 0.97613, 0.293333333, 1.03736, 0.33, 1.06415, 0.375, 1.09703, 0.42, 1.08289, 0.465, 1.06538, 0.511666667, 1.04722, 0.558333333, 1.02535, 0.605, 1.01268, 0.736666667, 0.97693, 0.868333333, 0.99716, 1, 1]
+        }
+        readonly property QtObject quick: QtObject {
+            readonly property real response: 0.3
+            readonly property real damping: 1
+            readonly property int duration: 445
+            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04159, 0.055, 0.09405, 0.078333333, 0.16082, 0.101666667, 0.24566, 0.125, 0.32469, 0.156666667, 0.43194, 0.188333333, 0.5296, 0.22, 0.60747, 0.308333333, 0.82469, 0.396666667, 0.89939, 0.485, 0.9399, 0.558333333, 0.97353, 0.631666667, 0.9831, 0.705, 0.98939, 0.803333333, 0.99783, 0.901666667, 0.99923, 1, 1]
+        }
+        readonly property QtObject shell: QtObject {
+            readonly property real response: 0.5
+            readonly property real damping: 0.9
+            readonly property int duration: 670
+            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.04767, 0.065, 0.1081, 0.091666667, 0.18247, 0.118333333, 0.27653, 0.145, 0.36364, 0.18, 0.47796, 0.215, 0.58122, 0.25, 0.66197, 0.346666667, 0.88498, 0.443333333, 0.94645, 0.54, 0.97505, 0.615, 0.99724, 0.69, 0.99937, 0.765, 1.00081, 0.843333333, 1.00232, 0.921666667, 1.00039, 1, 1]
+        }
+    }
     // Gesture tuning: plain numbers (axisLock in px, flick in px/s), never scaled.
     readonly property QtObject gesture: QtObject {
         readonly property real axisLock: 8
@@ -367,6 +408,12 @@ QtObject {
             acct11: "#b08060",
             acct12: "#d6d7de",
             scrim: "#99000000",
+            sendEdgeBase: "#578182ff",
+            sendEdgeStill: "#b38182ff",
+            sendEdgeFailed: "#bfffbbbd",
+            sendSeal: "#998182ff",
+            sendHalo: "#598182ff",
+            sendFailedTint: "#1affbbbd",
             markFaceTop: "#26272a",
             markFaceLeft: "#202023",
             markFaceRight: "#1a1a1d",
@@ -509,6 +556,12 @@ QtObject {
             acct11: "#724a3c",
             acct12: "#4c4c54",
             scrim: "#2409090b",
+            sendEdgeBase: "#575f4df0",
+            sendEdgeStill: "#b35f4df0",
+            sendEdgeFailed: "#bf83171d",
+            sendSeal: "#a85f4df0",
+            sendHalo: "#385f4df0",
+            sendFailedTint: "#1a83171d",
             markFaceTop: "#e5e5e8",
             markFaceLeft: "#efeff2",
             markFaceRight: "#f6f6f9",
@@ -651,6 +704,12 @@ QtObject {
             acct11: "#b08060",
             acct12: "#d6d7de",
             scrim: "#99000000",
+            sendEdgeBase: "#578bd5b5",
+            sendEdgeStill: "#b38bd5b5",
+            sendEdgeFailed: "#bfffbcbe",
+            sendSeal: "#998bd5b5",
+            sendHalo: "#598bd5b5",
+            sendFailedTint: "#1affbcbe",
             markFaceTop: "#232924",
             markFaceLeft: "#1c221d",
             markFaceRight: "#161c18",
@@ -793,6 +852,12 @@ QtObject {
             acct11: "#724a3c",
             acct12: "#4c4c54",
             scrim: "#24101511",
+            sendEdgeBase: "#57276b51",
+            sendEdgeStill: "#b3276b51",
+            sendEdgeFailed: "#bf83171d",
+            sendSeal: "#a8276b51",
+            sendHalo: "#38276b51",
+            sendFailedTint: "#1a83171d",
             markFaceTop: "#dfe6e1",
             markFaceLeft: "#e9f0eb",
             markFaceRight: "#f0f7f2",

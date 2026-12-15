@@ -219,6 +219,9 @@ Window {
         property bool login: false
         // macOS: the menu bar item shows (Settings › General); Apple's guidelines let the person choose.
         property bool menuBar: true
+        // macOS: what the Dock badge counts: "new" (the sidebar's new mail) or "unread" (all
+        // unread threads in the inboxes, as Mail counts).
+        property string dockCount: "new"
         property bool explainedBackground: false
         property bool explainedDenial: false
         // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
@@ -325,9 +328,11 @@ Window {
         : trayUnified ? qsTr("%1, %Ln new in Unified Inbox", "", badgeCount).arg(trayName)
         : qsTr("%1, %Ln new in Inbox", "", badgeCount).arg(trayName)
     onTrayStateChanged: showTrayIcon()
-    // The same count on the Dock icon, where the platform has one (macOS).
+    // The new-mail count on the Dock icon, where the platform has one (macOS), or all unread
+    // mail when the person chose it in Settings › Notifications.
+    readonly property int dockCount: notificationPrefs.dockCount === "unread" ? shell.item?.unreadTotal ?? 0 : badgeCount
+    onDockCountChanged: if (desktopStarted) Tray.setBadge(dockCount)
     readonly property int badgeCount: shell.item?.newTotal ?? 0
-    onBadgeCountChanged: if (desktopStarted) Tray.setBadge(badgeCount)
     Connections {
         target: notificationPrefs
         function onMenuBarChanged() { if (window.desktopStarted) Tray.setShown(notificationPrefs.menuBar) }
@@ -1242,7 +1247,7 @@ Window {
         if (desktop.liveProfile) desktop.readBackground(notificationPrefs.login)
         notifyUpdate()
         showTrayIcon()
-        Tray.setBadge(badgeCount)
+        Tray.setBadge(dockCount)
         // The platform's word for a new message (macOS menus name it as File › New Message does).
         Tray.start(trayName, qsTr("Open %1").arg(trayName), qsTr(Platform.composeWord), qsTr("Quit %1").arg(trayName))
         Tray.setShown(notificationPrefs.menuBar)

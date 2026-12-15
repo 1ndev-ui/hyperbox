@@ -615,6 +615,7 @@ AppFrame {
     property alias openAccounts: sidebarState.openAccounts
     readonly property alias sidebarAccounts: sidebarState.sidebarAccounts
     readonly property alias newTotal: sidebarState.newTotal
+    readonly property alias unreadTotal: sidebarState.unreadTotal
 
     readonly property bool draftsView: mailbox === "drafts" && folder === "" && !inbox.searching
     // The Outbox (compose.md C12–C15): its own list and reader. It spans every account, and shows

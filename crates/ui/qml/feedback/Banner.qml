@@ -99,7 +99,8 @@ T.Control {
 
             // A tint balances its lines, as the card's note does (text-wrap: balance): each line
             // takes the narrowest width that keeps their number, measured from the words' advances.
-            // { width, lines }, or null to wrap as wide as the label.
+            // { width, lines }, or null to wrap as wide as the label. The binding reads the font
+            // too, so a font change lays the lines out again.
             readonly property var balanced: root.tint ? balance(width, text, metrics.font) : null
             onBalancedChanged: Qt.callLater(label.forceLayout)
             function balance(width, text) {

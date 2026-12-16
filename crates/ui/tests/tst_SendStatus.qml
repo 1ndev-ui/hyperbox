@@ -192,8 +192,10 @@ Item {
                   test.earlyDone = false
                   test.lateDone = false
                   test.widthLanded = null
-                  card.sendStatus = "sent"
+                  // Started around the change in this order: a frame that ends all three (a busy
+                  // machine) ends them in the order they started.
                   earlyRef.restart()
+                  card.sendStatus = "sent"
                   lateRef.restart()
                   test.widthMotion().finished.connect(() => test.widthLanded = { early: test.earlyDone, late: test.lateDone })
               } },

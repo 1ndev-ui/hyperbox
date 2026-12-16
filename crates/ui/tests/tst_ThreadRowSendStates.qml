@@ -138,8 +138,10 @@ Item {
                   test.swapped = null
                   test.earlyDone = false
                   test.lateDone = false
-                  row.status = "draft"
+                  // Started around the change in this order: a frame that ends all three (a busy
+                  // machine) ends them in the order they started.
                   earlyRef.restart()
+                  row.status = "draft"
                   lateRef.restart()
                   check(test.drawn() === "countdown", "the clock stays while it fades")
                   const out = test.runningAnimators(row).filter(a => a instanceof OpacityAnimator)

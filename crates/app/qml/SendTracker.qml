@@ -99,7 +99,12 @@ Item {
     onDoneChanged: if (records.length) schedule()
     onAccountStatesChanged: if (records.length) schedule()
     onAccountsChanged: if (records.length) schedule()
-    onMessagesChanged: if (records.length) schedule()
+    // The reader's messages follow at once, sends or none: a copy that syncs never shows beside
+    // its card, not even for one turn.
+    onMessagesChanged: {
+        publishCover()
+        if (records.length) schedule()
+    }
     onHoverOutboxChanged: if (records.length) schedule()
 
     // Undo analytics' Via names (docs/adr/0026). A Delete draft is no undo: it counts nothing.
@@ -168,6 +173,195 @@ Item {
         return null
     }
     function outgoingFor(thread) { return outgoing[thread] ?? [] }
+    // send-lane card begin
+    // A same-account reply shows as your own message in its thread from its launch: an outgoing
+    // card (OutgoingCard), made from the send's preview, which the reader reads at the ack. While
+    // it lives, it covers its copy and its mirror there. It goes only where nobody sees it go.
+    // The thread on screen (AppShell.currentThread), and the reader of its previews (ThreadReader).
+    property real thread: -1
+    property var reader: null
+    onThreadChanged: if (records.length) schedule()
+    // `messages` with the copies and mirrors that the sends cover left out, as the reader shows
+    // them. It changes with `messages` at once, and with the covered ids.
+    property var shownMessages: []
+    property var shownFrom: null
+    // A card retires off screen this long after its message left, if its copy never came.
+    property int retireAfter: 24 * 3600 * 1000
+    // The previews asked of the reader, and the copies told, by Outbox id.
+    property var previewsAsked: ({})
+    property var copiesTold: ({})
+    // A send's copy is known: compositions that answer its pending id take the copy's id.
+    signal copyFound(real pendingId, real copyId)
+    Connections {
+        target: tracker.reader
+        function onOutboxPreviewed(outbox, json) { tracker.previewed(outbox, json) }
+    }
+    // A card that stays after its message left: each hour, look whether it may go.
+    Timer {
+        interval: 3600 * 1000
+        repeat: true
+        running: tracker.records.some(r => r.phase === "sent")
+        onTriggered: tracker.sync()
+    }
+
+    // The preview of `outbox` came (ThreadReader.outboxPreviewed): { outbox, pendingId,
+    // messageId, thread, view }, or { outbox, error }.
+    function previewed(outbox, json) {
+        const r = recordOf(outbox)
+        if (!r) return
+        const answer = JSON.parse(json)
+        if (!answer.view) return change(r, { previewFailed: true })
+        change(r, { preview: { pendingId: answer.pendingId, messageId: answer.messageId, thread: answer.thread, view: answer.view } })
+    }
+    // Each reply asks for its preview at the ack, so its card and page are there at the launch; the
+    // preview goes with its send.
+    function askPreviews() {
+        if (!reader) return
+        const asked = Object.assign({}, previewsAsked)
+        let changed = false
+        for (const r of records) {
+            if (r.mode !== "now" || !isReply(r.kind) || r.outbox < 0 || asked[r.outbox]) continue
+            asked[r.outbox] = true
+            changed = true
+            reader.previewOutbox(r.outbox)
+        }
+        for (const outbox of Object.keys(asked)) {
+            if (records.some(r => r.outbox === Number(outbox))) continue
+            delete asked[outbox]
+            changed = true
+            reader.forgetPreview(Number(outbox))
+        }
+        if (changed) previewsAsked = asked
+    }
+    // `r` shows as its own card: a same-account reply that left its countdown and whose preview
+    // came. The row or the preview names the message it answers: a fast server can take the row
+    // away before the first read of it.
+    function hasCard(r) {
+        return r.mode === "now" && isReply(r.kind) && r.launchedAt > 0 && !!r.preview
+            && (r.reply >= 0 || r.preview.thread >= 0)
+    }
+    // `r` never shows as a card: no reply, a reply to another account's message, or a preview that
+    // did not come. A reply whose preview has not answered yet may still get one.
+    function cardless(r) {
+        if (r.mode !== "now" || !isReply(r.kind) || r.previewFailed || !reader) return true
+        return !!r.preview && r.reply < 0 && r.preview.thread < 0
+    }
+
+    // A card's time slot at rest (SendStatus). Never "sent": the Sent moment shows it, and a card
+    // whose message left shows its time.
+    function statusOf(r) {
+        switch (r.phase) {
+        case "sending": return r.attempts >= 1 ? "retrying" : "sending"
+        case "retrying": return "retrying"
+        case "queued": return "queued"
+        case "auth": case "blocked": case "failed": return "failed"
+        case "sent": return "time"
+        case "undone": return r.rowState === "failed" ? "failed" : "sending"
+        default: return "sending"
+        }
+    }
+    // A card's light at rest (SendEdge).
+    function edgeOf(r) {
+        return { sending: "sending", retrying: "sending", queued: "queued", failed: "failed" }[statusOf(r)] ?? ""
+    }
+    // A failed card's note, or null: { kind: recipient | rejected | tooLarge | other | auth |
+    // blocked, account, address (the refused recipient), reason (blocked: the submission's),
+    // waits (blocked: an approval or a trust that the person gives first) }.
+    function bannerOf(r) {
+        if (r.phase === "auth") return { kind: "auth", account: r.account }
+        if (r.phase === "blocked") {
+            const reason = accountFor(r.account)?.blocked?.submit?.reason ?? ""
+            return { kind: "blocked", account: r.account, reason, waits: reason === "adminConsent" || reason === "trustChanged" }
+        }
+        if (r.phase !== "failed") return null
+        const failure = rows.find(row => row.id === r.outbox)?.failure ?? null
+        return { kind: failure?.kind ?? "other", account: r.account, address: failure?.address ?? "" }
+    }
+    // The copy of `r` once known, else -1: the sync's (by Message-ID, or the engine's own match),
+    // else the one the thread showed.
+    function copyOf(r) {
+        if (!r) return -1
+        return (r.copyId ?? -1) >= 0 ? r.copyId : r.seenCopy ?? -1
+    }
+    // A message id as compositions keep it: a pending id is its copy's once the copy is known.
+    function resolve(id) {
+        if (id > -2) return id
+        const copy = copyOf(recordOf(-id - 1))
+        return copy >= 0 ? copy : id
+    }
+    // What R and the reply bar answer when your own message on its way is the newest of `thread`:
+    // the newest card's copy, else its pending id; -1 with no card.
+    function replyTarget(thread) {
+        const items = outgoingFor(thread)
+        return items.length ? resolve(items[items.length - 1].messageId) : -1
+    }
+    // A reply of `thread` has not settled: the reply bar waits.
+    function holdsReplyBar(thread) {
+        return records.some(r => r.mode === "now" && isReply(r.kind) && r.thread === thread
+            && r.shown !== "delivered" && r.shown !== "removed")
+    }
+    // A card goes only where nobody sees it go: with its thread off screen, once the thread can
+    // show the copy instead (the copy and its body are here, or it landed in another thread), or
+    // a day after its message left.
+    function retired(r) {
+        if (r.thread === thread) return false
+        if ((r.copyThread ?? -1) >= 0 && r.copyThread !== r.thread) return true
+        const loaded = (r.copyId ?? -1) >= 0 ? !r.copyLoading : !r.seenCopyLoading
+        if (copyOf(r) >= 0 && loaded) return true
+        return Date.now() - (r.deliveredAt || r.launchedAt) >= retireAfter
+    }
+    // What the sends cover in the thread on screen: each send's mirror draft, and a card's copy.
+    // A copy is the message with the send's Message-ID that is no draft (a large send through
+    // Graph goes through a hidden draft with that ID: covered, never the copy), else, for a send
+    // whose ID a server rewrote or that left with no Sent copy, a new message of yours dated within
+    // 5 minutes of the Date that left: the oldest such message for the oldest such send. The copy
+    // the thread showed stays with the record, for when the thread is off screen.
+    function publishCover() {
+        const live = records.filter(r => r.mode === "now")
+        const covered = new Set()
+        for (const m of messages)
+            if (m.draft && !!m.draft_key && live.some(r => r.draftId === m.draft_key)) covered.add(m.id)
+        const cards = live.filter(r => hasCard(r) && r.thread === thread)
+        const seen = {}
+        const unmatched = []
+        for (const r of cards) {
+            const same = r.messageId ? messages.filter(m => m.message_id === r.messageId) : []
+            for (const m of same) covered.add(m.id)
+            const exact = same.find(m => !m.draft)
+            if (exact) seen[r.key] = exact
+            else if (r.sentDate > 0 && (r.copyId ?? -1) < 0) unmatched.push(r)
+        }
+        const candidates = messages.filter(m => m.from === "You" && !m.draft && !covered.has(m.id)).sort((a, b) => a.date - b.date)
+        for (const r of unmatched.sort((a, b) => a.sentDate - b.sentDate)) {
+            const at = candidates.findIndex(m => !(r.baseIds ?? []).includes(m.id) && Math.abs(m.date - r.sentDate) <= 300)
+            if (at >= 0) seen[r.key] = candidates.splice(at, 1)[0]
+        }
+        if (cards.some(r => seen[r.key] && (seen[r.key].id !== r.seenCopy || seen[r.key].loading !== r.seenCopyLoading)))
+            setRecords(records.map(r => seen[r.key] ? Object.assign({}, r, { seenCopy: seen[r.key].id, seenCopyLoading: seen[r.key].loading }) : r))
+        for (const r of cards) {
+            const copy = copyOf(recordFor(r.key))
+            if (copy >= 0) covered.add(copy)
+        }
+        const ids = messages.filter(m => covered.has(m.id)).map(m => m.id).sort((a, b) => a - b).join(",")
+        if (ids !== coveredIds || shownFrom !== messages) {
+            shownFrom = messages
+            shownMessages = messages.filter(m => !covered.has(m.id))
+            if (ids !== coveredIds) coveredIds = ids
+        }
+        tellCopies()
+    }
+    // Each copy that a send learns, once.
+    function tellCopies() {
+        const told = {}
+        for (const r of records) {
+            const copy = copyOf(r)
+            if (r.outbox < 0 || copy < 0) continue
+            told[r.outbox] = copy
+            if (copiesTold[r.outbox] === undefined) copyFound(-(r.outbox + 1), copy)
+        }
+        if (JSON.stringify(told) !== JSON.stringify(copiesTold)) copiesTold = told
+    }
+    // send-lane card end
     // The Outbox rows that no record has and that came after the oldest of `unacked` began: one
     // of them may be the row of a send whose ack has not come.
     function unlinkedRows(unacked) {
@@ -190,7 +384,11 @@ Item {
             undoing: "", undoneDraft: null, refusedText: "",
             seenRow: false, rowState: "", sendingSince: 0, attempts: 0, launchedAt: 0,
             messageId: "", reply: -1, sentDate: 0, deliveredAt: 0, archived: false,
-            detached: false, phase: "submitting", shown: "submitting"
+            detached: false, phase: "submitting", shown: "submitting",
+            // send-lane card begin
+            preview: null, previewFailed: false, seenCopy: -1, seenCopyLoading: true,
+            baseIds: state.thread >= 0 && state.thread === tracker.thread ? messages.map(m => m.id) : []
+            // send-lane card end
         }
         // send-lane rows begin
         // The server's copy, once the sync named it: copyId, copyThread, copyLoading (its body is
@@ -368,8 +566,13 @@ Item {
         return Object.assign({}, r, { held: want })
     }
     // A send that left, or that left the Outbox while this run did not take it back, needs
-    // nothing more of the flow.
-    function over(r) { return r.phase === "sent" || (r.phase === "undone" && !r.undoing) }
+    // nothing more of the flow once what shows it is done: a sent reply's card stays until it
+    // retires off screen, and a send taken back elsewhere goes once its card or pill has gone.
+    function over(r) {
+        if (r.mode !== "now") return r.phase === "sent" || (r.phase === "undone" && !r.undoing)
+        if (r.phase === "undone") return !r.undoing && (r.shown === "removed" || !r.detached)
+        return r.phase === "sent" && r.shown === "delivered" && (cardless(r) || (hasCard(r) && retired(r)))
+    }
 
     function sync() {
         const at = Date.now()
@@ -388,18 +591,19 @@ Item {
     // The outputs, each set only when its value changed.
     function publish() {
         const live = records.filter(r => r.mode === "now")
-        const covered = messages.filter(m => m.draft && !!m.draft_key && live.some(r => r.draftId === m.draft_key))
-            .map(m => m.id).sort((a, b) => a - b).join(",")
-        if (covered !== coveredIds) coveredIds = covered
+        publishCover()
         const status = rowsOf(live)
         if (JSON.stringify(status) !== JSON.stringify(rowStatus)) rowStatus = status
+        // send-lane card begin
+        // A card lives as long as its send; `at` places it among the thread's messages.
         const out = {}
-        for (const r of live) {
-            if (!isReply(r.kind) || r.reply < 0 || !r.launchedAt || r.phase === "undone") continue
+        for (const r of live.filter(hasCard)) {
             if (!out[r.thread]) out[r.thread] = []
-            out[r.thread].push({ kind: "outgoing", key: "o" + r.outbox, messageId: -(r.outbox + 1) })
+            out[r.thread].push({ kind: "outgoing", key: "o" + r.outbox, messageId: -(r.outbox + 1), at: r.launchedAt })
         }
         if (JSON.stringify(out) !== JSON.stringify(outgoing)) outgoing = out
+        askPreviews()
+        // send-lane card end
     }
     // A reply's thread shows the strongest status of its sends: not sent, sending, queued, then
     // the countdown that ends first.

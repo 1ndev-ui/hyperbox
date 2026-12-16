@@ -110,8 +110,41 @@ Item {
     readonly property alias quitDialog: quitDialog
     readonly property bool replying: replyState !== null
     readonly property real replyMessage: replyState ? replyState.message : -1
-    // With no list (a test, a single Message), the newest Message is the thread.
-    function inThread(id) { return threadMessages.length ? threadMessages.includes(id) : id === message && id >= 0 }
+    // With no list (a test, a single Message), the newest Message is the thread. Your own message on
+    // its way is in the thread under its pending id, and under its copy's once that synced.
+    function inThread(id) {
+        if (!threadMessages.length) return id === message && id >= 0
+        return threadMessages.includes(id) || threadMessages.includes(sends.resolve(id))
+    }
+    // send-lane card begin
+    // Your own message's copy synced: the compositions that answer or forward it take the copy's
+    // id, which stays after the send's preview goes, and their drafts are saved with it.
+    function remapMessage(pendingId, copyId) {
+        const moved = state => Object.assign({}, state, { message: copyId })
+        for (const host of hosts()) {
+            if (stateOf(host)?.message !== pendingId) continue
+            setState(host, moved(fieldsOf(host, false)))
+            writerOf(host).edit()
+        }
+        if (closedReply?.message === pendingId) {
+            closedReply = moved(closedReply)
+            submit(closedReply, false)
+        }
+        for (const id of Object.keys(writes))
+            if (writes[id].state.message === pendingId) writes[id] = { state: moved(writes[id].state), remove: writes[id].remove }
+    }
+    Connections {
+        target: flow.sends
+        function onCopyFound(pendingId, copyId) { flow.remapMessage(pendingId, copyId) }
+    }
+    // Try again on a card's note: the send goes now, or a submission that the account blocks is
+    // asked again.
+    function retrySend(outbox) {
+        const r = sends.recordOf(outbox)
+        if (r?.phase === "blocked") MailService.retryBlocked(r.account)
+        else Composer.retry(outbox)
+    }
+    // send-lane card end
     // A reply draft of this thread after Esc: a 40 px line in its Message ({ message, to, text,
     // mode }). The local one has the whole state; a saved one opens from the draft store.
     property var closedReply: null
@@ -247,6 +280,8 @@ Item {
         else Composer.openDraft(id)
     }
     function openSaved(state) {
+        // A draft that answered your own message on its way answers its copy once that is known.
+        if (state.message < -1) state = Object.assign({}, state, { message: sends.resolve(state.message) })
         if (isReply(state.kind) && state.thread > 0 && state.message !== message
                 && showDraftThread && showDraftThread(state.account, state.thread)) {
             openingReply = state
@@ -440,7 +475,7 @@ Item {
     }
     function reply(all) {
         const target = keyTarget()
-        if (target >= 0) answer(all ? "replyAll" : "reply", target)
+        if (target !== -1) answer(all ? "replyAll" : "reply", target)
     }
     // Settings › Compose › Default reply: R is that reply and Shift R (`other`) the other one. A
     // message with nobody else to add gets Reply.
@@ -448,7 +483,7 @@ Item {
     property var canReplyAllTo: id => true
     function replyByKey(other) {
         const target = keyTarget()
-        if (target < 0) return
+        if (target === -1) return
         const all = defaultReplyAll !== other
         const kind = all && canReplyAllTo(target) ? "replyAll" : "reply"
         Analytics.count(kind === "replyAll" ? "reply_all" : "reply", "shortcut")
@@ -458,7 +493,7 @@ Item {
     property var canReplyListTo: id => false
     function replyToList() {
         const target = keyTarget()
-        if (target >= 0 && canReplyListTo(target)) answer("replyList", target)
+        if (target !== -1 && canReplyListTo(target)) answer("replyList", target)
     }
     // Focus is in the reply box, also on its buttons: its own keys (Ctrl Shift L) win.
     readonly property bool replyFocused: {
@@ -479,7 +514,7 @@ Item {
     }
     function forward() {
         const target = keyTarget()
-        if (target < 0) return
+        if (target === -1) return
         const blocked = forwardBlocked(target)
         if (blocked) notify(blocked)
         else open("forward", target)
@@ -766,7 +801,7 @@ Item {
     // The modes a reply or a forward can switch to in the sheet or a window, as the reply box's
     // switch shows them: Reply all when it adds people, Reply to list for list mail.
     function modesOf(state) {
-        if (!state || state.kind === "new" || state.message < 0 || !state.replies) return []
+        if (!state || state.kind === "new" || state.message === -1 || !state.replies) return []
         const emails = list => (list ?? []).map(r => r.email.toLowerCase()).sort().join()
         const blocked = forwardBlocked(state.message)
         return [{ value: "reply", label: qsTr("Reply") }].concat(
@@ -863,7 +898,7 @@ Item {
     // forward or selection), or null.
     property var quoteWaiting: null
     function quoteKind(state) { return isReply(state.kind) ? "reply" : "forward" }
-    function canUnfold(state) { return !!state && state.kind !== "new" && state.message >= 0 && !state.quoteInText }
+    function canUnfold(state) { return !!state && state.kind !== "new" && state.message !== -1 && !state.quoteInText }
     function loadQuote(state) {
         if (canUnfold(state) && !quotes[quoteKind(state) + ":" + state.message])
             Composer.loadQuote(quoteKind(state), state.message)

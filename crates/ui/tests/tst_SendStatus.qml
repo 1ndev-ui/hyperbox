@@ -9,7 +9,8 @@ import "support"
 // heard once (Not sent at once, never the time); a change moves the layout only through the slot's
 // width, on the smooth spring after 60 ms, and every other part of it runs on animators; at rest
 // the time is the card's own MailTimestamp, to the pixel; reduced motion crossfades in 200 ms with
-// the width at once; the plane bobs only while it shows, with motion on and the light not capped.
+// the width at once; the plane bobs only while it shows, with motion on and the light not capped
+// (the card's `sendCapped`, or the cap of its edge light).
 // The motions are timed against reference animators started in the same step: the offscreen
 // window has no vsync, and the env line puts both threads on the wall clock.
 Item {
@@ -124,6 +125,15 @@ Item {
     }
     function named(face, name) { return find(face, i => i instanceof Icon && i.name === name && i.visible) }
 
+    // The cap of the card's edge light (SendEdge counts its laps while the window idles).
+    function edgeCap() {
+        const edge = find(card, i => i instanceof SendEdge)
+        if (!edge) return null
+        for (let i = 0; i < edge.data.length; i++)
+            if (edge.data[i].reached !== undefined) return edge.data[i]
+        return null
+    }
+
     TestResult { id: result }
     // TestResult.grabImage takes an item's place in its parent as its place in the window: the
     // probes sit at the top over the parts they grab.
@@ -169,6 +179,17 @@ Item {
                   card.sendCapped = false
               } },
             { what: "the bob runs again", until: () => test.animations(test.face(true)).find(a => a.loops < 0).running,
+              then: () => card.edge = "sending" },
+            { what: "the edge's light reaches its cap (an idle window)", until: () => test.edgeCap() !== null, then: () => {
+                  check(test.animations(test.face(true)).find(a => a.loops < 0).running, "the bob runs while the light does")
+                  test.edgeCap().reached = true
+              } },
+            { what: "the plane stops with the light", then: () => {
+                  check(!test.animations(test.face(true)).find(a => a.loops < 0).running, "no bob once the light is capped")
+                  test.edgeCap().reached = false
+                  card.edge = ""
+              } },
+            { what: "and runs again with it", until: () => test.animations(test.face(true)).find(a => a.loops < 0).running,
               then: () => card.visible = false },
             { what: "a hidden card holds the plane still", then: () => {
                   const bob = test.animations(test.face(true)).find(a => a.loops < 0)

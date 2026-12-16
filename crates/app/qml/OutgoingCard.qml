@@ -152,8 +152,8 @@ Item {
         else stack.sendRetryRequested(outbox)
     }
 
-    // Until the copy is known, the menu acts on this card only: the page's text, the details and
-    // the Message-ID. Then the message's own menu acts on the copy.
+    // Until the copy is known, the menu acts on this card only: the page's text, Forward, the
+    // details and the Message-ID. Then the message's own menu acts on the copy.
     readonly property alias menu: menu
     function showMenu(anchor, x, y, keyboard, page) {
         if (copy) {
@@ -342,6 +342,12 @@ Item {
         MenuSeparator {
             visible: menu.page !== null
             height: visible ? implicitHeight : 0
+        }
+        MenuItem {
+            text: qsTr("Forward")
+            icon.name: "forward"
+            kbd: "F"
+            onTriggered: root.stack.composeRequested("forward", root.target)
         }
         MenuItem {
             text: root.detailsShown ? qsTr("Hide details") : qsTr("Show details")

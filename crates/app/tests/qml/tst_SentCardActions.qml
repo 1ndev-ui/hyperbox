@@ -106,7 +106,7 @@ Item {
             { what: "More: the card's own menu before the copy", until: () => card().menu.opened,
               then: () => {
                   const items = Array.from({ length: card().menu.count }, (_, i) => card().menu.itemAt(i)).filter(i => i.visible && i.text)
-                  check(items.map(i => i.text).join() === "Show details,Copy message ID", "details and the Message-ID, got " + items.map(i => i.text).join())
+                  check(items.map(i => i.text).join() === "Forward,Show details,Copy message ID", "Forward, details and the Message-ID, got " + items.map(i => i.text).join())
                   click(items.find(i => i.text === "Copy message ID"))
               } },
             { what: "its Message-ID is copied", until: () => !card().menu.visible && compose.toast.visible && compose.toast.message === "Message ID copied.",

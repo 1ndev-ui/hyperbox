@@ -9,8 +9,9 @@ use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::calendar::Rsvp;
 use hyperbox_core::contract::model::{
-    Account, AccountId, Address, CredentialRef, Draft, DraftAttachment, Flags, GrantId, Identity,
-    MailBackend, MessageBody, MessageMeta, ProfileId, ServiceConfig, SubmitBackend, ThreadRow,
+    Account, AccountId, Address, CredentialRef, Draft, DraftAttachment, Flags, FolderRole, GrantId,
+    Identity, MailBackend, MessageBody, MessageId, MessageMeta, ProfileId, ServiceConfig,
+    SubmitBackend, ThreadId, ThreadRow,
 };
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::session::Session;
@@ -19,7 +20,7 @@ use hyperbox_core::contract::source::{
 };
 use hyperbox_sync::{
     DEFAULT_POLL, DEFAULT_UNDO_WINDOW, EditorDraft, Engine, Event, OutboxEnd, OutboxId, OutboxItem,
-    OutboxOutcome, OutboxState, Watch,
+    OutboxOutcome, OutboxState, SyncedCopy, Watch,
 };
 
 fn draft() -> Draft {
@@ -1730,4 +1731,267 @@ async fn outcomes_are_bounded() {
     t.engine.undo(id).await.unwrap();
     let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
     assert_eq!(listed(outcomes), [id]);
+}
+
+/// An answer to message 1, without files.
+fn answer() -> Draft {
+    Draft {
+        in_reply_to: Some("msg-1@mail.example.com".into()),
+        references: vec!["msg-1@mail.example.com".into()],
+        attachments: Vec::new(),
+        ..draft()
+    }
+}
+
+/// The server's copy of `raw` as a whole Message in `folder`, as an IMAP sync brings it.
+fn copy_whole(remote: &str, raw: &[u8], folder: &str, flags: Flags) -> Change {
+    Change::New(RemoteMessage {
+        remote_id: remote.into(),
+        provider_thread: None,
+        folders: vec![folder.into()],
+        flags,
+        received: None,
+        raw: raw.to_vec(),
+    })
+}
+
+fn seen() -> Flags {
+    Flags {
+        seen: true,
+        ..Flags::default()
+    }
+}
+
+/// The copies that `events` tell of: (Outbox row, Message, Thread).
+fn copies_told(events: &[Event]) -> Vec<(OutboxId, MessageId, ThreadId)> {
+    (events.iter())
+        .filter_map(|e| match e {
+            Event::SentCopy {
+                outbox,
+                message,
+                thread,
+                ..
+            } => Some((*outbox, *message, *thread)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The copy that the outcome of the one send names.
+async fn copy_of_send(t: &Setup) -> Option<SyncedCopy> {
+    let (_, outcomes) = t.engine.outbox_snapshot().await.unwrap();
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    outcomes[0].copy
+}
+
+/// The sync names the server's copy of a sent Message by its Message-ID: the Message and its
+/// thread, in the outcome and in one event. A copy with files comes without its body; its outcome
+/// says so until the body is in. Gmail keeps its own copy, in the answered Message's thread; with
+/// SMTP the engine appends the bytes that left to Sent, and the sync brings them like any Message.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_names_its_thread() {
+    let mut t = online(gmail_account()).await;
+    reader_only(&t.fake);
+    let reply = t.message_id(1).await;
+    let with_files = Draft {
+        attachments: draft().attachments,
+        ..answer()
+    };
+    let id = (t.engine)
+        .send(t.account, with_files, Some(reply), None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    assert_eq!(copy_of_send(&t).await, None, "before the sync brings it");
+    let raw = t.fake.script().sent[0].0.clone();
+    let mut copy = copy_without_body(&t.fake, "copy", &raw, "SENT");
+    if let Change::Summary(m) = &mut copy {
+        m.provider_thread = Some("t-1".into());
+    }
+    t.events();
+    t.fake.page(vec![copy], "c2", false);
+    run_for(120).await;
+    let (thread, stored) = t.find_remote("copy").await;
+    assert_eq!(thread, t.find(1).await.0, "the answered Message's thread");
+    let named = SyncedCopy {
+        message: stored.id,
+        thread,
+        body_missing: true,
+    };
+    assert_eq!(copy_of_send(&t).await, Some(named));
+    assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
+    t.engine.fetch_bodies(thread).await.unwrap();
+    let body_in = SyncedCopy {
+        body_missing: false,
+        ..named
+    };
+    assert_eq!(copy_of_send(&t).await, Some(body_in), "its body came");
+    t.engine.shutdown().await;
+
+    let mut t = online(imap_account()).await;
+    let reply = t.message_id(1).await;
+    let id = (t.engine)
+        .send(t.account, answer(), Some(reply), None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let (folder, appended, flags) = t.fake.script().appended[0].clone();
+    t.events();
+    let copy = copy_whole("sent-1", &appended, &folder, flags);
+    t.fake.page(vec![copy], "c2", false);
+    run_for(120).await;
+    let (thread, stored) = t.find_remote("sent-1").await;
+    assert_eq!(thread, t.find(1).await.0);
+    let named = SyncedCopy {
+        message: stored.id,
+        thread,
+        body_missing: false,
+    };
+    assert_eq!(copy_of_send(&t).await, Some(named), "the appended copy");
+    assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
+}
+
+/// A server that gives the copy a new Message-ID (a relay rewrites it): the sync takes your
+/// answer to the same Message in Sent, with the same subject, dated near the Date that left.
+/// Your other answer to it, with another subject, is not the copy.
+#[tokio::test(start_paused = true)]
+async fn a_rewritten_message_id_matches_by_reply() {
+    let mut t = online(imap_account()).await;
+    let reply = t.message_id(1).await;
+    let id = (t.engine)
+        .send(t.account, answer(), Some(reply), None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let raw = String::from_utf8(t.fake.script().sent[0].0.clone()).unwrap();
+    let ours = left(&t.fake, 0);
+    let header = ours.message_id.clone().unwrap();
+    let rewritten = |remote: &str, message_id: &str, subject: &str| {
+        let text = raw.replace(&header, message_id).replace(
+            &format!("Subject: {}", ours.subject),
+            &format!("Subject: {subject}"),
+        );
+        copy_whole(remote, text.as_bytes(), "Sent", seen())
+    };
+    t.events();
+    let other = rewritten("other", "other-1@relay.example", "Re: something else");
+    t.fake.page(vec![other], "c2", false);
+    run_for(120).await;
+    assert_eq!(copy_of_send(&t).await, None, "another subject");
+
+    let copy = rewritten("copy", "AM6PR01MB1234@relay.example", &ours.subject);
+    t.fake.page(vec![copy], "c3", false);
+    run_for(120).await;
+    let (thread, stored) = t.find_remote("copy").await;
+    let named = SyncedCopy {
+        message: stored.id,
+        thread,
+        body_missing: false,
+    };
+    assert_eq!(copy_of_send(&t).await, Some(named));
+    assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
+}
+
+/// A large Graph send goes through a hidden draft with the Message-ID of the Message, which the
+/// server deletes after the send. A draft, or a Message in Drafts, is never the copy: the copy is
+/// the Message in Sent.
+#[tokio::test(start_paused = true)]
+async fn a_hidden_send_draft_is_not_the_copy() {
+    let mut t = online(imap_account()).await;
+    t.fake
+        .script()
+        .folders
+        .push(folder("Drafts", "Drafts", Some(FolderRole::Drafts)));
+    let reply = t.message_id(1).await;
+    let id = (t.engine)
+        .send(t.account, answer(), Some(reply), None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let raw = t.fake.script().sent[0].0.clone();
+    let draft_flag = Flags {
+        draft: true,
+        ..seen()
+    };
+    t.events();
+    let hidden = vec![
+        copy_whole("hidden-1", &raw, "Drafts", seen()),
+        copy_whole("hidden-2", &raw, "INBOX", draft_flag),
+    ];
+    t.fake.page(hidden, "c2", false);
+    run_for(120).await;
+    t.find_remote("hidden-1").await;
+    assert_eq!(copy_of_send(&t).await, None, "a hidden draft");
+    assert!(copies_told(&t.events()).is_empty());
+
+    t.fake
+        .page(vec![copy_whole("copy", &raw, "Sent", seen())], "c3", false);
+    run_for(120).await;
+    let (thread, stored) = t.find_remote("copy").await;
+    assert_eq!(
+        copy_of_send(&t).await.map(|c| (c.message, c.thread)),
+        Some((stored.id, thread))
+    );
+    assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
+}
+
+/// The copy hook only reads, and names a copy only from a page that the sync saved whole. A page
+/// that stops after it saved the copy (a later change in it does not save) names nothing and
+/// tells nothing: the sync reads the page again, and that read names the copy once. The copy is
+/// stored as the sync alone stores it.
+#[tokio::test(start_paused = true)]
+async fn a_page_cut_off_mid_way_names_no_copy() {
+    let store = FailingStore::new();
+    let fail = store.folders_fail_for.clone();
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    fake.page(
+        vec![new(1, &["INBOX"], Flags::default(), Some("t-1"))],
+        "c1",
+        false,
+    );
+    let mut t = setup_on(gmail_account(), fake.clone(), Box::new(store)).await;
+    t.start();
+    run_for(1).await;
+    reader_only(&fake);
+    let reply = t.message_id(1).await;
+    let id = (t.engine)
+        .send(t.account, answer(), Some(reply), None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let raw = fake.script().sent[0].0.clone();
+    let page = || {
+        vec![
+            copy_without_body(&fake, "copy", &raw, "SENT"),
+            Change::Folders {
+                remote_id: "m1".into(),
+                folders: Vec::new(),
+            },
+        ]
+    };
+    *fail.lock().unwrap() = Some("m1".into());
+    t.events();
+    fake.page(page(), "c2", false);
+    run_for(120).await;
+    assert_eq!(
+        t.cursor().await,
+        Some(SyncCursor("c1".into())),
+        "read again"
+    );
+    let (_, cut) = t.find_remote("copy").await;
+    assert_eq!(copy_of_send(&t).await, None, "a page that did not save");
+    assert!(copies_told(&t.events()).is_empty());
+
+    *fail.lock().unwrap() = None;
+    fake.page(page(), "c2", false);
+    run_for(120).await;
+    assert_eq!(t.cursor().await, Some(SyncCursor("c2".into())));
+    let (thread, stored) = t.find_remote("copy").await;
+    assert_eq!(stored, cut, "the hook changed nothing of the copy");
+    assert_eq!(
+        copy_of_send(&t).await.map(|c| (c.message, c.thread)),
+        Some((stored.id, thread))
+    );
+    assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
 }

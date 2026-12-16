@@ -508,14 +508,24 @@ struct Queued {
 pub struct OutboxJson {
     pub done: String,
     pub rows: String,
+    /// The Accounts with a sent Message whose server copy has no body yet: a body that
+    /// downloads changes `done` and sends no Outbox event.
+    pub copies_loading: Vec<AccountId>,
 }
 
 impl OutboxJson {
     pub async fn read(engine: &Engine) -> Result<Self> {
         let (rows, outcomes) = engine.outbox_snapshot().await?;
+        let mut copies_loading: Vec<AccountId> = (outcomes.iter())
+            .filter(|o| o.copy.is_some_and(|c| c.body_missing))
+            .map(|o| o.account)
+            .collect();
+        copies_loading.sort();
+        copies_loading.dedup();
         Ok(Self {
             done: to_json(&outcomes.iter().map(OutcomeView::new).collect::<Vec<_>>()),
             rows: to_json(&rows.iter().map(OutboxView::new).collect::<Vec<_>>()),
+            copies_loading,
         })
     }
 }
@@ -566,7 +576,8 @@ impl cxx_qt::Initialize for qobject::Composer {
         let mut events = s.engine.events();
         s.spawn(async move {
             // The Outbox from an earlier run, then again after every Outbox change: an event, a
-            // hold, or events that were missed (`Lagged`).
+            // hold, the server's copy of a sent Message or its body, or events that were missed
+            // (`Lagged`).
             let mut event: Option<(OutboxId, OutboxState)> = None;
             loop {
                 let json = match OutboxJson::read(&s.engine).await {
@@ -576,6 +587,10 @@ impl cxx_qt::Initialize for qobject::Composer {
                         None
                     }
                 };
+                let loading = json
+                    .as_ref()
+                    .map(|json| json.copies_loading.clone())
+                    .unwrap_or_default();
                 let sent = qt.queue(move |mut composer| {
                     if let Some(json) = json {
                         // The outcomes first: QML never reads a row gone without its outcome.
@@ -595,6 +610,10 @@ impl cxx_qt::Initialize for qobject::Composer {
                         biased;
                         received = events.recv() => match received {
                             Ok(Event::Outbox { id, state, .. }) => break Some((id, state)),
+                            Ok(Event::SentCopy { .. }) => break None,
+                            Ok(Event::ThreadsChanged { account }) if loading.contains(&account) => {
+                                break None;
+                            }
                             Ok(Event::DraftsChanged { .. }) => {
                                 let _ = tx.send(OutboxAction::RefreshDrafts);
                             }

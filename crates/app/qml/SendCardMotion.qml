@@ -13,10 +13,10 @@ import Hyperbox.Ui
 // surface and content are veiled through hideSource, never by opacity or visible; `card` moves on
 // Y animators; the OutgoingCard fades on an OpacityAnimator; the reader glides. At a step's end
 // the card shows its record (pinned {}, opacity 1, card.y 0, no veil), with two exceptions: a
-// card that goes stays faded until the stack drops it, and a card whose message left during its
-// entrance keeps its status and an empty edge until the Sent moment takes them, so the time never
-// shows before it. A card can be destroyed while a step holds it (a thread change): the step then
-// leaves it alone and lands.
+// card that goes stays faded until the stack drops it, and a card whose message left or failed
+// during its entrance keeps the look of its entrance until the stage's next step takes it (the
+// time never shows before the Sent moment, and a note never comes without its glide). A card can
+// be destroyed while a step holds it (a thread change): the step then leaves it alone and lands.
 //
 // Every motion is a render-thread animator: transform and opacity, the shell's one uniform, the
 // reader's glide. Stills are taken in the prepare frame and their sources hide in the next one,
@@ -112,6 +112,8 @@ Item {
         s.from = from
         hold(s, true)
         freeze(s, { edge: "", carried: true })
+        // The box's still shrinks with the shell when the card is narrower: it takes mipmaps.
+        leaving.mipmap = card.card.width < from.width
         takeStill(leaving, box, box.mapFromItem(reader, from), s)
         if (!moving() || !shellLoader.item || !sized(card)) return ready(s, [leaving], () => crossfadeBox(s))
         s.part = cardPart(card, null)
@@ -131,7 +133,10 @@ Item {
         unveil(card)
         fade(s, card, 0, 1)
         if (moving()) slide(s, card.card, 4, Theme.spring.snappy)
-        whenDone(s, () => end(s))
+        whenDone(s, () => {
+            handOver(s)
+            end(s)
+        })
     }
 
     // A card that shows takes a new state (sending, queued, failed, Try again): it shows its record
@@ -288,17 +293,26 @@ Item {
         const card = alive(s)
         if (card) pin(s, Object.assign({ status: card.status, edge: card.edge, banner: card.banner }, fields))
     }
-    // At the landing the card shows its record's status and banner, the edge still empty. A
-    // message that left meanwhile keeps the still's status: the Sent moment comes next.
+    // At the landing the card shows its record's status and banner, the edge still empty, unless
+    // the message's fate came during the entrance (handOver).
     function settle(s) {
+        if (!handOver(s)) pin(s, { edge: "" })
+    }
+    // A message that left, or failed with a note, during its card's entrance: the card keeps the
+    // still's status and note, with no light, and lands at once. The stage's next step takes these
+    // pins: the Sent moment (so the time never shows before it), or the new state with the reader
+    // held at its place (so the note that comes keeps the reader's end).
+    function handOver(s) {
         const card = alive(s)
-        if (!card) return
-        if (card.record?.phase === "sent") {
-            s.handoff = true
-            pin(s, { status: s.pins?.status ?? card.status, edge: "" })
-        } else {
-            pin(s, { edge: "" })
-        }
+        if (!card) return false
+        const phase = card.record?.phase
+        const failed = phase === "failed" || phase === "auth" || phase === "blocked"
+        if (phase !== "sent" && !failed) return false
+        s.handoff = true
+        const kept = { status: s.pins?.status ?? card.status, edge: "" }
+        if (failed) kept.banner = s.pins && "banner" in s.pins ? s.pins.banner : card.banner
+        pin(s, kept)
+        return true
     }
 
     function hold(s, on) {
@@ -370,9 +384,7 @@ Item {
             f.contentY += glide
             s.scrolled = true
         }
-        const to = card.card.mapToItem(reader, 0, 0, card.card.width, card.card.height)
-        leaving.mipmap = to.width < s.from.width
-        shellLoader.item.to = to
+        shellLoader.item.to = card.card.mapToItem(reader, 0, 0, card.card.width, card.card.height)
         if (glide > 0.5) {
             s.glided = true
             pane.glide(glide, Theme.spring.shell.curve, duration(Theme.spring.shell))
@@ -398,7 +410,10 @@ Item {
         hold(s, false)
         settle(s)
         if (s.handoff || !card) return end(s)
-        after(s, Math.round(0.6 * duration(Theme.spring.smooth)), () => end(s))
+        after(s, Math.round(0.6 * duration(Theme.spring.smooth)), () => {
+            handOver(s)
+            end(s)
+        })
     }
 
     // ---- Crossfades ----
@@ -417,7 +432,10 @@ Item {
         card.opacity = 0
         unveil(card)
         fade(s, card, 0, 1)
-        whenDone(s, () => end(s))
+        whenDone(s, () => {
+            handOver(s)
+            end(s)
+        })
     }
     // Undo send off at reduced motion: the box's still stays where the box was and fades out
     // while the card fades in.
@@ -441,7 +459,10 @@ Item {
         unveil(card)
         fade(s, card, 0, 1)
         fade(s, boxView, 1, 0)
-        whenDone(s, () => end(s))
+        whenDone(s, () => {
+            handOver(s)
+            end(s)
+        })
     }
     function fadeAway(record, card, name) {
         const s = begin(record, name, card)

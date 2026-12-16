@@ -13,9 +13,10 @@ import "../../../ui/tests/support"
 // Theme.spring; when it lands no motion of the part runs, every holdReader on has had its off,
 // and the card shows its record (no pins, opacity 1, card y 0, no veil). A card that goes stays
 // faded. The rise holds the still's status until the landing and the edge 372 ms more; a message
-// that left during the rise keeps its status for the Sent moment. finish() puts each step at its
-// end at once, and a card destroyed during a step lands it with no warning. Reduced motion makes
-// no shell and crossfades in 200 ms.
+// that left during the rise keeps its status for the Sent moment, and one that failed keeps its
+// look until restate brings the note with the glide to the page's new end. finish() puts each
+// step at its end at once, and a card destroyed during a step lands it with no warning. Reduced
+// motion makes no shell and crossfades in 200 ms.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -600,6 +601,37 @@ Item {
               } },
             { what: "the Sent moment lands", until: () => test.landings("sentCard@h") === 1, timeout: 3000, then: () => {
                   test.remove("h")
+                  test.toEnd()
+                  test.showPill("Re: Q4 offsite: which day?")
+                  test.insert("k", motion)
+              } },
+
+            // A message that fails during the rise: its note waits for the next step, which glides
+            { what: "a rise whose message fails on the way", until: () => toast.opened, then: () => {
+                  const k = test.cardOf("k")
+                  test.keep = ["rise"]
+                  motion.rise(k.record, k, toast, true)
+              } },
+            { what: "the server refuses it while the shell runs", until: () => test.shellOf(motion)?.running === true, layout: false, then: () => {
+                  const k = test.cardOf("k")
+                  k.record = { key: "k", phase: "failed", launchedAt: 1 }
+                  k.liveStatus = "failed"
+                  k.liveEdge = "failed"
+                  k.liveBanner = { kind: "rejected" }
+              } },
+            { what: "the rise lands at the landing, its look kept", until: () => test.landings("rise@k") === 1, then: () => {
+                  const k = test.cardOf("k")
+                  check(k.status === "sending" && k.banner === null && k.edge === "", "the note waits for the next step, got " + k.status + ", " + JSON.stringify(k.banner) + ", " + k.edge)
+                  test.keep = []
+                  test.pageEnd = test.endOfPage()
+                  test.timeGlide = true
+                  motion.restate(k.record, k, true)
+                  check(k.status === "failed" && k.banner !== null && k.edge === "failed", "restate shows the record")
+              } },
+            { what: "the note comes with the glide to the new end", until: () => test.landings("restate@k") === 1, timeout: 3000, then: () => {
+                  check(!test.timeGlide, "the page glided")
+                  check(test.endOfPage() > test.pageEnd + 20 && Math.abs(pane.flickable.contentY - test.endOfPage()) < 0.5, "the reader keeps its new end")
+                  test.remove("k")
                   Theme.motionScale = 0
               } },
 

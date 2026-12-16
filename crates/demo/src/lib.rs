@@ -131,7 +131,8 @@ impl DemoSource {
 
     /// The Account's demo mail `copies` times, for speed checks of long lists: copy 0 is the
     /// approved mail; each later copy has its own ids (remote, thread and Message-ID), so every
-    /// copy is its own Thread.
+    /// copy is its own Thread. The quoted images thread is in copy 0 only: it makes no Inbox row,
+    /// and a copy of its photo for each of 625 copies held 25 MB.
     pub fn repeated(tone: u8, copies: usize) -> Self {
         let one = Self::new(tone)
             .mail
@@ -142,6 +143,9 @@ impl DemoSource {
             for m in &one {
                 if copy == 0 {
                     mail.push(m.clone());
+                    continue;
+                }
+                if mail::quoted_images(m) {
                     continue;
                 }
                 let tag = format!("c{copy}");

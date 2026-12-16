@@ -16,6 +16,9 @@ use crate::service::Service;
 
 /// Messages whose parts stay in memory: the open thread's mails with images, and a few more.
 const KEPT: usize = 8;
+/// The earlier mails a missing part is looked up in, nearest first. With the page's own mail they
+/// fit in the cache: the next missing part of the page downloads nothing again.
+const EARLIER: usize = KEPT - 2;
 
 type Parts = Arc<Vec<ContentPart>>;
 
@@ -37,7 +40,7 @@ pub(super) async fn image(s: &Service, message: MessageId, url: &str) -> Option<
         .filter(|m| m.id != message && m.date <= meta.date && carries_parts(m))
         .collect();
     earlier.sort_by_key(|m| std::cmp::Reverse(m.date));
-    for m in &earlier {
+    for m in earlier.iter().take(EARLIER) {
         if let Some(part) = parts(s, m).await.as_deref().and_then(|p| by_id(p, &id)) {
             return Some(part.data.clone());
         }

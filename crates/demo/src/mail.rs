@@ -427,6 +427,11 @@ const QUOTED_IMAGES_REPLY: &str = "<div><p>Looks great, let us book it.</p><p>Li
     sends it:</p><p><img src=\"cid:image002.png@01DB4C2A.5E6F7A80\" width=\"300\" \
     height=\"160\" alt=\"image002.png\"></p><p>See you on Monday.</p><p>Karim</p></blockquote>";
 
+/// Whether `m` is of the quoted images thread.
+pub(crate) fn quoted_images(m: &DemoMessage) -> bool {
+    m.provider_thread == remote_id(QUOTED_IMAGES_ROW, 0)
+}
+
 fn quoted_images_thread(owner: &str) -> Vec<DemoMessage> {
     let karim = sender("Karim Mansour");
     let lina = sender("Lina Haddad");

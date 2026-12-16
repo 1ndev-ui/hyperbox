@@ -16,7 +16,8 @@ import Hyperbox.Ui
 // its own; any number of them stay open beside the sheet and the reply, each with its own draft.
 // A window shows its composition's toasts itself: after a send it stays, disabled, with "Sending…
 // Undo" until the message leaves or Undo brings it back there. The sheet and the reply use the
-// app's toast.
+// app's toast. Each send is a record in `sends` (SendTracker), which follows what the engine says
+// of it; the toasts show its phases (docs/adr/0028).
 // A reply's quote and a forward's message wait folded under the text ("•••"); unfolded, they are
 // the person's text. Image files pasted or dropped on the text go in it, as parts of the mail.
 Item {
@@ -101,9 +102,10 @@ Item {
         }
     }
     required property var outbox
-    // Outbox Messages that have not left: queued or sending. A failed one waits for an edit.
-    readonly property int waiting: outbox.filter(m => m.state !== "failed").length
-    readonly property int failedCount: outbox.length - waiting
+    // Outbox Messages that have not left: queued or sending, and the sends on their way to the
+    // Outbox. A failed one waits for an edit.
+    readonly property int waiting: outbox.filter(m => m.state !== "failed").length + sends.unackedWaiting
+    readonly property int failedCount: outbox.filter(m => m.state === "failed").length
     readonly property alias sheet: sheet
     readonly property alias quitDialog: quitDialog
     readonly property bool replying: replyState !== null
@@ -282,7 +284,7 @@ Item {
         property bool dirty: false
         interval: 750
         function edit() {
-            if (!state || flow.hydrating || flow.sendingKey === state.key) return
+            if (!state || flow.hydrating || flow.sends.submitting(state.key)) return
             dirty = true
             statusText = ""
             failed = false
@@ -338,10 +340,6 @@ Item {
     }
     // The composition that waits for `started`.
     property var awaiting: null
-    // Sends on the way to the Outbox by key; sent ones in the Outbox by Outbox id.
-    property var pending: ({})
-    property var queued: ({})
-    property int sendingKey: -1
     property int nextKey: 1
     // A toast's "slot": the flow for the app's toast, or a compose window for its own. Each has
     // these properties.
@@ -353,8 +351,14 @@ Item {
     // The Outbox Message that the toast is about, or -1.
     property real toastOutbox: -1
     // A confirmation that came while an error showed: it shows when the error closes (Toast README).
+    // A toast that came while the last one closed waits for its exit too: a popup that closes
+    // does not open again.
     property var waitingToast: null
-    property real heldOutbox: -1
+    property bool toastClosing: false
+    // The toast is a send's countdown (`pillShown`), or another toast took the place of one
+    // (`pillCovered`): that countdown shows again when the other toast closes.
+    property bool pillShown: false
+    property bool pillCovered: false
     // The Outbox Message whose undo time a hovered or focused countdown toast holds, or -1.
     readonly property real pauseOutbox: {
         const paused = slot => slot.toast && slot.toast.visible && slot.toast.countdown && slot.toast.paused
@@ -362,17 +366,28 @@ Item {
         const win = windowPool.find(paused)
         return win ? win.toastOutbox : -1
     }
-    onPauseOutboxChanged: holdToast(pauseOutbox)
-    Component.onDestruction: holdToast(-1)
-
-    function holdToast(id) {
-        if (heldOutbox === id)
-            return
-        if (heldOutbox >= 0)
-            Composer.setUndoHeld(heldOutbox, false)
-        heldOutbox = id
-        if (id >= 0)
-            Composer.setUndoHeld(id, true)
+    // The sends of this run. The engine is called only for the person's own action: Undo and a
+    // countdown held by the pointer, the focus or the quit question.
+    readonly property alias sends: sends
+    readonly property alias heldOutbox: sends.heldOutbox
+    SendTracker {
+        id: sends
+        rows: flow.outbox
+        // Read only while a send is on its way: the states change with each sync phase.
+        done: records.length ? JSON.parse(Composer.outboxDoneJson) : []
+        accountStates: records.length ? JSON.parse(MailService.accountStatesJson) : []
+        accounts: flow.accounts
+        hoverOutbox: flow.pauseOutbox
+        onUndoWanted: outbox => Composer.undo(outbox)
+        onHoldWanted: (outbox, held) => Composer.setUndoHeld(outbox, held)
+        // It left, or it left the Outbox elsewhere (the account went): its toast has nothing to
+        // undo any more.
+        onReleased: record => flow.closeToastsAbout(record.outbox)
+        onRecordsChanged: Qt.callLater(flow.present)
+    }
+    // A held countdown must not stay frozen in the queue file for the next start.
+    Component.onDestruction: {
+        for (const id of sends.heldOutboxes()) Composer.setUndoHeld(id, false)
     }
     property bool noticesReady: false
     property var previousFailures: []
@@ -383,7 +398,10 @@ Item {
         refreshFailures()
     }
     readonly property bool canShowFailures: visible && !!Window.window && Window.window.visible
-    onCanShowFailuresChanged: if (canShowFailures && noticesReady) showNextFailure()
+    onCanShowFailuresChanged: if (canShowFailures && noticesReady) {
+        showNextFailure()
+        Qt.callLater(present)
+    }
     // "Send now and quit": `sendingNow` until the Outbox has the mail due now, then quit when it
     // is empty. `quitting`: let the window close.
     property bool sendingNow: false
@@ -617,6 +635,8 @@ Item {
     // text selected in the reader, which a new reply quotes alone.
     function open(kind, msg, address = "", link = null, selection = "", via = "button") {
         if (kind === "new") Analytics.count("compose", via)
+        // The thread's box holds a reply on its way to the Outbox: R and F wait for it.
+        if (kind !== "new" && replyState && sends.submitting(replyState.key) && inThread(msg)) return
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -1161,9 +1181,10 @@ Item {
 
 
     // Esc on the reply: it closes to the draft line and its text stays. With nothing written, no
-    // draft stays. `focusBack`: focus goes to the Reply button of its Message.
+    // draft stays. `focusBack`: focus goes to the Reply button of its Message. A reply on its way
+    // to the Outbox stays with its send, also when its thread goes (J, K): it is no draft line.
     function closeReply(focusBack = true) {
-        if (!replyState)
+        if (!replyState || sends.submitting(replyState.key))
             return
         commitCompleteInputs(replyEditor.recipientEditor)
         const state = Object.assign(replyFields(false), { cursor: replyEditor.editor.cursorPosition })
@@ -1181,8 +1202,9 @@ Item {
     // `options.at`: Send later's time (a Date); `options.archive`: Send and archive;
     // `options.checked`: the checks before a send already asked.
     function send(state, options = {}) {
-        // The person's own editor still writes the text: Send waits until it quits.
-        if (fileStatus(state) || sendingKey >= 0 || !accounts.some(a => a.id === state.account) || textEditor.locked(state))
+        // The person's own editor still writes the text: Send waits until it quits. A composition
+        // on its way to the Outbox goes there once.
+        if (fileStatus(state) || sends.submitting(state.key) || !accounts.some(a => a.id === state.account) || textEditor.locked(state))
             return
         if (!options.checked && askBeforeSend(state, options))
             return
@@ -1193,10 +1215,11 @@ Item {
         writer.stop()
         writer.dirty = false
         submit(state, false)
-        sendingKey = state.key
-        pending[state.key] = state
-        sendOptions[state.key] = options
-        Composer.setUndoWindow(undoSeconds())
+        const origin = host === replyEditor ? "reply" : host === sheet ? "sheet" : "window"
+        const undoMs = options.at ? null : undoSeconds() > 0 ? undoSeconds() * 1000 + foldMs(origin) : 0
+        sends.begin(state, options, origin, slotOf(host), undoMs)
+        // The keys go to the reader while the reply is on its way: Z takes it back, J and K go on.
+        if (host === replyEditor && inlineEditing) forceActiveFocus()
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
@@ -1204,8 +1227,14 @@ Item {
             signature: flow.signatureUse(state),
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
             at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
-            remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply
+            remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply, undoMs
         }))
+    }
+    // The fold of the reply box or the sheet into its countdown belongs to the undo window, so the
+    // countdown lands with the whole time the person chose. A window does not fold.
+    function foldMs(origin) {
+        if (origin === "window") return 0
+        return Theme.motionScale > 0 ? 940 : 470
     }
     // The images a send shows by `cid:` (compose::InlineFile).
     function inlineIds(state) { return (state.inlineFiles ?? []).map(f => ({ contentId: f.contentId })) }
@@ -1216,10 +1245,6 @@ Item {
         const remind = button?.remindFor(at) ?? null
         return { remindAt: remind ? Math.floor(remind.getTime() / 1000) : null, cancelOnReply: !!at && !!button?.cancelOnReply }
     }
-    // Send later, Send and archive: { at, archive } by send key; the archived thread by Outbox id,
-    // which Undo brings back to the Inbox.
-    property var sendOptions: ({})
-    property var archivedBy: ({})
     // Send and archive takes this thread out of the Inbox once the mail is in the Outbox; its
     // Undo brings the thread back, and the reply opens in it again.
     signal archiveRequested(real thread)
@@ -1229,7 +1254,7 @@ Item {
     property var canArchive: thread => false
     function canSendAndArchive(state) { return !!state && isReply(state.kind) && state.thread > 0 && canArchive(state.thread) }
     // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
-    // settings page writes the file at once; the engine takes the value before each send.
+    // settings page writes the file at once; each send takes the value as it goes.
     function undoSeconds() { return Number(settings.value("undoSend", 10)) }
     // Settings › Compose › "Mark addresses outside my domains": the domains while it is on, else
     // []. Chips outside them show the warning tone, and the checks before a send count them.
@@ -1513,38 +1538,57 @@ Item {
         return ""
     }
 
-    // Undo of a send, from the toast of `slot` (the app's, or a window's).
+    // Undo of a send. `via` is the way the person took: toast (the pill's Undo), z, card, outbox
+    // (Edit in the Outbox) or delete (Delete draft: it comes back only to be discarded). A window
+    // that sent it waits for it (`slot`, or the send's own).
     function undo(outbox, slot = flow, via = "toast") {
-        Analytics.count("undo_send", via)
-        Composer.undo(outbox)
-        if (slot !== flow && slot.sentOutbox === outbox) slot.undoing = true
-        slot.toast.close()
+        if (!sends.undo(outbox, via)) return
+        if (via !== "delete") Analytics.count("undo_send", sends.viaFor(via))
+        for (const s of [slot, sends.recordOf(outbox)?.slot])
+            if (s && s !== flow && s.sentOutbox === outbox) s.undoing = true
+        closeToastsAbout(outbox)
     }
     // "Delete draft" in the Outbox (C12, C15): the Message comes back as its draft, which is
     // discarded at once with the usual "Draft discarded" and Undo.
-    property var deleting: ({})
-    function deleteOutbox(outbox) {
-        deleting[outbox] = true
-        Composer.undo(outbox)
+    function deleteOutbox(outbox) { undo(outbox, flow, "delete") }
+    // Z: the toast's undo, else the newest send that counts down or is on its way to the Outbox.
+    function undoByKey() {
+        if (undoAction !== null && toast.visible) {
+            const action = undoAction
+            action("z")
+            toast.close()
+            return
+        }
+        const r = sends.undoable
+        if (!r) return
+        if (r.outbox >= 0) undo(r.outbox, flow, "z")
+        else if (sends.undoSubmitting(r.key, "z")) Analytics.count("undo_send", sends.viaFor("z"))
     }
 
     // One toast at a time in each slot: a new one takes the place of the last, except that a
     // confirmation waits while an error shows. `undo`: Z runs `action`. `tone: "error"`: an action
     // that did not happen. `slot`: the app's toast (the flow) or a compose window's (slotOf).
+    // `pill`: the toast is the countdown of the send with that key.
     function showToast(options, action, slot = flow) {
         const toast = slot.toast
-        if (options.tone !== "error" && toast.visible && toast.error) {
+        if (toast.visible && (slot.toastClosing || (options.tone !== "error" && toast.error))) {
             slot.waitingToast = { options: options, action: action }
             return
         }
-        slot.toastOutbox = -1
+        // A countdown shows the time its send has left now: it may have waited behind an error.
+        const pill = options.pill !== undefined ? sends.recordFor(options.pill) : null
+        if (options.pill !== undefined && !(pill && sends.target(pill) === "pending" && sends.leftMs(pill) > 0))
+            return
+        slot.pillCovered = slot.pillCovered || (toast.visible && slot.pillShown && !pill)
+        slot.pillShown = !!pill
+        toastLeaves(slot)
         toast.tone = options.tone ?? ""
         toast.message = options.message ?? ""
         toast.icon = options.icon ?? "check"
         toast.action = options.action ?? ""
         toast.kbd = options.kbd ?? ""
         toast.countdown = options.countdown ?? false
-        if (options.countdownTime) toast.countdownTime = options.countdownTime
+        if (pill) toast.countdownTime = sends.leftMs(pill)
         slot.toastAction = toast.action !== "" ? action : null
         slot.toastDismiss = options.onDismiss ?? null
         slot.undoAction = options.undo ? action : null
@@ -1560,31 +1604,131 @@ Item {
     }
     function toastActed(slot) { if (slot.toastAction) slot.toastAction() }
     function toastDismissedIn(slot) { if (slot.toastDismiss) slot.toastDismiss() }
+    // The toast of `slot` goes, or gives its place to another one.
+    function toastLeaves(slot) {
+        const r = sends.recordOf(slot.toastOutbox)
+        // A Send later's record lives for its toast's Undo only.
+        if (r?.mode === "later" && !r.undoing) sends.release(r.key)
+        slot.toastOutbox = -1
+    }
     function toastClosedIn(slot) {
+        slot.toastClosing = false
         slot.undoAction = null
         slot.toastOutbox = -1
+        slot.pillShown = false
+        Qt.callLater(present)
         if (slot === flow && showNextFailure()) return
         const next = slot.waitingToast
         slot.waitingToast = null
-        if (next) showToast(next.options, next.action, slot)
-        else if (slot !== flow && ((slot.sentOutbox >= 0 && !slot.undoing) || slot.leaving)) {
+        if (next) {
+            showToast(next.options, next.action, slot)
+        } else if (slot.pillCovered) {
+            // The toast that took a countdown's place is gone: the countdown shows again.
+            slot.pillCovered = false
+            const pill = sends.pillFor(slot)
+            if (pill) showPill(pill)
+        } else if (slot !== flow && ((slot.sentOutbox >= 0 && !slot.undoing) || slot.leaving)) {
             slot.leaving = false
             finishSent(slot)
         }
     }
 
-    // Persist both editors before the window can go away.
+    // The toasts of a send. Its countdown shows in its slot at the ack: "Sending “x”" with Undo,
+    // for the time its window has left.
+    function showPill(r) {
+        const slot = r.slot
+        showToast({ message: qsTr("Sending “%1”").arg(title(r.state)), icon: "send", action: qsTr("Undo"), kbd: "Z",
+                    countdown: true, undo: true, outbox: r.outbox, pill: r.key },
+                  via => flow.undo(r.outbox, slot, via ?? "toast"), slot)
+    }
+    // After its countdown, a send that waits for the network and a send that failed show once,
+    // in the slot that shows the send.
+    function present() {
+        for (const r of sends.records) {
+            if (r.mode !== "now" || !r.detached) continue
+            const target = sends.target(r)
+            if (target === r.shown || target === "pending" || target === "unfolding") continue
+            // The engine ended the window: its countdown goes, also when the toast's own clock is
+            // behind (a busy GUI thread drops animation frames).
+            if (r.shown === "pending") closeToastsAbout(r.outbox)
+            if (target === "queued" && !showQueued(r)) continue
+            if (target === "failed" && !showFailed(r)) continue
+            sends.markShown(r.key, target)
+        }
+    }
+    function shownSlot(r) {
+        const win = r.slot
+        return win !== flow && win.visible && win.sentOutbox === r.outbox ? win : flow
+    }
+    function showQueued(r) {
+        showToast({ message: qsTr("Queued “%1”. It sends when you are back online").arg(title(r.state)),
+                    icon: "clock", undo: true, outbox: r.outbox }, via => flow.undo(r.outbox, flow, via ?? "toast"), shownSlot(r))
+        return true
+    }
+    // A sign-in or a blocked submission shows in the account, and the Outbox counts the send.
+    // False while the failure cannot show yet.
+    function showFailed(r) {
+        const item = r.phase === "failed" ? outbox.find(m => m.id === r.outbox && m.state === "failed") : null
+        if (!item) return true
+        const slot = shownSlot(r)
+        if (slot === flow && !canShowFailures) return false
+        if (slot.toast.visible && slot.toast.error) return slot.toastOutbox === r.outbox
+        showFailure(item, slot)
+        return true
+    }
+    // The composer lets the composition go once it is in the Outbox.
+    function leave(r) {
+        sends.detach(r.key)
+        if (sheetState?.key === r.key) {
+            sheetState = null
+            sheet.close()
+        }
+        if (replyState?.key === r.key) {
+            replyState = null
+            replyLeft(r.state.message)
+        }
+        // A window stays with its toast until the message leaves.
+        const win = windows.find(w => w.state.key === r.key)
+        if (win) keepSentWindow(win, r.outbox)
+    }
+    // The send of a composition that its composer still holds did not go (refused, or taken back
+    // before its ack): the composer is the person's again. A reply whose thread went (J, K)
+    // waits as its draft line.
+    function resume(r) {
+        if (replyState?.key !== r.key) return
+        if (inThread(replyState.message)) focusReply()
+        else closeReply(false)
+    }
+    // A send that left or came back: the toasts about it have nothing to undo any more.
+    function closeToastsAbout(outbox) {
+        if (outbox < 0) return
+        for (const slot of [flow].concat(windowPool)) {
+            if (slot.waitingToast?.options.outbox === outbox) slot.waitingToast = null
+            if (slot.toastOutbox === outbox && slot.toast.visible) slot.toast.close()
+        }
+    }
+    // The main window shows: a pill moved there is seen.
+    function mainShows() {
+        const w = Window.window
+        return !!w && w.visible && w.visibility !== Window.Minimized
+    }
+
+    // Persist both editors before the window can go away. A send that left its composer and whose
+    // ack has not come counts too: the flush ran every Send asked before it.
     function mayQuit() {
         if (quitting) return true
         if (!flushDrafts()) {
             quitCancelled()
             return false
         }
-        if (outbox.length === 0) return true
+        if (outbox.length + sends.unackedWaiting === 0) return true
+        sends.holdForQuit()
         quitDialog.open()
         return false
     }
     function quit() {
+        // Before the flush: its wait for the engine also runs the releases.
+        sends.releaseQuitHolds()
         if (!flushDrafts()) return
         if (restarting && beforeRestart) beforeRestart()
         quitting = true
@@ -1612,7 +1756,7 @@ Item {
             stopQuit()
             return
         }
-        if (!outbox.some(m => m.state !== "failed"))
+        if (!outbox.some(m => m.state !== "failed") && sends.unackedWaiting === 0)
             quit()
     }
     onOutboxChanged: {
@@ -1627,7 +1771,8 @@ Item {
         const ids = failed.map(m => m.id)
         const fresh = failed.filter(m => !previousFailures.includes(m.id))
         previousFailures = ids
-        pendingFailures = pendingFailures.filter(m => ids.includes(m.id)).concat(fresh)
+        // A send of this run shows its own failure, once (`present`).
+        pendingFailures = pendingFailures.filter(m => ids.includes(m.id)).concat(fresh.filter(m => !sends.tracks(m.id)))
         if (fresh.length && (sendingNow || quitWhenSent)) {
             stopQuit()
             quitDialog.close()
@@ -1664,11 +1809,11 @@ Item {
         return true
     }
 
-    function showFailure(item) {
+    function showFailure(item, slot = flow) {
         showToast({
             message: qsTr("“%1” · %2").arg(item.subject || qsTr("No subject")).arg(item.reason),
             tone: "error", action: qsTr("Edit draft"), outbox: item.id
-        }, () => undo(item.id))
+        }, () => undo(item.id, slot), slot)
     }
 
     // A reply stays with its thread: opening another thread keeps it and closes it.
@@ -1685,14 +1830,13 @@ Item {
     Shortcut { sequence: "Shift+R"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
     Shortcut { sequence: "Ctrl+Shift+L"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
     Shortcut { sequence: "F"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
+    // Z: the toast's undo, else a send that counts down or is on its way, also with no toast.
+    // Never while a text takes the key (the MessageStack rule).
     Shortcut {
         sequence: "Z"
-        enabled: !flow.inlineEditing && !sheet.visible && !flow.menusOpen && flow.undoAction !== null && flow.toast.visible
-        onActivated: {
-            const action = flow.undoAction
-            action()
-            flow.toast.close()
-        }
+        enabled: !sheet.visible && !flow.menusOpen && flow.Window.activeFocusItem?.cursorPosition === undefined
+                 && ((flow.undoAction !== null && flow.toast.visible) || flow.sends.undoable !== null)
+        onActivated: flow.undoByKey()
     }
 
     Connections {
@@ -1871,78 +2015,69 @@ Item {
                 Qt.callLater(() => textEditor.openNew(draftId))
             }
         }
-        function onSent(key, outbox, offline) {
-            const state = flow.pending[key]
-            delete flow.pending[key]
-            flow.sendingKey = -1
-            if (!state)
+        // Each send's ack goes to its record; an earlier run's send is not this flow's.
+        function onSent(key, outbox, offline, sendAtMs) {
+            const r = flow.sends.acked(key, outbox, sendAtMs)
+            if (!r)
                 return
-            flow.queued[outbox] = state
-            const from = flow.senderOf(state)
+            // A failure that came before the ack shows through the send, once.
+            flow.pendingFailures = flow.pendingFailures.filter(m => m.id !== outbox)
+            const from = flow.senderOf(r.state)
             if (from)
                 settings.lastFrom = from.address
-            if (flow.sheetState && flow.sheetState.key === key) {
-                flow.sheetState = null
-                flow.sheet.close()
-            }
-            if (flow.replyState && flow.replyState.key === key) {
-                flow.replyState = null
-                flow.replyLeft(state.message)
-            }
-            // A window stays with its toast until the message leaves.
-            const win = flow.windows.find(w => w.state.key === key)
-            if (win) flow.keepSentWindow(win, outbox)
-            const slot = win ?? flow
-            const options = flow.sendOptions[key] ?? {}
-            delete flow.sendOptions[key]
-            if (options.archive) {
-                flow.archivedBy[outbox] = state.thread
-                flow.archiveRequested(state.thread)
+            // Undo was asked before the ack: the composer keeps the composition until it is back.
+            if (r.undoing)
+                return
+            flow.leave(r)
+            const slot = r.slot
+            if (r.options.archive) {
+                flow.sends.markArchived(key)
+                flow.archiveRequested(r.thread)
             }
             // Undo works until it leaves, also offline.
-            if (options.at)
-                flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(options.at.getTime() / 1000, false)),
-                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true },
-                               () => flow.undo(outbox, slot), slot)
-            else if (offline)
-                flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online").arg(flow.title(state)),
-                                 icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox, slot), slot)
-            else if (flow.undoSeconds() === 0)
-                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" }, null, slot)
-            else
-                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send", countdownTime: flow.undoSeconds() * 1000,
-                                 action: qsTr("Undo"), kbd: "Z", countdown: true, undo: true, outbox: outbox },
-                               () => flow.undo(outbox, slot), slot)
+            if (r.mode === "later") {
+                flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(r.options.at.getTime() / 1000, false)),
+                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true, outbox: outbox },
+                               via => flow.undo(outbox, slot, via ?? "toast"), slot)
+            } else if (r.undoMs === 0) {
+                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(r.state)), icon: "send" }, null, slot)
+                flow.sends.markShown(key, "sending")
+            } else {
+                flow.showPill(r)
+                flow.sends.markShown(key, "pending")
+            }
         }
         // A scheduled reply that someone answered first is a draft again.
         function onRepliedFirst(outbox, subject, name) {
-            delete flow.queued[outbox]
+            const r = flow.sends.recordOf(outbox)
+            if (r) flow.sends.release(r.key)
             flow.showToast({ message: qsTr("“%1” went back to Drafts: %2 replied").arg(subject.trim() || qsTr("No subject")).arg(name),
                              icon: "pencil" })
         }
         function onRefused(key, text) {
-            delete flow.pending[key]
-            delete flow.sendOptions[key]
-            flow.sendingKey = -1
-            flow.notify(text, flow.slotOf(flow.hostWhere(s => s.key === key)))
+            const r = flow.sends.refused(key, text)
+            if (r) flow.resume(r)
+            flow.notify(text, r?.slot ?? flow.slotOf(flow.hostWhere(s => s.key === key)))
+            // The quit question counted this send. With nothing left to send, it asks nothing,
+            // and a quit from the system gets its answer.
+            if (flow.quitDialog.visible && !flow.quitDialog.busy && flow.outbox.length + flow.sends.unackedWaiting === 0)
+                flow.quitDialog.reject()
+            flow.checkQuit()
         }
         function onUndone(outbox, json) {
             // Undo from elsewhere (the Outbox, another toast): a toast about it goes too.
-            for (const slot of [flow].concat(flow.windowPool)) {
-                if (slot.toastOutbox === outbox && slot.toast.visible) slot.toast.close()
-            }
-            const archived = flow.archivedBy[outbox]
-            delete flow.archivedBy[outbox]
-            if (archived !== undefined) flow.archiveUndone(archived)
+            flow.closeToastsAbout(outbox)
+            const end = flow.sends.undone(outbox, json)
+            const r = end.record
+            if (r?.archived) flow.archiveUndone(r.thread)
             const draft = JSON.parse(json)
-            const state = flow.queued[outbox] ?? (draft.draftId ? draft : {
+            const state = Object.assign({}, r?.state ?? (draft.draftId ? draft : {
                 key: flow.nextKey++, kind: "new", message: -1, account: draft.account,
                 replies: { reply: [], replyAll: [] }, recipients: draft.recipients,
                 subject: draft.subject, text: draft.text.replace(/\n$/, "")
-            })
-            delete flow.queued[outbox]
-            if (flow.deleting[outbox]) {
-                delete flow.deleting[outbox]
+            }))
+            if (end.via === "delete") {
+                if (r) flow.sends.release(r.key)
                 flow.discard(state)
                 return
             }
@@ -1951,15 +2086,24 @@ Item {
                 flow.stopQuit()
                 flow.quitDialog.close()
             }
+            // Taken back before its ack: its composer still holds it.
+            if (r && !r.detached) {
+                flow.sends.release(r.key)
+                flow.resume(r)
+                return
+            }
             // The thread comes back first: the reply opens in it when it shows again.
-            if (archived !== undefined && flow.isReply(state.kind)) {
+            if (r?.archived && flow.isReply(state.kind)) {
                 flow.openingReply = state
                 replyLoadDeadline.restart()
             } else
                 flow.restored(state)
+            if (r) flow.sends.release(r.key)
         }
         function onUndoFailed(outbox, text) {
-            delete flow.deleting[outbox]
+            const r = flow.sends.undoFailed(outbox)
+            // Too late for an Undo asked before the ack: the send goes on without its composer.
+            if (r?.undoing && !r.detached) flow.leave(r)
             // A window that sent it says so, and goes when its toast closes.
             const win = flow.windowPool.find(w => w.sentOutbox === outbox)
             if (win) win.undoing = false
@@ -1979,16 +2123,10 @@ Item {
                 flow.notify(qsTr("Hyperbox could not send all queued messages. Check the Outbox and try again"))
             }
         }
+        // It left Hyperbox: a send of this run ends through its record, and the toasts about any
+        // other one close here.
         function onDelivered(outbox) {
-            delete flow.queued[outbox]
-            delete flow.archivedBy[outbox]
-            for (const slot of [flow].concat(flow.windowPool)) {
-                if (slot.waitingToast && slot.waitingToast.options.outbox === outbox)
-                    slot.waitingToast = null
-                // It left: the toast about it has nothing to undo any more.
-                if (slot.toastOutbox === outbox && slot.toast.visible)
-                    slot.toast.close()
-            }
+            if (!flow.sends.delivered(outbox)) flow.closeToastsAbout(outbox)
         }
     }
 
@@ -1996,7 +2134,10 @@ Item {
         target: flow.toast
         function onActionClicked() { flow.toastActed(flow) }
         function onDismissed() { flow.toastDismissedIn(flow) }
-        function onAboutToHide() { flow.toastOutbox = -1 }
+        function onAboutToHide() {
+            flow.toastClosing = true
+            flow.toastLeaves(flow)
+        }
         function onClosed() { flow.toastClosedIn(flow) }
     }
 
@@ -2124,6 +2265,7 @@ Item {
         function onSendAndArchiveClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { archive: true, via: "reply_box" }) }
         function onCloseRequested() { flow.closeReply() }
         function onDiscardClicked() {
+            if (flow.sends.submitting(flow.replyState?.key)) return
             const state = flow.replyFields()
             flow.replyState = null
             flow.discard(state)
@@ -2184,7 +2326,7 @@ Item {
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         recipients: flow.sheetState ? flow.sheetState.recipients : []
-        sending: flow.sheetState !== null && flow.sendingKey === flow.sheetState.key
+        sending: flow.sheetState !== null && flow.sends.submitting(flow.sheetState.key)
         enabled: !sending
 
         suggestions: flow.suggest(recipientEditor.activeText, flow.sheetState)
@@ -2226,7 +2368,7 @@ Item {
     // it shows another composition at once).
     function popOut(x, close = true) {
         const host = hostOf(x)
-        if (!stateOf(host) || (host !== sheet && host !== replyEditor)) return
+        if (!stateOf(host) || sends.submitting(stateOf(host).key) || (host !== sheet && host !== replyEditor)) return
         const state = Object.assign(fieldsOf(host, false), { cursor: editorOf(host).cursorPosition })
         writerOf(host).flush()
         if (host === replyEditor) {
@@ -2286,6 +2428,17 @@ Item {
         windows = windows.filter(w => w !== win)
         win.sentOutbox = outbox
     }
+    // A window closed while its send counts down or leaves: the send's pill (its time left, Undo,
+    // Z) moves to the main window. While the main window is hidden (the tray, the menu bar), a pill
+    // there would not show: the send goes on with none, and its failure still reaches the person.
+    function handOver(win) {
+        const r = sends.recordOf(win.sentOutbox)
+        const target = r ? sends.target(r) : ""
+        if ((target !== "pending" && target !== "sending") || !mainShows()) return
+        const moved = sends.moveSlot(r.key, flow)
+        if (target === "pending") showPill(moved)
+        else showToast({ message: qsTr("Sending “%1”").arg(title(moved.state)), icon: "send" })
+    }
     function finishSent(win) {
         win.sentOutbox = -1
         win.undoing = false
@@ -2303,6 +2456,7 @@ Item {
     // that cannot be saved keeps its window open and says why.
     function closeWindow(win) {
         if (win.sentOutbox >= 0) {
+            handOver(win)
             finishSent(win)
             return
         }
@@ -2337,6 +2491,9 @@ Item {
             property var toastDismiss: null
             property real toastOutbox: -1
             property var waitingToast: null
+            property bool toastClosing: false
+            property bool pillShown: false
+            property bool pillCovered: false
             // After a send from it: the Outbox Message its toast is about, while it stays; Undo
             // asked for it back (`undoing`) and the window waits for it.
             property real sentOutbox: -1
@@ -2351,14 +2508,17 @@ Item {
                 target: w.toast
                 function onActionClicked() { flow.toastActed(w) }
                 function onDismissed() { flow.toastDismissedIn(w) }
-                function onAboutToHide() { w.toastOutbox = -1 }
+                function onAboutToHide() {
+                    w.toastClosing = true
+                    flow.toastLeaves(w)
+                }
                 function onClosed() { flow.toastClosedIn(w) }
             }
             // Z undoes the send while the window shows its toast: the form has no focus then.
             Shortcut {
                 sequence: "Z"
                 enabled: w.sentOutbox >= 0 && w.undoAction !== null && w.toast.visible
-                onActivated: w.undoAction()
+                onActivated: w.undoAction("z")
             }
 
             form.status: w.state && !sender ? qsTr("Choose a From account to save and send.") : writer.failed ? writer.statusText : flow.fileStatus(w.state) || writer.statusText
@@ -2411,7 +2571,7 @@ Item {
             form.accounts: flow.senders
             form.fromAddress: flow.senderOf(w.state)?.address ?? ""
             form.recipients: w.state ? w.state.recipients : []
-            form.sending: w.state !== null && flow.sendingKey === w.state.key
+            form.sending: w.state !== null && flow.sends.submitting(w.state.key)
             form.enabled: !w.form.sending && w.sentOutbox < 0
             form.suggestions: flow.suggest(w.form.recipientEditor.activeText, w.state)
             form.onSuggestionAccepted: (index, field) => flow.acceptPerson(w, w.form.suggestions[index], field)
@@ -2438,9 +2598,10 @@ Item {
         id: quitDialog
 
         readonly property bool canSendNow: !flow.offline && flow.waiting > 0
+        readonly property int messages: flow.waiting + flow.failedCount
 
-        title: flow.outbox.length === 1 ? qsTr("1 message is waiting to be sent")
-            : flow.outbox.length > 1 ? qsTr("%1 messages are waiting to be sent").arg(flow.outbox.length)
+        title: messages === 1 ? qsTr("1 message is waiting to be sent")
+            : messages > 1 ? qsTr("%1 messages are waiting to be sent").arg(messages)
             : ""
         body: [
             flow.waiting === 0 ? ""
@@ -2468,19 +2629,26 @@ Item {
                 flow.quit()
                 return
             }
+            flow.sends.releaseQuitHolds()
             flow.failuresWhenQuitting = flow.outbox.filter(m => m.state === "failed").map(m => m.id)
             flow.sendingNow = true
             Composer.sendNow()
         }
         onAlternativeChosen: flow.quit()
         onRejected: {
+            // The countdowns go on from the second they stopped at.
+            const resumed = flow.sends.releaseQuitHolds()
             flow.restarting = false
             flow.stopQuit()
             flow.quitCancelled()
+            for (const r of resumed) flow.showPill(r)
         }
-        onClosed: if (flow.quitAfterDialog) {
-            flow.quitAfterDialog = false
-            flow.quitRequested()
+        onClosed: {
+            flow.sends.releaseQuitHolds()
+            if (flow.quitAfterDialog) {
+                flow.quitAfterDialog = false
+                flow.quitRequested()
+            }
         }
     }
 }

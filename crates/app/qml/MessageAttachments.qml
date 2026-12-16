@@ -404,8 +404,8 @@ QtObject {
                     : qsTr("Saved %1 files").arg(count)
                 root.fileToast({ message: text, action: qsTr("Show in folder") }, () => root.stack.openUrl(folder))
             }
-            onTextRead: (file, text, cut) => previewer.texts = root.stack.copyWith(previewer.texts, String(file), { text: text, cut: cut })
-            onMailRead: (file, mail) => previewer.mails = root.stack.copyWith(previewer.mails, String(file), mail !== "" ? JSON.parse(mail) : null)
+            onTextRead: (file, text, cut) => previewer.texts = root.stack.copyWith(previewer.texts, previewer.urlKey(file), { text: text, cut: cut })
+            onMailRead: (file, mail) => previewer.mails = root.stack.copyWith(previewer.mails, previewer.urlKey(file), mail !== "" ? JSON.parse(mail) : null)
             onFailed: (message, part, reason, error, retryAt) => {
                 if (message < 0) {
                     root.fileToast({ message: error, tone: "error" })

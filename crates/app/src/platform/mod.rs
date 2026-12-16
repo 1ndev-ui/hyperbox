@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::tray::{NoTray, TrayBackend};
 
+pub mod folder;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]

@@ -270,39 +270,42 @@ Item {
             easing.bezierCurve: Motion.delayed(Theme.spring.bouncy.curve, face.delay + 60 * Theme.motionScale,
                                                face.delay + (60 + Theme.spring.bouncy.duration) * Theme.motionScale)
         }
+        // The motions' values live on the face, an item: Qt 6.12.0's collector can drop what QML
+        // declares on an animation.
+        readonly property int fadeWait: planeLeaves ? 40 * Theme.motionScale : 0
+        readonly property int leaveTime: 220 * Theme.motionScale
+        readonly property var leaveCurve: [0.3, 0, 0.8, 0.15, 1, 1]
+        readonly property var bobCurve: [0.42, 0, 0.58, 1, 1, 1]
         OpacityAnimator {
             id: fadeOut
             target: face
             from: 1
             to: 0
-            readonly property int wait: face.planeLeaves ? 40 * Theme.motionScale : 0
-            duration: face.reduced ? 200 : wait + 80 * Theme.motionScale
+            duration: face.reduced ? 200 : face.fadeWait + 80 * Theme.motionScale
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: wait > 0 ? Motion.delayed(Theme.easing.linear, wait, wait + 80 * Theme.motionScale) : Theme.easing.linear
+            easing.bezierCurve: face.fadeWait > 0 ? Motion.delayed(Theme.easing.linear, face.fadeWait, face.fadeWait + 80 * Theme.motionScale)
+                                                  : Theme.easing.linear
             onFinished: face.finish()
         }
         ParallelAnimation {
             id: planeOut
-            readonly property int duration: 220 * Theme.motionScale
-            readonly property var curve: [0.3, 0, 0.8, 0.15, 1, 1]
-            XAnimator { target: planeWrap; from: 0; to: 12; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            YAnimator { target: planeWrap; from: 0; to: -9; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            RotationAnimator { target: planeWrap; from: 0; to: -6; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            OpacityAnimator { target: planeWrap; from: 1; to: 0; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
+            XAnimator { target: planeWrap; from: 0; to: 12; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            YAnimator { target: planeWrap; from: 0; to: -9; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            RotationAnimator { target: planeWrap; from: 0; to: -6; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            OpacityAnimator { target: planeWrap; from: 1; to: 0; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
         }
         // The plane bobs 1 px across and 1.5 px up and back, 1400 ms each way.
         SequentialAnimation {
             id: bob
-            readonly property var curve: [0.42, 0, 0.58, 1, 1, 1]
             running: face.bobbing && face.plane
             loops: Animation.Infinite
             ParallelAnimation {
-                XAnimator { target: planeIcon; from: 0; to: 1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
-                YAnimator { target: planeIcon; from: 0.5; to: -1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
+                XAnimator { target: planeIcon; from: 0; to: 1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
+                YAnimator { target: planeIcon; from: 0.5; to: -1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
             }
             ParallelAnimation {
-                XAnimator { target: planeIcon; from: 1; to: 0; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
-                YAnimator { target: planeIcon; from: -1; to: 0.5; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
+                XAnimator { target: planeIcon; from: 1; to: 0; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
+                YAnimator { target: planeIcon; from: -1; to: 0.5; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
             }
         }
     }

@@ -79,16 +79,9 @@ Item {
     }
 
     readonly property real sentAt: 1800000000
-    readonly property Item slot: find(card, i => i.objectName === "sendStatusSlot")
-    readonly property Item status: slot?.item ?? null
+    readonly property Item status: card.sendStatusItem
     readonly property Item plainTime: find(plain, i => i instanceof MailTimestamp)
     property var heard: []
-    Connections {
-        target: test.slot
-        function onLoaded() {
-            test.slot.item.announced.connect((text, assertive) => test.heard.push(text + (assertive ? "!" : "")))
-        }
-    }
 
     MessageCard {
         id: card
@@ -153,8 +146,10 @@ Item {
         steps: [
             { what: "a card of your own message, sending", then: () => {
                   Theme.motionScale = 1
-                  check(test.status === null, "a card with no send status makes no SendStatus")
+                  check(test.status === null && test.find(card, i => i instanceof SendStatus) === null,
+                        "a card with no send status makes no SendStatus")
                   card.sendStatus = "sending"
+                  test.status.announced.connect((text, assertive) => test.heard.push(text + (assertive ? "!" : "")))
               } },
             { what: "Sending shows and is heard once", until: () => test.status !== null && test.heard.length === 1,
               then: () => {
@@ -270,7 +265,8 @@ Item {
                   card.sendStatus = ""
               } },
             { what: "back to the time of every card", then: () => {
-                  check(test.status === null && test.plainTime.visible, "no status: the card's own time")
+                  const own = test.status.parent.children.find(i => i instanceof MailTimestamp)
+                  check(!test.status.visible && own.visible, "no status: the card's own time")
                   check(test.heard.join() === "Sending,Retrying,Sent,Not sent!,Sending", "each status was heard once, got " + test.heard)
               } },
         ]

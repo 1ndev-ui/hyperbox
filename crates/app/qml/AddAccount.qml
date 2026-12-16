@@ -1719,9 +1719,16 @@ Rectangle {
 
     // Usage data (docs/adr/0026): each setup page that shows and each problem it shows, by kind
     // only, so the drop-off between "provider chosen" and "signed in" has a reason.
-    readonly property string usageProvider: {
-        const p = profile !== "" ? profile : found?.profile ?? ""
-        return p === "google" ? "gmail" : p === "" || p === "generic" ? "imap" : p
+    readonly property string usageProvider: usageBrand(profile !== "" ? profile : found?.profile ?? "")
+    function usageBrand(p) { return p === "google" ? "gmail" : !p || p === "generic" ? "imap" : p }
+    // "Other provider" knows the account's kind (iCloud, Fastmail, Proton...) only when the
+    // address lookup answers: the first answer of the first run goes as `provider_found`.
+    property bool brandTold: false
+    onFoundChanged: {
+        if (firstRun && found && profile === "" && !brandTold) {
+            brandTold = true
+            Analytics.step("provider_found", usageBrand(found.profile))
+        }
     }
     function setupFailed(kind, side) {
         Analytics.setupFailed(step, kind, side ?? "", usageProvider, firstRun)

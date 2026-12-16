@@ -62,6 +62,15 @@ impl Worker {
         });
     }
 
+    fn send_failed(&self, outbox: OutboxId, error: &Error, retrying: bool) {
+        self.emit(Event::SendFailed {
+            account: self.account,
+            outbox,
+            error: error.clone(),
+            retrying,
+        });
+    }
+
     /// Sends the Outbox Messages that are due, oldest first. A blocked submission keeps them
     /// queued and pauses the Outbox alone (contract v14d): the mail still syncs.
     pub(crate) async fn send_due(&self) -> Result<()> {
@@ -159,6 +168,7 @@ impl Worker {
                         .call(move |s| s.queue.set_outbox_state(id, None))
                         .await?;
                     claim.settle();
+                    self.send_failed(id, &e, true);
                     self.outbox_event(id, OutboxState::Queued);
                     if self.block(Service::Submit, &e) {
                         return Ok(());
@@ -173,6 +183,7 @@ impl Worker {
                         .call(move |s| s.queue.set_outbox_state(id, Some(&text)))
                         .await?;
                     claim.settle();
+                    self.send_failed(id, &e, false);
                     self.outbox_event(id, OutboxState::Failed(reason));
                 }
             }

@@ -125,6 +125,13 @@ pub trait Platform: Sync {
         self.trim_heap();
     }
 
+    /// This process's memory in MB, as the system counts it for the person: the proportional
+    /// set (PSS) on Linux, the physical footprint (what Activity Monitor shows) on macOS. None
+    /// where the system does not tell it.
+    fn memory_mb(&self) -> Option<u64> {
+        None
+    }
+
     /// Calls `relieve` on the GUI thread when the system is short of memory, where it says so
     /// (macOS). Call once, after the QGuiApplication exists.
     fn watch_memory_pressure(&self, _relieve: extern "C" fn()) {}

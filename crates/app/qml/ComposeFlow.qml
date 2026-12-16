@@ -1529,7 +1529,8 @@ Item {
     }
 
     // One toast at a time in each slot: a new one takes the place of the last, except that a
-    // confirmation waits while an error shows. `undo`: Z runs `action`. `tone: "error"`: an action
+    // confirmation waits while an error shows. `undo`: Z runs `action("shortcut")`; the toast's
+    // button runs it with no argument. `tone: "error"`: an action
     // that did not happen. `slot`: the app's toast (the flow) or a compose window's (slotOf).
     function showToast(options, action, slot = flow) {
         const toast = slot.toast
@@ -1690,7 +1691,7 @@ Item {
         enabled: !flow.inlineEditing && !sheet.visible && !flow.menusOpen && flow.undoAction !== null && flow.toast.visible
         onActivated: {
             const action = flow.undoAction
-            action()
+            action("shortcut")
             flow.toast.close()
         }
     }
@@ -1903,16 +1904,16 @@ Item {
             if (options.at)
                 flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(options.at.getTime() / 1000, false)),
                                  icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true },
-                               () => flow.undo(outbox, slot), slot)
+                               via => flow.undo(outbox, slot, via), slot)
             else if (offline)
                 flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online").arg(flow.title(state)),
-                                 icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox, slot), slot)
+                                 icon: "clock", undo: true, outbox: outbox }, via => flow.undo(outbox, slot, via), slot)
             else if (flow.undoSeconds() === 0)
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" }, null, slot)
             else
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send", countdownTime: flow.undoSeconds() * 1000,
                                  action: qsTr("Undo"), kbd: "Z", countdown: true, undo: true, outbox: outbox },
-                               () => flow.undo(outbox, slot), slot)
+                               via => flow.undo(outbox, slot, via), slot)
         }
         // A scheduled reply that someone answered first is a draft again.
         function onRepliedFirst(outbox, subject, name) {
@@ -2084,21 +2085,26 @@ Item {
         menu.insertLink(eventType)
     }
     function shareBookingTimes(via = "palette") {
-        Analytics.count("booking_share", via)
-        if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor)
+        if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor, via)
         newMessage()
-        Qt.callLater(() => openShareTimes(sheet))
+        Qt.callLater(() => openShareTimes(sheet, via))
     }
-    function openShareTimes(editor) {
+    // `via`: the path that opened it, counted when its times go in (the draft's own when left out).
+    function openShareTimes(editor, via) {
         bookingEditor = editor
         const loader = popupsOf(editor).shareTimes
         loader.active = true
+        loader.item.via = via ?? pathOf(editor)
         loader.item.open()
     }
+    // The composer's More menu: each booking link it puts in the draft counts as a share.
     function openBookingMenu(anchor, editor) {
         bookingEditor = editor
         const menu = popupsOf(editor).bookingMenu()
-        menu.insert = text => editor.insertText(text)
+        menu.insert = text => {
+            Analytics.count("booking_share", pathOf(editor))
+            editor.insertText(text)
+        }
         menu.openFrom(anchor)
     }
     // "Send your link in a message": a new message with `text`.
@@ -2358,7 +2364,7 @@ Item {
             Shortcut {
                 sequence: "Z"
                 enabled: w.sentOutbox >= 0 && w.undoAction !== null && w.toast.visible
-                onActivated: w.undoAction()
+                onActivated: w.undoAction("shortcut")
             }
 
             form.status: w.state && !sender ? qsTr("Choose a From account to save and send.") : writer.failed ? writer.statusText : flow.fileStatus(w.state) || writer.statusText

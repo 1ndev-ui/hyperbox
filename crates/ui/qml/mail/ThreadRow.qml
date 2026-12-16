@@ -107,64 +107,25 @@ ThreadRowLayout {
         radius: Theme.radiusMd
         color: row.lifted || row.raised || row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
         StateFade on color { instant: () => row.lifted || row.raised || row.showHover || row.showActive || row.showSelected }
-        // A row that the list moves up passes over the others: 0 4px 12px -4px under its fill.
-        Loader {
-            anchors.fill: parent
-            z: -1
-            active: row.raised
-            sourceComponent: BoxShadow {
-                // A ShaderEffect resolves its shader against the file that makes it, not its own.
-                fragmentShader: Qt.resolvedUrl("../foundation/shaders/boxshadow.frag.qsb")
-                shadow: ({ x: 0, y: 4, blur: 12, spread: -4, color: Oklch.color(0, 0, 0, 0.5) })
-                radius: Theme.radiusMd
-            }
-        }
     }
 
     // The list moved the row: it slides from `dy` px away (from its old place) to its own place on
     // the smooth spring, on the render thread; the row is where the list put it all along. A row
     // that moves up is raised over the rows it passes. Reduced motion: it is in place at once.
     property bool raised: false
-    property real slideStartedAt: 0
-    property real slideFromY: 0
     function slideFrom(dy) {
-        if (Theme.motionScale === 0 || dy === 0) return
-        // A second move while one runs starts from where the row is now.
-        const now = slide.running ? Motion.value(slideFromY, 0, slide.curve, slideStartedAt, slide.duration) : 0
-        slide.stop()
-        slideFromY = dy + now
-        slideStartedAt = Date.now()
-        raised = slideFromY > 0
-        if (raised) {
-            restZ = z
-            z = 2
-        }
-        slide.start()
+        if (Theme.motionScale > 0 && dy !== 0) motionParts().slideFrom(dy)
     }
     // The row at rest at once: no slide and no status fade (a list that pools or reuses it).
     function stopSlide() {
-        slide.stop()
-        settleSlide()
-        statusFade.stop()
-        shownStatus = status
-        statusShade.opacity = 1
+        if (motion !== null) motion.stop()
     }
-    property real restZ: 0
-    function settleSlide() {
-        background.y = topInset
-        contentItem.y = topPadding
-        accountBar.y = Qt.binding(() => accountBar.restY)
-        if (raised) z = restZ
-        raised = false
-    }
-    ParallelAnimation {
-        id: slide
-        readonly property int duration: Theme.spring.smooth.duration * Theme.motionScale
-        readonly property var curve: Theme.spring.smooth.curve
-        YAnimator { target: row.background; from: row.topInset + row.slideFromY; to: row.topInset; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
-        YAnimator { target: row.contentItem; from: row.topPadding + row.slideFromY; to: row.topPadding; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
-        YAnimator { target: accountBar; from: accountBar.restY + row.slideFromY; to: accountBar.restY; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
-        onFinished: row.settleSlide()
+    // The row's motions, made the first time it slides or crossfades a send status: a list row
+    // that never does stays as light as before.
+    property Item motion: null
+    function motionParts() {
+        if (motion === null) motion = rowMotion.createObject(row)
+        return motion
     }
 
     // The Bar style: 3 px in the account's color, 8 px left of the row's fill (in the 12 px inset),
@@ -260,7 +221,6 @@ ThreadRowLayout {
 
     // The status the slot shows: during a crossfade, the one before until it has faded out.
     property string shownStatus: ""
-    readonly property var sendStatuses: ["countdown", "sending", "queued", "notSent"]
     property bool statusReady: false
     Component.onCompleted: {
         shownStatus = status
@@ -268,29 +228,10 @@ ThreadRowLayout {
     }
     onStatusChanged: {
         if (!statusReady) return
-        statusFade.stop()
-        if (!statusMotion || (!sendStatuses.includes(status) && !sendStatuses.includes(shownStatus))) {
-            shownStatus = status
-            statusShade.opacity = 1
-            return
-        }
-        statusFade.start()
-    }
-    SequentialAnimation {
-        id: statusFade
-        OpacityAnimator {
-            target: statusShade
-            from: 1
-            to: 0
-            duration: statusSlot.active ? 120 : 0
-        }
-        ScriptAction { script: row.shownStatus = row.status }
-        OpacityAnimator {
-            target: statusShade
-            from: 0
-            to: 1
-            duration: 200
-        }
+        if (motion !== null) motion.stopFade()
+        const send = s => s === "countdown" || s === "sending" || s === "queued" || s === "notSent"
+        if (statusMotion && (send(status) || send(shownStatus))) motionParts().crossfade()
+        else shownStatus = status
     }
 
     subjectItems: [
@@ -299,25 +240,14 @@ ThreadRowLayout {
             style: Theme.text.row
         },
         // .hb-thread__status: margin-right 6px; never shrinks.
-        Item {
+        Loader {
             id: statusSlot
-            readonly property bool active: ["sending", "draft", "noReply", "countdown", "queued", "notSent"].includes(row.shownStatus)
             opacity: row.textOpacity
+            active: ["sending", "draft", "noReply", "countdown", "queued", "notSent"].includes(row.shownStatus)
             visible: active
-            implicitWidth: statusContent.implicitWidth
-            implicitHeight: statusContent.implicitHeight
             Layout.rightMargin: 6
-            Item {
-                id: statusShade
-                anchors.fill: parent
-                Loader {
-                    id: statusContent
-                    anchors.verticalCenter: parent.verticalCenter
-                    active: statusSlot.active
-                    sourceComponent: ({ sending: row.live ? sending : stillSending, noReply: noReply, draft: draft,
-                                        countdown: countdown, queued: queued, notSent: notSent })[row.shownStatus] ?? null
-                }
-            }
+            sourceComponent: ({ sending: row.live ? sending : stillSending, noReply: noReply, draft: draft,
+                                countdown: countdown, queued: queued, notSent: notSent })[row.shownStatus] ?? null
         },
         Label {
             id: subjectLabel
@@ -427,6 +357,105 @@ ThreadRowLayout {
             photoSource: row.photoSource
             name: row.from
             size: row.avatarSize
+        }
+    }
+
+    Component {
+        id: rowMotion
+        Item {
+            id: parts
+
+            // The slide: from `from` px away to its place, on the smooth spring.
+            property real from: 0
+            property real startedAt: 0
+            property real restZ: 0
+            readonly property int duration: Theme.spring.smooth.duration * Theme.motionScale
+            readonly property var curve: Theme.spring.smooth.curve
+            function slideFrom(dy) {
+                // A second move while one runs starts from where the row is now.
+                const now = slide.running ? Motion.value(from, 0, curve, startedAt, duration) : 0
+                slide.stop()
+                from = dy + now
+                startedAt = Date.now()
+                raise(from > 0)
+                slide.start()
+            }
+            function raise(up) {
+                if (up && !row.raised) {
+                    restZ = row.z
+                    row.z = 2
+                } else if (!up && row.raised) {
+                    row.z = restZ
+                }
+                row.raised = up
+            }
+            function settle() {
+                row.background.y = row.topInset
+                row.contentItem.y = row.topPadding
+                accountBar.y = Qt.binding(() => accountBar.restY)
+                raise(false)
+            }
+            function stop() {
+                slide.stop()
+                settle()
+                stopFade()
+                row.shownStatus = row.status
+            }
+
+            // The status crossfade: the shown status fades out over 120 ms, then `toStatus` fades
+            // in over 200 ms.
+            property string toStatus: ""
+            function crossfade() {
+                toStatus = row.status
+                if (statusSlot.item === null) return swap()
+                fadeOut.target = statusSlot.item
+                fadeOut.restart()
+            }
+            function swap() {
+                row.shownStatus = toStatus
+                if (statusSlot.item === null) return
+                fadeIn.target = statusSlot.item
+                fadeIn.restart()
+            }
+            // A crossfade that runs ends at once, on the status it went to.
+            function stopFade() {
+                if (!fadeOut.running && !fadeIn.running) return
+                fadeOut.stop()
+                fadeIn.stop()
+                row.shownStatus = toStatus
+                if (statusSlot.item !== null) statusSlot.item.opacity = 1
+            }
+
+            ParallelAnimation {
+                id: slide
+                YAnimator { target: row.background; from: row.topInset + parts.from; to: row.topInset; duration: parts.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: parts.curve }
+                YAnimator { target: row.contentItem; from: row.topPadding + parts.from; to: row.topPadding; duration: parts.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: parts.curve }
+                YAnimator { target: accountBar; from: accountBar.restY + parts.from; to: accountBar.restY; duration: parts.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: parts.curve }
+                onFinished: parts.settle()
+            }
+            OpacityAnimator {
+                id: fadeOut
+                from: 1
+                to: 0
+                duration: 120
+                onFinished: parts.swap()
+            }
+            OpacityAnimator {
+                id: fadeIn
+                from: 0
+                to: 1
+                duration: 200
+            }
+            // A raised row passes over the others: 0 4px 12px -4px under its fill.
+            BoxShadow {
+                parent: row.background
+                z: -1
+                visible: row.raised
+                // A ShaderEffect resolves its shader against the file that makes it, not its own.
+                fragmentShader: Qt.resolvedUrl("../foundation/shaders/boxshadow.frag.qsb")
+                shadow: ({ x: 0, y: 4, blur: 12, spread: -4, color: Oklch.color(0, 0, 0, 0.5) })
+                radius: Theme.radiusMd
+            }
         }
     }
 

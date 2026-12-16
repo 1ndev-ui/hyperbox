@@ -37,17 +37,21 @@ Item {
             : named("stillSendingStatus") ? "stillSending" : spinner() ? "sending"
             : find(row, i => i.text === "Draft" && i.visible) ? "draft" : named("noReplyStatus") ? "noReply" : ""
     }
-    function runningAnimators(item) {
+    // The row's motions (made the first time it moves): every animator, or the running ones.
+    function animators(item, all) {
         const found = []
         const open = a => {
             if (a instanceof ParallelAnimation || a instanceof SequentialAnimation)
                 for (let i = 0; i < a.animations.length; i++) open(a.animations[i])
             else found.push(a)
         }
-        for (let i = 0; i < item.data.length; i++)
-            if (item.data[i] instanceof Animation && item.data[i].running) open(item.data[i])
+        const parts = item.motion
+        if (parts)
+            for (let i = 0; i < parts.data.length; i++)
+                if (parts.data[i] instanceof Animation && (all || parts.data[i].running)) open(parts.data[i])
         return found
     }
+    function runningAnimators(item) { return animators(item, false) }
 
     ThreadRow {
         id: row
@@ -84,6 +88,7 @@ Item {
         steps: [
             { what: "the countdown", then: () => {
                   Theme.motionScale = 1
+                  check(row.motion === null, "a row makes no motions before it moves")
                   row.status = "countdown"
                   row.seconds = 5
               } },
@@ -133,19 +138,34 @@ Item {
                   test.swapped = null
                   test.earlyDone = false
                   test.lateDone = false
-                  row.status = "draft"
+                  // Started around the change in this order: a frame that ends all three (a busy
+                  // machine) ends them in the order they started.
                   earlyRef.restart()
+                  row.status = "draft"
                   lateRef.restart()
                   check(test.drawn() === "countdown", "the clock stays while it fades")
-                  const fades = test.runningAnimators(row).filter(a => a instanceof OpacityAnimator)
-                  check(fades.length === 2 && fades[0].duration === 120 && fades[1].duration === 200
-                        && fades[0].to === 0 && fades[1].to === 1, "out over 120 ms, then in over 200 ms")
+                  const out = test.runningAnimators(row).filter(a => a instanceof OpacityAnimator)
+                  check(out.length === 1 && out[0].duration === 120 && out[0].to === 0, "the clock fades out over 120 ms")
+                  const fadeIn = test.animators(row, true).filter(a => a instanceof OpacityAnimator && a.to === 1)
+                  check(fadeIn.length === 1 && fadeIn[0].duration === 200 && !fadeIn[0].running, "then Draft fades in over 200 ms")
               } },
             { what: "Draft comes after the fade out", layout: false, until: () => test.swapped !== null,
               then: () => check(test.swapped.to === "draft" && test.swapped.early && !test.swapped.late,
                                 "the swap comes after 0.9 of the fade out: " + JSON.stringify(test.swapped)) },
             { what: "the fade in ends", until: () => test.runningAnimators(row).length === 0, then: () => {
                   check(test.drawn() === "draft", "Draft shows")
+                  row.status = "sending"
+                  row.status = "queued"
+              } },
+            { what: "a change during a crossfade goes on from where that one went", layout: false, then: () => {
+                  check(row.shownStatus === "sending" && test.drawn() === "sending", "the first change shows at once: " + test.drawn())
+                  const out = test.runningAnimators(row).filter(a => a instanceof OpacityAnimator)
+                  check(out.length === 1 && out[0].to === 0, "and fades out for the second")
+              } },
+            { what: "the second change lands", until: () => test.runningAnimators(row).length === 0, then: () => {
+                  check(test.drawn() === "queued", "Queued shows: " + test.drawn())
+                  row.status = "draft"
+                  check(row.motion !== null, "the row made its motions when it first needed them")
                   row.status = "noReply"
                   check(test.drawn() === "noReply", "a change between other statuses is at once")
                   row.status = "sending"

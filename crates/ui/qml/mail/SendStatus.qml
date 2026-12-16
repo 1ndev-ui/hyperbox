@@ -4,8 +4,8 @@ import Hyperbox.Ui
 // The time slot of your own message on its way (MessageCard `sendStatus`):
 //     SendStatus { status: "sending" }
 // sending and retrying: the plane and the word; queued: a clock; failed: an alert and "Not sent",
-// in danger; sent: a check in success and "Sent"; time: a MailTimestamp of `time` with the
-// `exactTime` tooltip, so at rest the slot is the card's own time.
+// in danger; sent: a check that draws itself in success, and "Sent"; time: a MailTimestamp of
+// `time` with the `exactTime` tooltip, so at rest the slot is the card's own time.
 // A change: the words before fade where they are (the plane leaves up and to the right), the new
 // words rise 3 px into place, and the slot's width follows on the smooth spring, so the buttons
 // beside it glide. That width is the one part that moves the layout on each frame; the rest runs
@@ -127,14 +127,20 @@ Item {
         height: implicitHeight
         visible: status !== ""
 
-        // The words come in after `delay` ms: they rise 3 px and fade in over 200 ms, and a check
-        // pops from 0.6 on the bouncy spring 60 ms after them. Reduced motion: a 200 ms fade.
+        // The words come in after `delay` ms: they rise 3 px and fade in over 200 ms; a check
+        // draws itself in over 240 ms with them and pops from 0.6 on the bouncy spring 60 ms after
+        // them. Reduced motion: a 200 ms fade.
         property int delay: 0
         function enter(after) {
             delay = reduced ? 0 : after * Theme.motionScale
             if (status === "") return
-            riseIn.restart()
-            if (status === "sent" && !reduced) checkPop.restart()
+            fadeIn.restart()
+            if (reduced) return
+            rise.restart()
+            if (status === "sent") {
+                check.draw(delay)
+                check.pop(delay + 60 * Theme.motionScale)
+            }
         }
         // The words fade where they are (80 ms; 40 ms later when the plane leaves), and the plane
         // flies up and to the right. Reduced motion: a 200 ms fade.
@@ -150,17 +156,17 @@ Item {
         // Every motion at its end, at once: the next change starts from rest, and a face that left
         // is empty.
         function finish() {
-            riseIn.stop()
+            fadeIn.stop()
+            rise.stop()
             fadeOut.stop()
             planeOut.stop()
-            checkPop.stop()
+            check.finish()
             opacity = 1
             lift.y = 0
             planeWrap.x = 0
             planeWrap.y = 0
             planeWrap.rotation = 0
             planeWrap.opacity = 1
-            checkWrap.scale = 1
             if (leaving) status = ""
             leaving = false
         }
@@ -214,17 +220,13 @@ Item {
                     size: 13
                     color: Theme.danger
                 }
-                Item {
-                    id: checkWrap
+                SendGlyph {
+                    id: check
                     visible: face.status === "sent"
-                    width: 13
-                    height: 13
-                    Icon {
-                        name: "check"
-                        size: 13
-                        stroke: 2
-                        color: Theme.success
-                    }
+                    name: "check"
+                    size: 13
+                    stroke: 2
+                    color: Theme.success
                 }
             }
             MailTimestamp {
@@ -241,68 +243,62 @@ Item {
             }
         }
 
-        ParallelAnimation {
-            id: riseIn
-            OpacityAnimator {
-                target: face
-                from: 0
-                to: 1
-                duration: face.reduced ? 200 : face.delay + 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: face.reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], face.delay, face.delay + 200 * Theme.motionScale)
-            }
-            YAnimator {
-                target: lift
-                from: face.reduced ? 0 : 3
-                to: 0
-                duration: face.reduced ? 200 : face.delay + 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: face.reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], face.delay, face.delay + 200 * Theme.motionScale)
-            }
-        }
-        ScaleAnimator {
-            id: checkPop
-            target: checkWrap
-            from: 0.6
+        // The motions' values live on the face, an item: Qt 6.12.0's collector can drop what QML
+        // declares on an animation.
+        readonly property int enterTime: reduced ? 200 : delay + 200 * Theme.motionScale
+        readonly property var enterCurve: reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], delay, enterTime)
+        readonly property int fadeWait: planeLeaves ? 40 * Theme.motionScale : 0
+        readonly property int leaveTime: 220 * Theme.motionScale
+        readonly property var leaveCurve: [0.3, 0, 0.8, 0.15, 1, 1]
+        readonly property var bobCurve: [0.42, 0, 0.58, 1, 1, 1]
+        OpacityAnimator {
+            id: fadeIn
+            target: face
+            from: 0
             to: 1
-            duration: face.delay + (60 + Theme.spring.bouncy.duration) * Theme.motionScale
+            duration: face.enterTime
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Motion.delayed(Theme.spring.bouncy.curve, face.delay + 60 * Theme.motionScale,
-                                               face.delay + (60 + Theme.spring.bouncy.duration) * Theme.motionScale)
+            easing.bezierCurve: face.enterCurve
+        }
+        YAnimator {
+            id: rise
+            target: lift
+            from: 3
+            to: 0
+            duration: face.enterTime
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: face.enterCurve
         }
         OpacityAnimator {
             id: fadeOut
             target: face
             from: 1
             to: 0
-            readonly property int wait: face.planeLeaves ? 40 * Theme.motionScale : 0
-            duration: face.reduced ? 200 : wait + 80 * Theme.motionScale
+            duration: face.reduced ? 200 : face.fadeWait + 80 * Theme.motionScale
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: wait > 0 ? Motion.delayed(Theme.easing.linear, wait, wait + 80 * Theme.motionScale) : Theme.easing.linear
+            easing.bezierCurve: face.fadeWait > 0 ? Motion.delayed(Theme.easing.linear, face.fadeWait, face.fadeWait + 80 * Theme.motionScale)
+                                                  : Theme.easing.linear
             onFinished: face.finish()
         }
         ParallelAnimation {
             id: planeOut
-            readonly property int duration: 220 * Theme.motionScale
-            readonly property var curve: [0.3, 0, 0.8, 0.15, 1, 1]
-            XAnimator { target: planeWrap; from: 0; to: 12; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            YAnimator { target: planeWrap; from: 0; to: -9; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            RotationAnimator { target: planeWrap; from: 0; to: -6; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
-            OpacityAnimator { target: planeWrap; from: 1; to: 0; duration: planeOut.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: planeOut.curve }
+            XAnimator { target: planeWrap; from: 0; to: 12; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            YAnimator { target: planeWrap; from: 0; to: -9; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            RotationAnimator { target: planeWrap; from: 0; to: -6; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
+            OpacityAnimator { target: planeWrap; from: 1; to: 0; duration: face.leaveTime; easing.type: Easing.BezierSpline; easing.bezierCurve: face.leaveCurve }
         }
         // The plane bobs 1 px across and 1.5 px up and back, 1400 ms each way.
         SequentialAnimation {
             id: bob
-            readonly property var curve: [0.42, 0, 0.58, 1, 1, 1]
             running: face.bobbing && face.plane
             loops: Animation.Infinite
             ParallelAnimation {
-                XAnimator { target: planeIcon; from: 0; to: 1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
-                YAnimator { target: planeIcon; from: 0.5; to: -1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
+                XAnimator { target: planeIcon; from: 0; to: 1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
+                YAnimator { target: planeIcon; from: 0.5; to: -1; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
             }
             ParallelAnimation {
-                XAnimator { target: planeIcon; from: 1; to: 0; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
-                YAnimator { target: planeIcon; from: -1; to: 0.5; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: bob.curve }
+                XAnimator { target: planeIcon; from: 1; to: 0; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
+                YAnimator { target: planeIcon; from: -1; to: 0.5; duration: 1400; easing.type: Easing.BezierSpline; easing.bezierCurve: face.bobCurve }
             }
         }
     }

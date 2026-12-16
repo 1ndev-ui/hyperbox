@@ -7,13 +7,17 @@ import "support"
 // Run by crates/app/tests/qml.rs. SendToast, a send's pill, and the Toast hooks it stands on:
 // - With `sendRecord` it has no lifetime and stays open at 0; Undo and Esc leave it open, and Esc
 //   gives the focus back. The seconds and the share left follow `countdownLeft`; the track runs
-//   by itself between ticks, holds while the pill is hovered, focused or `held`, and runs on after.
+//   by itself between ticks, holds while the pill is hovered, focused or `held`, and runs on after;
+//   a countdown held or ended before its pill opens shows where it is once the pill is laid out.
+// - A pill that lands with more time than its window (the fold's) shows the window's seconds and
+//   a full track until then.
 // - pressUndo fills the track again over 240 ms, turns the plane and fades the seconds, and ticks
 //   then move nothing; launch sends the plane off and fades the track; retext and show bring the
 //   icon back and speak once each; the window's end fades the seconds where they are.
 // - The track sits in the content layer, apart from the surface; quietOpen and quietClose have no
 //   motion, and quietOpen shows the card at full opacity after an exit; at motion scale 0 there is
 //   no track and no roll.
+// - `edge` makes a SendEdge over the whole pill, at its radius, until its light has gone.
 // - errorLine is one line, 40 px high, with no Dismiss and no width limit.
 // - With `sendRecord` false the same object is the plain Toast: its pixels in the plain, error and
 //   inverse tones equal Toast's, and it closes after duration-toast-life.
@@ -81,6 +85,23 @@ Item {
         }
     }
 
+    // Pills whose countdown holds, or ended, before they open: their track takes its place as the
+    // pill is laid out.
+    Item {
+        x: 0
+        y: 500
+        width: 600
+        height: 120
+        SendToast { id: heldEarly; message: "Sending “Car for Friday”"; icon: "send"; forceState: "hover" }
+    }
+    Item {
+        x: 600
+        y: 500
+        width: 600
+        height: 120
+        SendToast { id: endedEarly; message: "Sending “Q4 offsite”"; icon: "send" }
+    }
+
     // The same toasts, a Toast and a plain SendToast side by side, for their pixels.
     Repeater {
         id: pairs
@@ -122,6 +143,9 @@ Item {
                     most = Math.max(most, Math.abs(ia[channel](x, y) - ib[channel](x, y)))
         return most
     }
+    function edgeOf(toast) {
+        return test.find(toast.contentItem, i => i.dark !== undefined && i.capped !== undefined)
+    }
     // The track's fill, in px, read from the screen along its second row: the pixels nearer the
     // fill's color than the track's.
     function filled(toast) {
@@ -156,7 +180,7 @@ Item {
         Theme.motionScale = 1
         home.input.forceActiveFocus(Qt.TabFocusReason)
         pill.retext("Sending “Car for Friday”", "send", "Undo", "", "Z")
-        test.spoken = 0
+        check(test.spoken === 0, "a toast that does not show is heard as it opens, not as it takes its sentence")
         pill.countdownWindow = 10000
         pill.countdownLeft = 7300
         pill.sendRecord = true
@@ -169,6 +193,12 @@ Item {
         for (let i = 0; i < pairs.count; ++i) {
             pairs.itemAt(i).base.open()
             pairs.itemAt(i).send.open()
+        }
+        for (const [toast, left] of [[heldEarly, 7300], [endedEarly, 0]]) {
+            toast.countdownWindow = 10000
+            toast.countdownLeft = left
+            toast.sendRecord = true
+            toast.show()
         }
     }
 
@@ -186,7 +216,16 @@ Item {
                       pairs.itemAt(i).send.close()
                   }
               } },
-            { what: "the pill opens with its countdown", until: () => pill.opened && [0, 1, 2].every(i => !pairs.itemAt(i).base.visible && !pairs.itemAt(i).send.visible),
+            { what: "a countdown held, or ended, before its pill opened shows where it is", until: () => heldEarly.opened && endedEarly.opened,
+              then: () => {
+                  const want = 1 + 0.73 * (heldEarly.track.width - 1)
+                  check(!heldEarly.track.running && Math.abs(test.filled(heldEarly) - want) <= 1, `held at 0.73: ${test.filled(heldEarly)} px, want ${want}`)
+                  check(endedEarly.track.visible && test.filled(endedEarly) === 0, "ended: an empty track, got " + test.filled(endedEarly) + " px")
+                  heldEarly.close()
+                  endedEarly.close()
+              } },
+            { what: "the pill opens with its countdown", until: () => pill.opened && [0, 1, 2].every(i => !pairs.itemAt(i).base.visible && !pairs.itemAt(i).send.visible)
+                                                                    && !heldEarly.visible && !endedEarly.visible,
               then: () => {
                   check(!pill.timed && pill.keepOpenAtEnd && !pill.closeOnAction && !pill.escDismisses, "a send's pill has no lifetime and keeps Undo and Esc")
                   check(pill.lifetime === 10000 && Math.abs(pill.remaining - 0.73) < 1e-9 && pill.secondsLeft === 8,
@@ -281,11 +320,32 @@ Item {
                         "retext says the new sentence once, got " + (test.spoken - test.at.spoken) + ": " + test.lastSpoken)
                   check(pill.glyph.flip === 1 && pill.seconds.opacity === 1 && !pill.seconds.visible && !pill.track.visible, "the plane at rest; no seconds and no track")
                   check(pill.kbd === "" && pill.action === "", "the old action and its keys are gone")
-                  pill.countdownLeft = 1500
+                  check(test.edgeOf(pill) === null, "no edge is made before one is set")
+                  pill.edge = "sending"
+                  test.at.edgeAt = Date.now()
               } },
-            { what: "a new countdown runs", until: () => pill.track.running,
+            // An edge cleared before its light came in goes at once: it showed nothing yet.
+            { what: "the rim lights", until: () => Date.now() - test.at.edgeAt > 400,
               then: () => {
-                  check(pill.seconds.visible && pill.seconds.value === 2, "the seconds show again")
+                  const edge = test.edgeOf(pill)
+                  check(edge && edge.mode === "sending" && edge.radius === Theme.radiusXl, "the pill's edge sends, at the pill's radius")
+                  check(edge && edge.width === pill.contentItem.width && edge.height === pill.contentItem.height, "the edge is over the whole pill")
+                  check(edge && edge.parent.z > pill.contentLayer.z, "the edge is over the content")
+                  pill.edge = ""
+                  check(test.edgeOf(pill) === edge && edge.mode === "", "the edge stays while its light fades")
+              } },
+            { what: "then its edge goes", until: () => test.edgeOf(pill) === null,
+              then: () => {
+                  // The engine's window holds the fold too: the pill lands with more than its own
+                  // (here 10 s more, so a busy machine still looks while the fill waits).
+                  pill.countdownLeft = 20000
+                  test.at.time = Date.now()
+              } },
+            { what: "a new countdown lands whole", until: () => pill.track.running && Date.now() - test.at.time > 300,
+              then: () => {
+                  check(pill.remaining === 1 && pill.secondsLeft === 10 && pill.seconds.visible && pill.seconds.value === 10,
+                        `20 s left of a 10 s window shows 10 s and all of it, got ${pill.seconds.value} and ${pill.remaining}`)
+                  check(pill.track.share() === 1 && test.filled(pill) === pill.track.width, "the track stays full until the window's own time")
                   pill.launch()
                   test.reference("fade", 160, () => pill.track.fading)
                   test.reference("launch", 220, () => pill.glyph.moving)
@@ -300,7 +360,7 @@ Item {
             { what: "the window ended: the pill stays, the seconds fade where they are", until: () => !pill.track.running,
               then: () => {
                   check(pill.opened && pill.remaining === 0 && pill.secondsLeft === 0, "open at 0")
-                  check(pill.seconds.visible && pill.seconds.value === 2, "the seconds keep their room and their figure")
+                  check(pill.seconds.visible && pill.seconds.value === 10, "the seconds keep their room and their figure")
                   test.at.width = pill.width
                   pill.countdownLeft = -1
               } },

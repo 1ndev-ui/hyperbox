@@ -3,15 +3,16 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 
 // The toast of a slot that can carry a send: the app's, and each compose window's. While
-// `sendRecord` is true it is a send's pill (send.html): it has no lifetime and stays open at 0
+// `sendRecord` is true it is a send's pill (artboards SendStates): it has no lifetime and stays open at 0
 // until its host closes it, and Undo and Esc leave it open. While `countdownLeft` runs it shows
 // the seconds after the message and the undo window's track under it; a hover, the focus or
 // `held` holds them. Its send and check icons are a SendGlyph, and `edge` lights its rim. With
 // `sendRecord` false it is the plain Toast: Archived, Draft saved, errors and the update offer
 // behave as they always did.
-//     toast.retext(qsTr("Sending “%1”").arg(subject), "send", qsTr("Undo"), "", "Z")
+//     toast.message = qsTr("Sending “%1”").arg(subject); toast.icon = "send"
+//     toast.action = qsTr("Undo"); toast.kbd = "Z"
 //     toast.countdownWindow = 10000; toast.countdownLeft = left; toast.sendRecord = true
-//     toast.quietOpen()
+//     toast.quietOpen()       // or show(); retext() gives an open pill a new sentence
 // Set the countdown before the pill shows: screen readers hear its seconds as it shows.
 Toast {
     id: control
@@ -47,7 +48,7 @@ Toast {
     spoken: counting || countdown ? announce : message
 
     // The Undo, pressed whichever way (the button, Z): the button gives and comes back, the
-    // track fills again, the plane turns to point back, the seconds fade (send.html). The pill
+    // track fills again, the plane turns to point back, the seconds fade. The pill
     // then holds as it is until it shows again or takes a new sentence.
     function pressUndo() {
         parts.givenBack = true
@@ -147,6 +148,7 @@ Toast {
             style: control.messageItem.style
             color: control.messageItem.color
             text: " ·"
+            Accessible.ignored: true
         }
         CountdownSeconds {
             id: secondsItem
@@ -177,27 +179,21 @@ Toast {
         value: !control.glyphShown
     }
 
-    // The rim's light stays made until it has faded and its seal has played (`dark`). Its mode
-    // and radius are set by name, so the pill loads where SendEdge is still a bare type.
+    // The rim's light, made while it is set and until it has faded and its seal has played.
     Loader {
         id: edgeLoader
         parent: control.contentItem
         anchors.fill: parent
         z: 1
-        active: control.edge !== "" || item?.dark === false
-        sourceComponent: SendEdge {}
-    }
-    Binding {
-        target: edgeLoader.item
-        property: "mode"
-        value: control.edge
-        when: edgeLoader.item !== null
-    }
-    Binding {
-        target: edgeLoader.item
-        property: "radius"
-        value: Theme.radiusXl
-        when: edgeLoader.item !== null
+        // The light shows, or still fades out.
+        property bool lit: false
+        active: control.edge !== "" || lit
+        sourceComponent: SendEdge {
+            mode: control.edge
+            radius: Theme.radiusXl
+            onDarkChanged: edgeLoader.lit = !dark
+            Component.onCompleted: edgeLoader.lit = !dark
+        }
     }
 
     // The Undo button gives (0.94 in 70 ms) and comes back on the bouncy spring at 90 ms.

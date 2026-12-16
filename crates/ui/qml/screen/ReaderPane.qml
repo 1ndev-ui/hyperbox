@@ -166,6 +166,7 @@ ColumnLayout {
         glideMotion.start()
     }
     function stopGlide() {
+        if (!glideMotion.running) return
         glideMotion.stop()
         frame.y = 0
     }

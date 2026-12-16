@@ -49,12 +49,13 @@ Item {
         collapsedHere = false
         detailsShown = !detailsShown
     }
-    // The page's height: the one laid out before the card showed, then each measure.
-    property real knownHeight: 0
-    // A card made at its phase (a revisit) shows its note at once; later notes fade in.
+    // The page's height: the one laid out before the card showed, then each measure. Bound while
+    // the card is made, so the card takes it in its first layout, with no motion.
+    property real knownHeight: stack.pendingHeight(messageId)
+    // A card made at its phase (a revisit) shows its note at once, in its first layout; later notes
+    // fade in, and out.
     property bool made: false
     Component.onCompleted: {
-        knownHeight = stack.pendingHeight(messageId)
         shownBanner = banner
         made = true
     }
@@ -87,7 +88,7 @@ Item {
     }
 
     // The note of a card that did not go. It stays while it fades out.
-    property var shownBanner: null
+    property var shownBanner: banner
     property Item noteItem: null
     onBannerChanged: {
         if (!made) return
@@ -153,6 +154,7 @@ Item {
 
     // Until the copy is known, the menu acts on this card only: the page's text, the details and
     // the Message-ID. Then the message's own menu acts on the copy.
+    readonly property alias menu: menu
     function showMenu(anchor, x, y, keyboard, page) {
         if (copy) {
             stack.messageMenuRequested(copy, anchor, x, y, keyboard, page)

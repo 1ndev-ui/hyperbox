@@ -129,9 +129,10 @@ AppFrame {
     readonly property real threadShown: reader.shown
     readonly property var thread: reader.json.length > 0 && reader.shown === currentThread ? JSON.parse(reader.json) : null
     // The thread's messages, and those the reader shows: a server copy of a draft that shows as
-    // its own line or box is left out (artboard ThreadDraft).
+    // its own line or box is left out (artboard ThreadDraft), and so are the copy and the mirror
+    // of your own message on its way, which its outgoing card shows (SendTracker.shownMessages).
     readonly property var allMessages: thread ? thread.messages : []
-    readonly property var messages: allMessages.filter(m => !compose.coversDraft(m))
+    readonly property var messages: compose.sends.shownMessages.filter(m => !compose.coversDraft(m))
     // The newest message that is not a draft: what Reply and the reply bar answer.
     readonly property var newestSent: {
         for (let i = messages.length - 1; i >= 0; --i)
@@ -527,18 +528,18 @@ AppFrame {
             const accounts = root.accounts
             return accounts.length ? JSON.parse(Composer.internalDomains(root.internalDomainsText)) : []
         }
-        canReplyAllTo: id => stack.byId[id]?.can_reply_all === true
-        canReplyListTo: id => stack.byId[id]?.can_reply_list === true
+        canReplyAllTo: id => stack.messageOf(id)?.can_reply_all === true
+        canReplyListTo: id => stack.messageOf(id)?.can_reply_list === true
         workspaceActive: root.mailContentActive
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || stack.senderOpen
         parent: root
         threadId: root.currentThread
         showDraftThread: (account, thread) => root.showDraftThread(account, thread)
         message: root.newestSent?.id ?? -1
-        threadMessages: root.allMessages.map(m => m.id)
+        threadMessages: root.allMessages.map(m => m.id).concat(stack.outgoing.map(o => o.messageId))
         keyTarget: () => stack.keyTarget()
         selectionOf: (id, done) => stack.selectionIn(id, done)
-        senderName: id => (stack.byId[id]?.from ?? "").split(" ")[0]
+        senderName: id => (stack.messageOf(id)?.from ?? "").split(" ")[0]
         forwardedOf: id => stack.forwardedOf(id)
         forwardBlocked: id => stack.forwardBlocked(id)
         onReplyLeft: id => stack.focusReplyButton(id)
@@ -547,6 +548,13 @@ AppFrame {
         replyEditor: stack.replyEditor
         toast: toast
     }
+    // send-lane card begin
+    // The sends follow the thread on screen: its messages (each reply's copy and mirror), and the
+    // reader that reads each reply's preview.
+    Binding { target: compose.sends; property: "messages"; value: root.allMessages }
+    Binding { target: compose.sends; property: "thread"; value: root.currentThread }
+    Binding { target: compose.sends; property: "reader"; value: reader }
+    // send-lane card end
     // The thread that Undo of Send and archive brings back: its row opens when it is in the list
     // again (not pendingThread: the row's insert moves the cursor, which clears that).
     property real unarchived: -1
@@ -566,12 +574,12 @@ AppFrame {
     Binding {
         target: stack.replyEditor
         property: "canReplyAll"
-        value: compose.replying ? stack.byId[compose.replyMessage]?.can_reply_all === true : root.newestCanReplyAll
+        value: compose.replying ? stack.messageOf(compose.replyMessage)?.can_reply_all === true : root.newestCanReplyAll
     }
     Binding {
         target: stack.replyEditor
         property: "canReplyList"
-        value: compose.replying && stack.byId[compose.replyMessage]?.can_reply_list === true
+        value: compose.replying && stack.messageOf(compose.replyMessage)?.can_reply_list === true
     }
 
     // The mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`
@@ -2093,6 +2101,13 @@ AppFrame {
             onUnfolded: fold => pane.hold(fold)
             onSenderSearchRequested: address => root.searchSender(address)
             onSenderComposeRequested: address => compose.newMessageTo(address)
+            // send-lane card begin
+            outgoing: compose.sends.outgoingFor(root.threadShown)
+            sends: compose.sends
+            onSendRetryRequested: outbox => compose.retrySend(outbox)
+            onSendEditRequested: outbox => compose.undo(outbox, compose, "card")
+            onAccountRequested: account => root.openAccountSettings(account)
+            // send-lane card end
             Layout.fillWidth: true
             messages: root.messages
             accountId: root.thread?.account.id ?? -1
@@ -2125,31 +2140,117 @@ AppFrame {
             id: desktopFiles
             onLaunchFailed: (file, folder) => Qt.openUrlExternally(folder ? String(file).replace(/\/[^/]*$/, "") : file)
         }
-        // One reply box per thread: the bar hides while the thread has a box, a reply draft or a draft card.
-        ReplyBar {
+        // One reply box per thread: the bar hides while the thread has a box, a reply draft or a
+        // draft card, and while a reply of yours there has not settled: it comes back once the
+        // reply has left.
+        // send-lane card begin
+        Item {
+            id: replyBarSlot
             readonly property bool wanted: root.thread !== null && !compose.replying && compose.replyLine === null
-                && !stack.messages.some(m => m.draft)
-            // It fades out while the reply box opens in the card above, and in when the box
-            // closes. A fade both ways: `wanted` can be true for a moment while the box moves to
-            // a draft line, and an instant fade-in would flash the bar.
-            opacity: wanted ? 1 : 0
-            visible: opacity > 0
-            enabled: wanted
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Theme.fade(Theme.duration.exit)
-                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
-                }
+                && !stack.messages.some(m => m.draft) && !compose.sends.holdsReplyBar(root.currentThread)
+            // The bar answers your own message on its way when it is the thread's newest, else the
+            // newest message that is no draft. It names who the reply goes to: the sender, or the
+            // first recipient of your own message.
+            readonly property var replyTargetView: {
+                const newest = stack.items[stack.items.length - 1]
+                const own = newest?.kind === "outgoing" ? stack.messageOf(compose.sends.replyTarget(root.currentThread)) : null
+                return own ?? root.newestSent
+            }
+            readonly property string name: {
+                const m = replyTargetView
+                if (!m) return ""
+                const to = m.to?.[0]
+                const who = m.from !== "You" ? m.from : to ? (to.name || to.email.split("@")[0]) : ""
+                return who.split(" ")[0]
             }
             Layout.fillWidth: true
             Layout.topMargin: 6
-            name: root.newestSent?.from.split(" ")[0] ?? ""
-            canReplyAll: root.newestCanReplyAll
-            replyAllFirst: root.defaultReplyAll
-            forwardOffline: root.newestSent !== null && stack.forwardBlocked(root.newestSent.id) !== ""
-            onReplyClicked: compose.reply(false)
-            onReplyAllClicked: compose.reply(true)
-            onForwardClicked: compose.forward()
+            implicitHeight: bar.implicitHeight
+            visible: shown
+            // In the layout from its entrance until its exit's fade ends.
+            property bool shown: false
+            // The thread the bar last came in with. Back in the same thread (a box closed, a reply
+            // settled), it comes in with its own motion; in a thread that opens, the reader places
+            // it with the thread.
+            property real barThread: -1
+            Component.onCompleted: {
+                shown = wanted
+                bar.opacity = wanted ? 1 : 0
+                if (wanted) barThread = root.currentThread
+            }
+            onWantedChanged: wanted ? enter() : leave()
+            // It takes its place at once, and its look rises in; it fades out before it leaves its
+            // place. A fade both ways: `wanted` can be true for a moment while the box moves to a
+            // draft line. The reader keeps its place, and a reader at its end takes the new end with a
+            // glide, so the bar shows.
+            function enter() {
+                exitFade.stop()
+                const again = barThread === root.currentThread
+                barThread = root.currentThread
+                const f = pane.flickable
+                keepEnd = again && f.atYEnd
+                if (again) pane.stay()
+                shown = true
+                if (!again) entranceFade.restart()
+                else if (Theme.motionScale === 0) reducedEntrance.restart()
+                else entrance.restart()
+            }
+            function leave() {
+                entrance.stop()
+                entranceFade.stop()
+                reducedEntrance.stop()
+                keepEnd = false
+                exitFade.restart()
+            }
+            property bool keepEnd: false
+            Connections {
+                target: replyBarSlot.keepEnd ? pane.flickable : null
+                function onContentHeightChanged() {
+                    replyBarSlot.keepEnd = false
+                    const f = pane.flickable
+                    const end = Math.max(f.originY, f.originY + f.contentHeight - f.height)
+                    const by = end - f.contentY
+                    if (by <= 0) return
+                    f.contentY = end
+                    pane.glide(by, Theme.spring.snappy.curve, Theme.spring.snappy.duration * Theme.motionScale)
+                }
+            }
+            ParallelAnimation {
+                id: entrance
+                OpacityAnimator {
+                    target: bar; from: 0; to: 1; duration: Theme.spring.snappy.duration
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spring.snappy.curve
+                }
+                YAnimator {
+                    target: bar; from: 4; to: 0; duration: Theme.spring.snappy.duration
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spring.snappy.curve
+                }
+            }
+            OpacityAnimator { id: reducedEntrance; target: bar; from: 0; to: 1; duration: 200 }
+            OpacityAnimator {
+                id: entranceFade
+                target: bar; from: 0; to: 1; duration: Theme.fade(Theme.duration.exit)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+            }
+            NumberAnimation {
+                id: exitFade
+                target: bar; property: "opacity"; to: 0; duration: Theme.fade(Theme.duration.exit)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+                onFinished: replyBarSlot.shown = false
+            }
+            ReplyBar {
+                id: bar
+                width: parent.width
+                enabled: replyBarSlot.wanted
+                name: replyBarSlot.name
+                canReplyAll: replyBarSlot.replyTargetView?.can_reply_all === true
+                replyAllFirst: root.defaultReplyAll
+                forwardOffline: replyBarSlot.replyTargetView !== null && stack.forwardBlocked(replyBarSlot.replyTargetView.id) !== ""
+                onReplyClicked: compose.reply(false)
+                onReplyAllClicked: compose.reply(true)
+                onForwardClicked: compose.forward()
+            }
         }
+        // send-lane card end
     }
 }

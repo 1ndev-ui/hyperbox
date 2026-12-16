@@ -608,6 +608,9 @@ AppFrame {
             && root.folder === "" && !inbox.searching && (!root.compact || root.page > 0)
     }
     readonly property alias nav: sidebarState.nav
+    // The sidebar's Outbox: its rows, but a send that counts down or leaves shows itself, not
+    // here. A failed or queued one stays.
+    readonly property var sidebarOutbox: Object.assign({}, nav.outbox, { count: Math.max(0, compose.outbox.length - compose.sends.quietCount) })
     // One account only (S8): its mailboxes are the top section, and "Unified Inbox" never shows.
     readonly property bool singleAccount: nav.accounts.length === 1
     // The account the list shows, or null for all accounts.
@@ -1217,7 +1220,7 @@ AppFrame {
                 selectedKey: root.mailbox
                 selectedFolder: root.folder
                 unified: root.newTotal
-                outbox: root.nav.outbox
+                outbox: root.sidebarOutbox
                 // The header gives up its space as the account name flies to the list.
                 headerReveal: root.docked && root.scopeFlightNeeded ? dockMotion.progress : 1
                 titleHidden: scopeFlight.visible
@@ -1374,7 +1377,7 @@ AppFrame {
                 selectedKey: root.mailbox
                 selectedFolder: root.folder
                 unified: root.newTotal
-                outbox: root.nav.outbox
+                outbox: root.sidebarOutbox
                 onComposeClicked: { overlay.finishChoice(); root.compose.newMessage("sidebar") }
                 onMailboxActivated: (account, key, folderName) => { overlay.finishChoice(); root.go(account, key, folderName) }
                 onAccountToggled: (index, open) => root.setOpen(root.nav.accounts[index].id, open)
@@ -1972,7 +1975,7 @@ AppFrame {
         message: root.outboxMessage
         account: root.accounts.find(a => a.id === message?.account) ?? null
         waiting: outboxRows.signIn.includes(message?.account ?? -1)
-        onEditClicked: root.compose.undo(message.id, root.compose, "button")
+        onEditClicked: root.compose.undo(message.id, root.compose, "outbox")
         onDeleteClicked: root.compose.deleteOutbox(message.id)
         onRetryClicked: Composer.retry(message.id)
         onSendNowClicked: {

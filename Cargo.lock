@@ -1714,6 +1714,7 @@ dependencies = [
  "lol_html",
  "reqwest",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1726,6 +1727,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "wiremock",
  "x11rb",
+ "zip",
 ]
 
 [[package]]

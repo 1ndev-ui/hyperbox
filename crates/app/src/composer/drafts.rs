@@ -249,7 +249,7 @@ impl Worker {
                         .filter(|(id, _)| id == &key)
                         .map(|(_, d)| d.clone());
                     let files =
-                        draft_files::selection(s, &key, &mut state, original.as_ref()).await?;
+                        draft_files::selection(s, &key, &mut state, original.as_ref(), qt).await?;
                     let draft = prepare(s, key.clone(), revision, state).await?;
                     if let Some(files) = files {
                         s.engine
@@ -261,10 +261,10 @@ impl Worker {
                                 QString::from(id),
                                 revision,
                                 QString::from(
-                                    json!({"attachments": files.metadata, "inlineFiles": files.inline})
+                                    json!({"attachments": files.metadata, "inlineFiles": files.inline, "warning": files.warnings.join(". ")})
                                         .to_string(),
                                 ),
-                                QString::from(files.notices.join(" ")),
+                                QString::from(files.notices.join(". ")),
                             )
                         });
                     } else {

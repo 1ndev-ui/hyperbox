@@ -160,6 +160,20 @@ The build jobs run on `${{ vars.RUNNER_X64 || 'ubuntu-latest' }}` and `${{ vars.
 
 The build runs in its own Ubuntu 22.04 container, so the runner's Ubuntu version does not change the files. Remove the variables to go back to GitHub's runners.
 
+### The Mac mini runner
+
+The macOS job runs on the Mac mini when the repo variable `RUNNER_MACOS_ARM64` is `hyperbox-mac` (without it, on GitHub's `macos-15`). A GitHub Mac often waits 5 to 10 minutes in the queue, and each run downloads Qt and the tools again; on the Mac mini, the job starts at once, and these stay between runs:
+
+- the target folder, `~/hyperbox-target/qt-<Qt version>` (outside the checkout, which the checkout cleans; a new Qt version starts a new folder, because cargo does not compile cxx-qt's C++ again when Qt changes),
+- Qt in `~/Qt/<version>/macos` (aqtinstall, on the first run with that version),
+- dmgbuild in `~/.venvs/dmgbuild`, vpk in `~/.dotnet/tools`, sccache's local cache (the GitHub cache is off there).
+
+The signing keychain of a run is deleted at its end. The setup on the Mac:
+
+- The runner runs as the owner's account `ctomac`, in its GUI session (a Mac runner needs a window server: the smoke check starts the app for 8 s, and its window shows on the Mac's screen). It is in `~/actions-runner` (name `mac-mini`, label `hyperbox-mac`), a launch agent that `./svc.sh install` made: it starts at login (the Mac logs in by itself), and `./svc.sh status`, `stop`, `start` manage it. Its logs are in `~/Library/Logs/actions.runner.daedlock-hyperbox.mac-mini/`.
+- A job runs with the owner's files, keys and sign-ins. Only the release workflow names `hyperbox-mac`, and pull requests from forks wait for the owner's approval before any workflow runs (Settings → Actions → "Require approval for all outside collaborators"), so only code the owner merged runs there. The plan is to move the runner into a Tart macOS VM (a VM for each job, as GitHub does), which takes the owner's account out of reach.
+- To go back to GitHub's Macs, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
+
 Caches keep a release run from compiling everything again:
 
 - **The build image** (Ubuntu 22.04, Qt, linuxdeploy, vpk with .NET; `packaging/appimage/Dockerfile`) is in GHCR: `ghcr.io/daedlock/hyperbox-build:<qt-version>-<arch>-<Dockerfile hash>`. A run pulls it; only a changed Dockerfile builds and pushes a new tag (once for each architecture). vpk and .NET are in the image, so no run downloads them.

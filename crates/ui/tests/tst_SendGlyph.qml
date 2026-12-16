@@ -89,7 +89,7 @@ Item {
         x: 10
         y: 50
         spacing: 9
-        // send.html's Undo: scaleX(-1) translateX(2px) about the icon's center.
+        // The Undo's mirror, as the design draws it: scaleX(-1) translateX(2px) about the center.
         Icon {
             id: mirrored
             name: "send"
@@ -157,7 +157,7 @@ Item {
                   check(plainCheck.drawn > 100 && plainCheck.flip === 1, "rest() shows it whole, pointing forward")
                   check(test.worst(iconCheck, plainCheck) <= 2, "and as the Icon again")
                   const off = test.worst(mirrored, flipped, (x, y) => test.nearCorner(14 - x, y))
-                  check(off <= 2, "flip -1 is send.html's mirror, scaleX(-1) translateX(2px), away from the corners, off by " + off)
+                  check(off <= 2, "flip -1 is the design's mirror, scaleX(-1) translateX(2px), away from the corners, off by " + off)
                   Theme.motionScale = 1
                   drawing.draw(0)
                   test.reference("draw", 240, drawing)

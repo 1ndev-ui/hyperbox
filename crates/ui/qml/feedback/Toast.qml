@@ -60,7 +60,7 @@ T.Popup {
     // False: Esc gives the focus back and the toast stays where it is.
     property bool escDismisses: true
     // The error tone as a send's pill shows it: one line, 40 px high, centered, with no Dismiss and
-    // no width limit (send.html).
+    // no width limit (artboards SendStates).
     property bool errorLine: false
     // False hides the card's surface (fill, shadow, ring), so a motion can draw one in its place;
     // the content stays.
@@ -122,7 +122,7 @@ T.Popup {
         announced(spoken)
     }
     // A new sentence in place, as the toast shows (the time goes on): screen readers hear it once,
-    // an error at once.
+    // an error at once. A toast that does not show is heard as it opens.
     function retext(message, icon, action, tone, kbd) {
         control.message = message
         control.icon = icon ?? "check"
@@ -130,8 +130,10 @@ T.Popup {
         control.tone = tone ?? ""
         control.kbd = kbd ?? ""
         card.Accessible.name = spoken
-        card.Accessible.announce(spoken, error ? Accessible.Assertive : Accessible.Polite)
-        announced(spoken)
+        if (visible) {
+            card.Accessible.announce(spoken, error ? Accessible.Assertive : Accessible.Polite)
+            announced(spoken)
+        }
         retexted()
     }
 

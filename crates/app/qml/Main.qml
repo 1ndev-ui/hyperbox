@@ -761,13 +761,6 @@ Window {
         }
     }
 
-    // Under the app: the window buttons' room and the top edge that moves the window.
-    WindowChrome {
-        id: chrome
-        content: window.contentItem
-        active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
-    }
-
     // A theme change fades the old frame out over the new colors.
     ThemeStage {
         id: stage
@@ -1045,6 +1038,16 @@ Window {
                 }
             }
         }
+    }
+
+    // Under the app (z), so it takes only the presses that no control takes: the window
+    // buttons' room and the top edge that moves the window. Declared after the stage, which
+    // stays the window's first child.
+    WindowChrome {
+        id: chrome
+        z: -1
+        content: window.contentItem
+        active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
     }
 
     // The one entry for every explicit quit: Ctrl Q, the app menu's Quit (macOS), the tray's

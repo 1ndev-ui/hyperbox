@@ -463,7 +463,7 @@ mod tests {
             in_sent: false,
             ..landed(40, "c1@example.org")
         };
-        let noted = outcomes.note_copies(ACCOUNT, &[elsewhere.clone()], own);
+        let noted = outcomes.note_copies(ACCOUNT, std::slice::from_ref(&elsewhere), own);
         assert_eq!(noted.len(), 1);
         assert_eq!(
             copies(&outcomes),
@@ -499,7 +499,7 @@ mod tests {
         };
         assert!(
             outcomes
-                .note_copies(ACCOUNT, &[hidden.clone()], own)
+                .note_copies(ACCOUNT, std::slice::from_ref(&hidden), own)
                 .is_empty()
         );
         let in_sent = Landed {
@@ -615,7 +615,12 @@ mod tests {
             body_missing: true,
             ..landed(40, "c1@example.org")
         };
-        assert_eq!(outcomes.note_copies(ACCOUNT, &[copy.clone()], own).len(), 1);
+        assert_eq!(
+            outcomes
+                .note_copies(ACCOUNT, std::slice::from_ref(&copy), own)
+                .len(),
+            1
+        );
         let again = outcomes.note_copies(ACCOUNT, &[copy], own);
         assert_eq!(again.len(), 1, "told again");
         assert!(again[0].1.body_missing);

@@ -561,6 +561,9 @@ fn search(text: &str) -> hyperbox_core::contract::Result<Query> {
     Ok(query)
 }
 
+/// By Thread of a send on its way: its row as the store lists it, and its Messages.
+type SendingRead = HashMap<ThreadId, (Option<ThreadRow>, Vec<Listed>)>;
+
 /// What a read finds of the Threads `ids` of your sends on their way, in the view of `query`:
 /// each Thread's row (the one in `page`, else the store's when the view holds the Thread) and,
 /// for a Thread the view holds, its Messages.
@@ -570,7 +573,7 @@ fn read_sending(
     ids: &[ThreadId],
     page: &[ThreadRow],
     pinned: &HashMap<ThreadId, i64>,
-) -> hyperbox_core::contract::Result<HashMap<ThreadId, (Option<ThreadRow>, Vec<Listed>)>> {
+) -> hyperbox_core::contract::Result<SendingRead> {
     let mut read = HashMap::new();
     if ids.is_empty() {
         return Ok(read);
@@ -609,7 +612,7 @@ fn read_sending(
 /// What `read_sending` found, with each row as the list shows it.
 fn sending_threads(
     s: &Service,
-    read: HashMap<ThreadId, (Option<ThreadRow>, Vec<Listed>)>,
+    read: SendingRead,
     pinned: &HashSet<ThreadId>,
 ) -> HashMap<ThreadId, SendingThread> {
     (read.into_iter())

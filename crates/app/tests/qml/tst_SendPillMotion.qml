@@ -111,7 +111,7 @@ Item {
         onLanded: (key, step) => test.landings = test.landings.concat([key + " " + step])
     }
 
-    // A compose window's slot and its own part.
+    // A compose window's slot and its own part. It shows for its own steps only.
     Window {
         id: win
         readonly property var toast: winPill
@@ -121,7 +121,6 @@ Item {
         property var undoAction: null
         width: 520
         height: 400
-        visible: true
         color: Theme.surfaceRaised
         Item {
             anchors.fill: parent
@@ -139,6 +138,7 @@ Item {
     }
 
     property var landings: []
+    property real resizedAt: 0
     property int spoken: 0
     property string lastSpoken
     // The landings and words before a step.
@@ -211,9 +211,9 @@ Item {
         windows: [win]
         timeout: 5000
         steps: [
-            { what: "the countdown pill comes in", until: () => win.visible && motion.parent !== test, then: () => {
+            { what: "the countdown pill comes in", until: () => motion.parent === motion.overlay, then: () => {
                 Theme.motionScale = 1
-                check(motion.parent === motion.overlay && winMotion.parent === winMotion.overlay && motion.overlay !== winMotion.overlay,
+                check(winMotion.parent === winMotion.overlay && motion.overlay !== winMotion.overlay,
                       "each part sits over the toasts of its own window")
                 test.mark()
                 test.reference("enter", Theme.spring.snappy.duration, () => motion.busy)
@@ -299,6 +299,7 @@ Item {
             { what: "it leaves in 160 ms", until: () => test.landedSince().length > 0 && test.timed("leave"), then: () => {
                 check(test.onTime("leave"), `160 ms: ${test.early.leave} ${test.late.leave}`)
                 check(!pill.visible && JSON.stringify(test.landedSince()) === '["1 leave"]', "closed, one landing")
+                check(pill.edge === "", "the rim's light went with the pill")
                 test.mark()
                 motion.queuedPill(test.send, pill)
             } },
@@ -314,11 +315,12 @@ Item {
                 check(test.onTime("removed"), `200 ms: ${test.early.removed} ${test.late.removed}`)
                 check(!pill.visible, "closed")
                 test.mark()
+                // The pointer is on the pill as it comes.
+                pill.forceState = "hover"
                 motion.sentPill(test.other, pill)
             } },
             { what: "a Sent pill that came in", until: () => test.landedSince().length > 0, then: () => {
                 check(pill.message === "Sent “Q4 offsite”" && pill.visible, "Sent for the other send")
-                pill.forceState = "hover"
             } },
             { what: "a hover holds the Sent pill", timeout: 4000, until: () => driver.waited >= 2800, then: () => {
                 check(pill.visible && !motion.busy, "it stays while the pointer is on it")
@@ -372,6 +374,9 @@ Item {
                 Theme.motionScale = 1
                 motion.jump(test.send, pill, "removed")
                 check(!pill.visible, "jump to removed closes the pill")
+                win.visible = true
+            } },
+            { what: "the compose window shows", until: () => win.visible && win.width === 520, then: () => {
                 test.mark()
                 winMotion.enter(test.windowSend, winPill)
             } },
@@ -395,16 +400,24 @@ Item {
             } },
             { what: "the window pill closed", until: () => !winPill.visible, then: () => {
                 test.mark()
+                // A slow entrance (2 s), so a landing at the resize is not its end.
+                Theme.motionScale = 4
                 winMotion.enter(test.windowSend, winPill)
             } },
             { what: "a resize ends the window part's step", layout: false, until: () => winPill.visible && winMotion.busy, then: () => {
+                test.resizedAt = Date.now()
                 win.width = 560
-                check(JSON.stringify(test.landedSince()) === '["3 enter"]', "it lands at once: " + test.landedSince())
+            } },
+            { what: "it lands at the resize", until: () => test.landedSince().length > 0, then: () => {
+                check(Date.now() - test.resizedAt < 1000, "at the resize, not at the entrance's end: " + (Date.now() - test.resizedAt) + " ms")
+                check(JSON.stringify(test.landedSince()) === '["3 enter"]', "one landing: " + test.landedSince())
                 check(!winMotion.busy && winPill.contentItem.opacity === 1 && winPill.contentItem.y === 0, "at rest")
+                Theme.motionScale = 1
                 winPill.close()
             } },
             { what: "nothing runs at the end", until: () => !winPill.visible && !pill.visible, then: () => {
                 check(test.moving(motion).length === 0 && test.moving(winMotion).length === 0, "no motion left")
+                win.visible = false
             } },
         ]
     }

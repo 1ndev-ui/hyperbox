@@ -57,6 +57,8 @@ Item {
     property bool acting: false
     // The step whose motion runs: an animator that was stopped can still report its end, late.
     property var moving: null
+    // The toast whose rim this part lit: the light goes when that toast closes, whoever closes it.
+    property var litToast: null
 
     readonly property real dpr: Window.window?.devicePixelRatio ?? 1
     readonly property bool motion: Theme.motionScale > 0
@@ -364,7 +366,10 @@ Item {
         const life = s.target === "delivered" ? sentLife : s.target === "queued" ? queuedLife : 0
         if (life > 0) hold(s, life - (Date.now() - s.since))
     }
-    function setEdge(toast, mode) { toast.edge = mode }
+    function setEdge(toast, mode) {
+        toast.edge = mode
+        litToast = mode !== "" ? toast : null
+    }
     function hold(s, ms) {
         held = { record: s.record, slot: s.slot, toast: s.toast }
         heldLeft = Math.max(0, ms)
@@ -412,6 +417,14 @@ Item {
             else root.runHold()
         }
         function onVisibleChanged() { if (root.held && !root.held.toast.visible) root.stopHold() }
+    }
+    Connections {
+        target: root.litToast
+        function onClosed() {
+            const toast = root.litToast
+            root.litToast = null
+            toast.edge = ""
+        }
     }
     Connections {
         target: root.held?.slot ?? null

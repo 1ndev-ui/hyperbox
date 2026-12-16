@@ -17,6 +17,10 @@ import Hyperbox.Ui
 // Outbox and drafts: `status: "sending" | "failed" | "waiting" | "draft"`; `waiting`: the
 // account needs sign-in before it sends. `noReply`: a "Remind me if no reply" reminder brought
 // the thread back; "No reply yet" in warning leads the subject.
+// Your own reply on its way (ListPane `sendRows`): `countdown` (a clock and the `seconds` left),
+// `sending`, `queued` (a clock) and `notSent` (an alert, in danger). Screen readers hear one fixed
+// word for each, never the seconds. `statusMotion` crossfades a change from or to one of them, and
+// `slideFrom(dy)` draws the row from where it was when the list moved it.
 ThreadRowLayout {
     id: row
 
@@ -45,8 +49,14 @@ ThreadRowLayout {
     property bool starred: false
     // The list is in multi-select: the lead column shows a checkbox, and `checked` selects.
     property bool multiselect: false
-    // "" | sending | failed | waiting | draft | noReply
+    // "" | sending | failed | waiting | draft | noReply | countdown | queued | notSent
     property string status: ""
+    // countdown: the seconds left; below 0 once the time is up (the clock alone).
+    property int seconds: -1
+    // sending: false draws a still send glyph in place of the spinner (the light's loop is capped).
+    property bool live: true
+    // A change from or to a send status crossfades: out over 120 ms, then in over 200 ms.
+    property bool statusMotion: false
     // The keyboard cursor while multi-selecting.
     property bool focused: false
     // Every row is from one account: the mark keeps its space but hides.
@@ -87,26 +97,87 @@ ThreadRowLayout {
     focusPolicy: Qt.NoFocus // the list holds focus; rows are options of its listbox
     Accessible.role: Accessible.ListItem
     Accessible.name: (unread ? qsTr("Unread. ") : "") + row.from + ", " + row.subject
-        + (status === "failed" ? qsTr(". Not sent") : status === "sending" ? qsTr(". Sending") : status === "draft" ? qsTr(". Draft")
+        + (status === "failed" || status === "notSent" ? qsTr(". Not sent") : status === "sending" ? qsTr(". Sending")
+            : status === "countdown" ? qsTr(". Sending soon") : status === "queued" ? qsTr(". Queued") : status === "draft" ? qsTr(". Draft")
             : status === "waiting" ? qsTr(". Waiting for sign-in") : status === "noReply" ? qsTr(". No reply yet") : "")
     Accessible.description: row.exactTime
     Accessible.selected: multiselect ? checked : highlighted
 
     background: Rectangle {
         radius: Theme.radiusMd
-        color: row.lifted || row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
-        StateFade on color { instant: () => row.lifted || row.showHover || row.showActive || row.showSelected }
+        color: row.lifted || row.raised || row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
+        StateFade on color { instant: () => row.lifted || row.raised || row.showHover || row.showActive || row.showSelected }
+        // A row that the list moves up passes over the others: 0 4px 12px -4px under its fill.
+        Loader {
+            anchors.fill: parent
+            z: -1
+            active: row.raised
+            sourceComponent: BoxShadow {
+                // A ShaderEffect resolves its shader against the file that makes it, not its own.
+                fragmentShader: Qt.resolvedUrl("../foundation/shaders/boxshadow.frag.qsb")
+                shadow: ({ x: 0, y: 4, blur: 12, spread: -4, color: Oklch.color(0, 0, 0, 0.5) })
+                radius: Theme.radiusMd
+            }
+        }
+    }
+
+    // The list moved the row: it slides from `dy` px away (from its old place) to its own place on
+    // the smooth spring, on the render thread; the row is where the list put it all along. A row
+    // that moves up is raised over the rows it passes. Reduced motion: it is in place at once.
+    property bool raised: false
+    property real slideStartedAt: 0
+    property real slideFromY: 0
+    function slideFrom(dy) {
+        if (Theme.motionScale === 0 || dy === 0) return
+        // A second move while one runs starts from where the row is now.
+        const now = slide.running ? Motion.value(slideFromY, 0, slide.curve, slideStartedAt, slide.duration) : 0
+        slide.stop()
+        slideFromY = dy + now
+        slideStartedAt = Date.now()
+        raised = slideFromY > 0
+        if (raised) {
+            restZ = z
+            z = 2
+        }
+        slide.start()
+    }
+    // The row at rest at once: no slide and no status fade (a list that pools or reuses it).
+    function stopSlide() {
+        slide.stop()
+        settleSlide()
+        statusFade.stop()
+        shownStatus = status
+        statusShade.opacity = 1
+    }
+    property real restZ: 0
+    function settleSlide() {
+        background.y = topInset
+        contentItem.y = topPadding
+        accountBar.y = Qt.binding(() => accountBar.restY)
+        if (raised) z = restZ
+        raised = false
+    }
+    ParallelAnimation {
+        id: slide
+        readonly property int duration: Theme.spring.smooth.duration * Theme.motionScale
+        readonly property var curve: Theme.spring.smooth.curve
+        YAnimator { target: row.background; from: row.topInset + row.slideFromY; to: row.topInset; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
+        YAnimator { target: row.contentItem; from: row.topPadding + row.slideFromY; to: row.topPadding; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
+        YAnimator { target: accountBar; from: accountBar.restY + row.slideFromY; to: accountBar.restY; duration: slide.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: slide.curve }
+        onFinished: row.settleSlide()
     }
 
     // The Bar style: 3 px in the account's color, 8 px left of the row's fill (in the 12 px inset),
     // 7 px from the top and bottom (10 px in Comfortable). Hover, selection and press never touch it.
     Rectangle {
+        id: accountBar
         objectName: "rowAccountBar"
+        readonly property int restY: row.comfortable ? 10 : 7
         visible: row.accountStyle === "bar" && !row.oneAccount
         x: row.leftInset - 8
-        y: row.comfortable ? 10 : 7
+        y: restY
         width: 3
-        height: row.height - 2 * y
+        height: row.height - 2 * restY
         radius: 1.5
         color: Theme.accountColor(row.account)
     }
@@ -186,19 +257,67 @@ ThreadRowLayout {
     readonly property int snippetMinimum: Math.floor(6 * rowMetrics.ch)
     readonly property int statusWidth: statusSlot.active ? Math.ceil(statusSlot.implicitWidth) + 6 : 0
     readonly property bool snippetFits: row.snippet !== "" && statusWidth + Math.ceil(subjectLabel.implicitWidth) + 6 + snippetMinimum <= subjectCellWidth
+
+    // The status the slot shows: during a crossfade, the one before until it has faded out.
+    property string shownStatus: ""
+    readonly property var sendStatuses: ["countdown", "sending", "queued", "notSent"]
+    property bool statusReady: false
+    Component.onCompleted: {
+        shownStatus = status
+        statusReady = true
+    }
+    onStatusChanged: {
+        if (!statusReady) return
+        statusFade.stop()
+        if (!statusMotion || (!sendStatuses.includes(status) && !sendStatuses.includes(shownStatus))) {
+            shownStatus = status
+            statusShade.opacity = 1
+            return
+        }
+        statusFade.start()
+    }
+    SequentialAnimation {
+        id: statusFade
+        OpacityAnimator {
+            target: statusShade
+            from: 1
+            to: 0
+            duration: statusSlot.active ? 120 : 0
+        }
+        ScriptAction { script: row.shownStatus = row.status }
+        OpacityAnimator {
+            target: statusShade
+            from: 0
+            to: 1
+            duration: 200
+        }
+    }
+
     subjectItems: [
         StyleMetrics {
             id: rowMetrics
             style: Theme.text.row
         },
         // .hb-thread__status: margin-right 6px; never shrinks.
-        Loader {
+        Item {
             id: statusSlot
+            readonly property bool active: ["sending", "draft", "noReply", "countdown", "queued", "notSent"].includes(row.shownStatus)
             opacity: row.textOpacity
-            active: row.status === "sending" || row.status === "draft" || row.status === "noReply"
             visible: active
+            implicitWidth: statusContent.implicitWidth
+            implicitHeight: statusContent.implicitHeight
             Layout.rightMargin: 6
-            sourceComponent: row.status === "sending" ? sending : row.status === "noReply" ? noReply : draft
+            Item {
+                id: statusShade
+                anchors.fill: parent
+                Loader {
+                    id: statusContent
+                    anchors.verticalCenter: parent.verticalCenter
+                    active: statusSlot.active
+                    sourceComponent: ({ sending: row.live ? sending : stillSending, noReply: noReply, draft: draft,
+                                        countdown: countdown, queued: queued, notSent: notSent })[row.shownStatus] ?? null
+                }
+            }
         },
         Label {
             id: subjectLabel
@@ -318,6 +437,67 @@ ThreadRowLayout {
             size: 12
             color: Theme.fgSubtle
             label: qsTr("Sending…")
+        }
+    }
+    // Sending while the light's loop is capped: the send glyph, still.
+    Component {
+        id: stillSending
+        Icon {
+            objectName: "stillSendingStatus"
+            name: "send"
+            size: 12
+            color: Theme.fgSubtle
+        }
+    }
+    // The undo window: a clock and the seconds left (tabular, at least 2.5ch), or the clock alone
+    // once the time is up.
+    Component {
+        id: countdown
+        RowLayout {
+            objectName: "countdownStatus"
+            spacing: 4
+            Icon {
+                name: "clock"
+                size: 12
+                stroke: 2
+                color: Theme.fgSubtle
+            }
+            Label {
+                objectName: "countdownSeconds"
+                visible: row.seconds >= 0
+                Layout.minimumWidth: Math.ceil(2.5 * secondsMetrics.ch)
+                style: Theme.text.labelSm
+                color: Theme.fgSubtle
+                font.features: { "tnum": 1 }
+                text: qsTr("%1s").arg(row.seconds)
+                Accessible.ignored: true
+                StyleMetrics {
+                    id: secondsMetrics
+                    style: Theme.text.labelSm
+                }
+            }
+        }
+    }
+    // Waiting for the connection: a still clock.
+    Component {
+        id: queued
+        Icon {
+            objectName: "queuedStatus"
+            name: "clock"
+            size: 12
+            stroke: 2
+            color: Theme.fgSubtle
+        }
+    }
+    // Not sent: an alert, in danger.
+    Component {
+        id: notSent
+        Icon {
+            objectName: "notSentStatus"
+            name: "alert"
+            size: 12
+            stroke: 2
+            color: Theme.danger
         }
     }
 

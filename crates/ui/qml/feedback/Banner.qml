@@ -8,6 +8,9 @@ import Hyperbox.Ui
 // The tone colors the icon only. `shown: false` fades the banner out, then collapses it; `shown: true`
 // grows it back in. `stacked` puts the action under the text, with the icon on the first line: a
 // sentence too long to share its line with the action (the browser sign-in's "Access blocked").
+// `tint`: a note inside a card (your own message that did not leave): a send-failed-tint fill with
+// no frame and no shadow, not a second card. It is an alert: screen readers hear its text once
+// when it shows, and again only when it says something new.
 T.Control {
     id: root
 
@@ -26,6 +29,22 @@ T.Control {
     // A danger banner that shows as people move between items (reader R8): a polite status
     // for screen readers, not an alert, so J and K do not repeat it.
     property bool polite: false
+    property bool tint: false
+    // Each announcement of a tint, as screen readers hear it.
+    signal announced(string text)
+    property string spoken: ""
+    function speak() {
+        if (!created || !tint || !shown || text === "" || text === spoken) return
+        spoken = text
+        Accessible.announce(text, Accessible.Assertive)
+        announced(text)
+    }
+    onShownChanged: {
+        if (shown) speak()
+        else spoken = ""
+    }
+    onTextChanged: speak()
+    onTintChanged: speak()
 
     function focusAction() { actionButton.forceActiveFocus(Qt.TabFocusReason) }
     // For tests: they click the real action.
@@ -39,14 +58,14 @@ T.Control {
     padding: 6
     leftPadding: 12
     spacing: 10
-    Accessible.role: tone === "danger" && !polite ? Accessible.AlertMessage : Accessible.StatusBar
+    Accessible.role: tint || tone === "danger" && !polite ? Accessible.AlertMessage : Accessible.StatusBar
     Accessible.name: text
 
     background: Surface {
         implicitHeight: 40
-        level: Theme.shadow.card
+        level: root.tint ? null : Theme.shadow.card
         radius: Theme.radiusLg
-        color: Theme.surfaceCard
+        color: root.tint ? Theme.sendFailedTint : Theme.surfaceCard
     }
 
     contentItem: GridLayout {
@@ -150,7 +169,11 @@ T.Control {
     // collapse over duration-base. At motion scale 0 the height changes at once; the fade stays.
     // A banner made with `shown: false` starts hidden, with no fade.
     property bool created: false
-    Component.onCompleted: created = true
+    Component.onCompleted: {
+        created = true
+        // Once the card or pane that holds it is in place.
+        Qt.callLater(speak)
+    }
     states: State {
         name: "hidden"
         when: !root.shown

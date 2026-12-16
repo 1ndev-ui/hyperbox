@@ -80,7 +80,7 @@ LLVM=$(dirname "$(realpath "$(command -v llvm-readobj || command -v clang)")")
 cat >"$PREFIX/env.sh" <<EOF
 # The Windows cross build (packaging/windows/cross-setup.sh). sccache is off: the cross build
 # was not tried with it.
-export PATH=$LLVM:\$PATH
-export QMAKE=$PREFIX/qmake-cross XWIN_ACCEPT_LICENSE=1 RUSTC_WRAPPER=
+export PATH=$(printf '%q' "$LLVM"):\$PATH
+export QMAKE=$(printf '%q' "$PREFIX/qmake-cross") XWIN_ACCEPT_LICENSE=1 RUSTC_WRAPPER=
 EOF
 echo "Ready: source $PREFIX/env.sh"

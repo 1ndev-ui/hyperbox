@@ -206,8 +206,13 @@ impl Notifier for System {
             .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(GROUP), &HSTRING::from(APP_ID)));
     }
 
+    /// A clicked or closed toast is gone from the screen: its object goes too.
     async fn next_event(&mut self) -> Option<NoticeEvent> {
-        self.events.recv().await
+        let event = self.events.recv().await?;
+        if let NoticeEvent::Activated { id, .. } | NoticeEvent::Closed(id) = &event {
+            self.shown.remove(&id.number());
+        }
+        Some(event)
     }
 }
 

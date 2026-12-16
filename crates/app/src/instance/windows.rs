@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_INBOUND, ReadFile};
 use windows_sys::Win32::System::Pipes::{
@@ -124,10 +124,15 @@ impl Drop for Pipe {
     }
 }
 
-/// A second start's side: one message with the launch.
+/// A second start's side: one message with the launch. A plain start has an empty payload, and
+/// a pipe carries no empty message: it sends `open`, which the owner reads as a plain launch.
 fn send(name: &str, payload: &[u8]) -> io::Result<()> {
     let mut pipe = File::options().write(true).open(name)?;
-    pipe.write_all(payload)
+    pipe.write_all(if payload.is_empty() {
+        b"open\n"
+    } else {
+        payload
+    })
 }
 
 /// Reads one launch after another until the process ends.
@@ -135,9 +140,14 @@ fn serve(pipe: HANDLE) {
     let mut buffer = vec![0u8; MAX_PAYLOAD];
     loop {
         // SAFETY: waits for a client on the pipe this instance made. A client that connected
-        // before the call is reported as ERROR_PIPE_CONNECTED.
+        // before the call is reported as ERROR_PIPE_CONNECTED, and one that connected, wrote its
+        // launch and closed before it as ERROR_NO_DATA: the read takes what is there, and the
+        // pipe serves the next launch either way.
         let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
-            || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+            || matches!(
+                unsafe { GetLastError() },
+                ERROR_PIPE_CONNECTED | ERROR_NO_DATA
+            );
         if !connected {
             log::warn!("the launcher pipe stopped: {}", io::Error::last_os_error());
             return;
@@ -162,7 +172,8 @@ fn serve(pipe: HANDLE) {
 }
 
 /// Shows the window for one launch: `compose\n` starts a new message, `mailto\n` and a JSON
-/// line one from a link (the payload of `instance::payload`; Windows has no activation token).
+/// line one from a link (the payload of `instance::payload`; Windows has no activation token),
+/// anything else (`open\n`) only shows it.
 fn dispatch(payload: &[u8]) {
     let text = String::from_utf8_lossy(payload);
     let (compose, mailto) = if text.starts_with("compose\n") {

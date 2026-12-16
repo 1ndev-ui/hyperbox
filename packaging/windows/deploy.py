@@ -72,7 +72,10 @@ def copy_tree(qt: Path, src: Path, dst: Path) -> None:
 
 
 def main() -> None:
-    exe, qt, out = (Path(a) for a in sys.argv[1:4])
+    exe, qt, out = (Path(a).resolve() for a in sys.argv[1:4])
+    # The output folder is removed first: it must not hold the binary or Qt.
+    if exe.is_relative_to(out) or qt.is_relative_to(out):
+        sys.exit(f"the output folder {out} holds {exe} or {qt}")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

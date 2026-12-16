@@ -5,8 +5,12 @@
 //! for the signed-in user. Every call runs off the async runtime's threads.
 //!
 //! A credential holds at most 2,560 bytes, and a Microsoft refresh token can be longer. A longer
-//! secret is split: the named credential holds `parts:<n>`, and the parts are the credentials
-//! `<name>#1` to `<name>#<n>`.
+//! secret is split: the named credential holds `parts:<generation>:<n>`, and the parts are the
+//! credentials `<name>#<generation>.1` to `<name>#<generation>.<n>`.
+//!
+//! A save never loses the secret it replaces: a write replaces a credential in place, a split
+//! secret's parts go under a new generation before the named credential points to them, and the
+//! old parts go last. A cut leaves unused parts at worst, never a missing token.
 
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_core::contract::{BoxFuture, Error, Result};
@@ -43,8 +47,8 @@ fn target_name(account: AccountId, kind: SecretKind) -> String {
     format!("{SERVICE}/{}/{}", account.0, kind.name())
 }
 
-fn part_name(name: &str, part: usize) -> String {
-    format!("{name}#{part}")
+fn part_name(name: &str, generation: u32, part: usize) -> String {
+    format!("{name}#{generation}.{part}")
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -122,48 +126,75 @@ fn remove(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The count of parts that the named credential's blob gives, for a split secret.
-fn parts(blob: &[u8]) -> Option<usize> {
-    std::str::from_utf8(blob)
-        .ok()?
-        .strip_prefix(PARTS)?
-        .parse()
-        .ok()
+/// A split secret, as its named credential gives it: the generation and the count of its parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Split {
+    generation: u32,
+    count: usize,
 }
 
-/// Removes a secret and its parts.
-fn remove_all(name: &str) -> Result<()> {
-    if let Some(count) = read(name)?.as_deref().and_then(|blob| parts(blob)) {
-        for part in 1..=count {
-            remove(&part_name(name, part))?;
-        }
+fn split(blob: &[u8]) -> Option<Split> {
+    let (generation, count) = std::str::from_utf8(blob)
+        .ok()?
+        .strip_prefix(PARTS)?
+        .split_once(':')?;
+    Some(Split {
+        generation: generation.parse().ok()?,
+        count: count.parse().ok()?,
+    })
+}
+
+fn remove_parts(name: &str, split: Split) -> Result<()> {
+    for part in 1..=split.count {
+        remove(&part_name(name, split.generation, part))?;
     }
-    remove(name)
+    Ok(())
+}
+
+/// Removes a secret, then its parts: a cut between leaves unused parts, not a broken secret.
+fn remove_all(name: &str) -> Result<()> {
+    let old = read(name)?.as_deref().and_then(|blob| split(blob));
+    remove(name)?;
+    match old {
+        Some(old) => remove_parts(name, old),
+        None => Ok(()),
+    }
 }
 
 fn store(name: &str, secret: &[u8]) -> Result<()> {
-    remove_all(name)?;
+    let old = read(name)?.as_deref().and_then(|blob| split(blob));
     let size = CRED_MAX_CREDENTIAL_BLOB_SIZE as usize;
-    if secret.len() <= size && parts(secret).is_none() {
-        return write(name, secret);
+    if secret.len() <= size && split(secret).is_none() {
+        write(name, secret)?;
+    } else {
+        let generation = old.map_or(1, |old| old.generation.wrapping_add(1));
+        let chunks: Vec<&[u8]> = secret.chunks(size).collect();
+        for (at, chunk) in chunks.iter().enumerate() {
+            write(&part_name(name, generation, at + 1), chunk)?;
+        }
+        write(
+            name,
+            format!("{PARTS}{generation}:{}", chunks.len()).as_bytes(),
+        )?;
     }
-    let chunks: Vec<&[u8]> = secret.chunks(size).collect();
-    for (at, chunk) in chunks.iter().enumerate() {
-        write(&part_name(name, at + 1), chunk)?;
+    // The new secret is in place: the old parts go.
+    match old {
+        Some(old) => remove_parts(name, old),
+        None => Ok(()),
     }
-    write(name, format!("{PARTS}{}", chunks.len()).as_bytes())
 }
 
 fn load(name: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
     let Some(blob) = read(name)? else {
         return Ok(None);
     };
-    let Some(count) = parts(&blob) else {
+    let Some(split) = split(&blob) else {
         return Ok(Some(blob));
     };
+    let count = split.count;
     let mut secret = Zeroizing::new(Vec::new());
     for part in 1..=count {
-        let Some(chunk) = read(&part_name(name, part))? else {
+        let Some(chunk) = read(&part_name(name, split.generation, part))? else {
             return Err(Error::Storage(format!(
                 "a part of the secret is missing from the Credential Manager ({part} of {count})"
             )));
@@ -225,14 +256,21 @@ mod tests {
             target_name(AccountId(7), SecretKind::Password),
             format!("{SERVICE}/7/password")
         );
-        assert_eq!(part_name("a/7/password", 2), "a/7/password#2");
+        assert_eq!(part_name("a/7/password", 3, 2), "a/7/password#3.2");
     }
 
     #[test]
     fn only_a_parts_line_is_a_split_secret() {
-        assert_eq!(parts(b"parts:3"), Some(3));
-        assert_eq!(parts(b"parts:x"), None);
-        assert_eq!(parts(b"a-real-token"), None);
+        assert_eq!(
+            split(b"parts:4:3"),
+            Some(Split {
+                generation: 4,
+                count: 3
+            })
+        );
+        assert_eq!(split(b"parts:3"), None);
+        assert_eq!(split(b"parts:x:1"), None);
+        assert_eq!(split(b"a-real-token"), None);
     }
 
     /// A round trip through this user's Credential Manager, a short and a split secret, under
@@ -246,6 +284,7 @@ mod tests {
             let store = Credentials::connect().await.unwrap();
             let account = AccountId(999_999);
             let long = "t".repeat(CRED_MAX_CREDENTIAL_BLOB_SIZE as usize * 2 + 7);
+            let name = target_name(account, SecretKind::Password);
             for secret in ["not-a-real-password", long.as_str()] {
                 store.delete(account, SecretKind::Password).await.unwrap();
                 assert_eq!(
@@ -265,15 +304,24 @@ mod tests {
                     Some(secret)
                 );
             }
+            // A second long secret goes under a new generation; the first one's parts go.
+            let other = "u".repeat(long.len());
+            store
+                .store(account, SecretKind::Password, &other)
+                .await
+                .unwrap();
+            assert_eq!(
+                store.load(account, SecretKind::Password).await.unwrap(),
+                Some(other)
+            );
+            assert!(read(&part_name(&name, 1, 1)).unwrap().is_none());
+            assert!(read(&part_name(&name, 2, 1)).unwrap().is_some());
+            // A short secret replaces it in place; the parts go after it.
             store
                 .store(account, SecretKind::Password, "short")
                 .await
                 .unwrap();
-            assert!(
-                read(&part_name(&target_name(account, SecretKind::Password), 1))
-                    .unwrap()
-                    .is_none()
-            );
+            assert!(read(&part_name(&name, 2, 1)).unwrap().is_none());
             store.delete(account, SecretKind::Password).await.unwrap();
             store.delete(account, SecretKind::Password).await.unwrap();
         });

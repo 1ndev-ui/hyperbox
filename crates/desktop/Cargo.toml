@@ -11,7 +11,7 @@ log = "0.4"
 hyperbox-core.workspace = true
 hyperbox-tokens.workspace = true
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 # The Linux desktop: D-Bus (notifications, the portals, the application interface, the power
 # daemon) and the StatusNotifierItem tray.

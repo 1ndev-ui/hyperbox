@@ -152,7 +152,8 @@ ColumnLayout {
     // The page shows `dy` px off its place and glides back on the render thread: a step that
     // changes the page's height at once (a send's fold, a card that rises) keeps what the person
     // sees, and the page moves after it with no layout pass per frame. A glide that runs takes
-    // over from where the page is. A pinch stops it.
+    // over from where the page is. A pinch stops it, and so does a window that hides (it does not
+    // draw, and the glide would wait there).
     function glide(dy, curve, duration) {
         if (frame.scale !== 1 || pinchSettle.running) return
         glideMotion.stop() // writes back where the page is
@@ -165,6 +166,7 @@ ColumnLayout {
         glideMotion.start()
     }
     function stopGlide() {
+        if (!glideMotion.running) return
         glideMotion.stop()
         frame.y = 0
     }
@@ -185,6 +187,11 @@ ColumnLayout {
         target: frame
         to: 0
         easing.type: Easing.BezierSpline
+    }
+    Connections {
+        target: root.Window.window
+        enabled: glideMotion.running
+        function onVisibleChanged() { if (!root.Window.window.visible) root.stopGlide() }
     }
     // A Tab or Shift+Tab onto a part of the page out of view scrolls it in, with 24 px around
     // it; a part taller than the view shows its top. A click does not move the page.

@@ -546,6 +546,14 @@ AppFrame {
         offline: MailService.status === "Offline"
         replyEditor: stack.replyEditor
         toast: toast
+        // send-lane pillflow begin
+        onViewSentRequested: record => root.viewSent(record)
+        // Open Outbox on a send's pill: the Outbox opens as its sidebar entry opens it.
+        onOutboxRequested: {
+            root.go(root.scope, "outbox", "")
+            root.showPage(1)
+        }
+        // send-lane pillflow end
     }
     // The thread that Undo of Send and archive brings back: its row opens when it is in the list
     // again (not pendingThread: the row's insert moves the cursor, which clears that).

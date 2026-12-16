@@ -95,6 +95,7 @@ Item {
                   check(toast.action === "Undo" && toast.kbd === "Z" && !toast.error, "Undo, with Z")
                   check(toast.edge === "queued", "a dim light: " + toast.edge)
                   check(test.heard.filter(t => t.startsWith("Queued")).length === 1, "heard once: " + JSON.stringify(test.heard))
+                  check(test.sends.pillFor(compose)?.key === test.record().key, "the slot's pill belongs to the queued send")
                   // The pointer holds the pill while the network comes back.
                   toast.forceState = "hover"
                   MailService.retry()

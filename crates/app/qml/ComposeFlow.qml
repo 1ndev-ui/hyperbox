@@ -1623,10 +1623,14 @@ Item {
         if (next) {
             showToast(next.options, next.action, slot)
         } else if (slot.pillCovered) {
-            // The toast that took a countdown's place is gone: the countdown shows again.
+            // The toast that took a pill's place is gone: the pill shows again, as its send is now.
             slot.pillCovered = false
             const pill = sends.pillFor(slot)
-            if (pill) showPill(pill)
+            const target = pill ? sends.target(pill) : ""
+            if (target === "pending") showPill(pill)
+            // send-lane pillflow begin
+            else if (pill) (slot === flow ? flow.stage?.pills : slot.pills)?.jump(pill, slot.toast, target)
+            // send-lane pillflow end
         } else if (slot !== flow && ((slot.sentOutbox >= 0 && !slot.undoing) || slot.leaving)) {
             slot.leaving = false
             finishSent(slot)
@@ -1712,6 +1716,86 @@ Item {
         const w = Window.window
         return !!w && w.visible && w.visibility !== Window.Minimized
     }
+    // send-lane pillflow begin
+    // View on a Sent pill opens Sent; Open Outbox on a pill whose send did not go opens the Outbox.
+    signal viewSentRequested(var record)
+    signal outboxRequested()
+    // What the pill of send `r` says for `target` (SendPillMotion takes it there): { message, icon,
+    // action, kbd, tone, undo, act }. `act` runs the action, and Z runs it too when `undo`.
+    function pillContent(r, target) {
+        const subject = title(r.state)
+        const slot = r.slot
+        const undo = via => flow.undo(r.outbox, slot, via ?? "toast")
+        switch (target) {
+        case "queued":
+            return { message: qsTr("Queued “%1” until you are back online").arg(subject), icon: "clock",
+                     action: qsTr("Undo"), kbd: "Z", tone: "", undo: true, act: undo }
+        case "failed":
+            // The main window's pill opens the Outbox, where the send waits; a compose window's
+            // gives its form back there.
+            return { message: qsTr("%1 rejected “%2”").arg(providerOf(r.account)).arg(subject), icon: "alert",
+                     action: slot === flow ? qsTr("Open Outbox") : qsTr("Edit"), kbd: "", tone: "error", undo: false,
+                     act: slot === flow ? () => flow.outboxRequested() : () => editInWindow(slot, r) }
+        case "delivered":
+            // A compose window goes once its send has left: its pill has no View.
+            return { message: qsTr("Sent “%1”").arg(subject), icon: "check", action: slot === flow ? qsTr("View") : "",
+                     kbd: "", tone: "", undo: false, act: () => {
+                         slot.toast.close()
+                         flow.viewSentRequested(r)
+                     } }
+        default:
+            return { message: qsTr("Sending “%1”").arg(subject), icon: "send", action: "", kbd: "", tone: "",
+                     undo: false, act: null }
+        }
+    }
+    // Who answers for an Account's mail, in "Gmail rejected …".
+    function providerOf(id) {
+        const a = account(id)
+        return !a || a.signIn === "google" ? "Gmail" : a.providerName || a.name
+    }
+    // Edit on a compose window's error pill: the pill goes at once, and the window waits for its
+    // form (the pill's close does not end the window's send).
+    function editInWindow(win, r) {
+        win.undoing = true
+        win.toast.quietClose()
+        undo(r.outbox, win, "toast")
+    }
+    // The pill of `slot` says `content` about send `r`: in place, heard once, or, closed, it opens
+    // with no motion (SendPillMotion brings it in). The main window's error pill lives as an error
+    // toast does (10 s, held by the pointer or the focus; Esc and its action close it); a compose
+    // window keeps its own until Edit or its close.
+    function retextSlot(slot, r, content) {
+        const toast = slot.toast
+        slot.pillShown = true
+        slot.toastOutbox = r.outbox
+        slot.toastAction = content.action !== "" ? content.act : null
+        slot.undoAction = content.undo ? content.act : null
+        slot.toastDismiss = null
+        toast.countdown = false
+        toast.countdownLeft = -1
+        toast.errorLine = content.tone === "error"
+        // The tone first: an error's lifetime starts with the pill's own (sendRecord false).
+        toast.tone = content.tone
+        toast.sendRecord = content.tone !== "error" || slot !== flow
+        if (toast.visible) {
+            toast.retext(content.message, content.icon, content.action, content.tone, content.kbd)
+            return
+        }
+        toast.message = content.message
+        toast.icon = content.icon
+        toast.action = content.action
+        toast.kbd = content.kbd
+        toast.quietOpen()
+    }
+    // A compose window that shows its send's failure closes: the failure waits for the main
+    // window's failure toasts.
+    function handFailure(win) {
+        const item = outbox.find(m => m.id === win.sentOutbox && m.state === "failed")
+        if (!item || pendingFailures.some(m => m.id === item.id)) return
+        pendingFailures = pendingFailures.concat([item])
+        showNextFailure()
+    }
+    // send-lane pillflow end
 
     // Persist both editors before the window can go away. A send that left its composer and whose
     // ack has not come counts too: the flush ran every Send asked before it.
@@ -2437,7 +2521,7 @@ Item {
         if ((target !== "pending" && target !== "sending") || !mainShows()) return
         const moved = sends.moveSlot(r.key, flow)
         if (target === "pending") showPill(moved)
-        else showToast({ message: qsTr("Sending “%1”").arg(title(moved.state)), icon: "send" })
+        else flow.stage?.pills?.jump(moved, toast, "sending")
     }
     function finishSent(win) {
         win.sentOutbox = -1
@@ -2456,6 +2540,9 @@ Item {
     // that cannot be saved keeps its window open and says why.
     function closeWindow(win) {
         if (win.sentOutbox >= 0) {
+            // send-lane pillflow begin
+            handFailure(win)
+            // send-lane pillflow end
             handOver(win)
             finishSent(win)
             return
@@ -2502,6 +2589,9 @@ Item {
             property bool leaving: false
             closing: flow.quitting
             onCloseRequested: flow.closeWindow(w)
+            // send-lane pillflow begin
+            pills.flow: flow
+            // send-lane pillflow end
             DraftWriter { id: writer; host: w }
             ComposerPopups { id: windowPopups; slot: w }
             Connections {

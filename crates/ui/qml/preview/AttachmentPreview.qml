@@ -343,7 +343,7 @@ T.Popup {
                         Layout.leftMargin: root.compact ? 6 : 0
                         style: Theme.text.label
                         elide: Text.ElideRight
-                        text: root.shownName
+                        text: Format.fileName(root.shownName)
                     }
                     Label {
                         visible: !root.compact && root.meta !== ""

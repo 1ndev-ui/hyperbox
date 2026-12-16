@@ -166,7 +166,7 @@ Item {
                         spacing: 1
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Label { id: nameLabel; Layout.fillWidth: true; style: Theme.text.caption; font.weight: Font.Medium; elide: Text.ElideMiddle; text: chip.entry.name ?? "" }
+                        Label { id: nameLabel; Layout.fillWidth: true; style: Theme.text.caption; font.weight: Font.Medium; elide: Text.ElideMiddle; text: Format.fileName(chip.entry.name) }
                         Label { id: metaLabel; Layout.fillWidth: true; style: Theme.text.caption; elide: Text.ElideRight; text: chip.meta; color: chip.failed ? Theme.danger : Theme.fgSubtle }
                     }
                     IconButton {

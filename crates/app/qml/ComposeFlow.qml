@@ -1283,6 +1283,7 @@ Item {
         readonly property alias sendCheck: sendCheck
         readonly property alias fileViewer: fileViewer
         readonly property alias filePicker: filePicker
+        readonly property alias folderPicker: folderPicker
         readonly property alias shareTimes: shareTimesLoader
         readonly property alias plainAsk: plainAskLoader
         // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
@@ -1315,6 +1316,12 @@ Item {
             fileMode: Desktop.FileDialog.OpenFiles
             onAccepted: flow.addFiles(draftId, selectedFiles)
         }
+        Desktop.FolderDialog {
+            id: folderPicker
+            property string draftId
+            title: qsTr("Attach a folder")
+            onAccepted: flow.addFiles(draftId, [selectedFolder], "toolbar")
+        }
         // The draft's More menu (booking.md H-3, H-4): booking's links and times, or "Set up
         // booking…" while it is off; then "Send later…". It and Share times are made on first use
         // and kept: a popup makes its content when it is made, and most drafts never open them.
@@ -1332,6 +1339,8 @@ Item {
                 onEditorRequested: if (flow.bookingEditor) textEditor.requestIn(flow.bookingEditor)
                 onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
                 onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
+                canAttach: flow.bookingEditor?.canAttach ?? false
+                onAttachFolderRequested: flow.chooseFolder(flow.stateOf(flow.bookingEditor))
                 onMessage: text => flow.notify(text)
                 onSetupRequested: flow.bookingSetupRequested(String(flow.stateOf(flow.bookingEditor)?.recipients?.[0]?.name ?? "").split(" ")[0])
             }
@@ -1419,6 +1428,12 @@ Item {
     function chooseFiles(state) {
         if (!state) return
         const picker = popupsOf(hostWhere(s => s.draftId === state.draftId)).filePicker
+        picker.draftId = state.draftId
+        picker.open()
+    }
+    function chooseFolder(state) {
+        if (!state) return
+        const picker = popupsOf(hostWhere(s => s.draftId === state.draftId)).folderPicker
         picker.draftId = state.draftId
         picker.open()
     }

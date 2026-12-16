@@ -43,53 +43,55 @@ enum Import {
 const ZIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
 const ZIP_MAX_FILES: usize = 10_000;
 
-/// The folder's files and subfolders, under the folder's own name, as a deflated zip. Links and
-/// special files are left out: a link could point anywhere on the computer. `None` when the
-/// folder holds more than the limits. `progress` gets the share written, 0 to 100, as it grows.
+/// The folder's files and subfolders, under the folder's own name, as a deflated zip, with no
+/// links and no special files. `None` when the folder holds more than the limits, even when a
+/// file grows while it is read. `progress` gets the share written, 0 to 100, as it grows.
 fn zip_folder(dir: &Path, name: &str, progress: &dyn Fn(i32)) -> std::io::Result<Option<Vec<u8>>> {
+    use crate::platform::folder::{Part, walk};
     use zip::write::SimpleFileOptions;
-    // The folders and files in name order, each folder before its contents.
-    let (mut folders, mut files, mut total) = (Vec::new(), Vec::new(), 0u64);
-    let mut pending = vec![(dir.to_path_buf(), name.to_owned())];
-    while let Some((folder, prefix)) = pending.pop() {
-        folders.push(format!("{prefix}/"));
-        let mut entries = std::fs::read_dir(&folder)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
-        for entry in entries {
-            let kind = entry.file_type()?;
-            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
-            if kind.is_dir() {
-                pending.push((entry.path(), path));
-            } else if kind.is_file() {
-                total += entry.metadata()?.len();
-                files.push((entry.path(), path));
-                if files.len() > ZIP_MAX_FILES || total > ZIP_MAX_BYTES {
-                    return Ok(None);
-                }
-            }
+    let (mut files, mut total) = (0usize, 0u64);
+    let fits = walk(dir, name, &mut |part| {
+        if let Part::File(file, _) = part {
+            files += 1;
+            total += file.metadata()?.len();
         }
+        Ok(files <= ZIP_MAX_FILES && total <= ZIP_MAX_BYTES)
+    })?;
+    if !fits {
+        return Ok(None);
     }
     progress(0);
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for folder in folders {
-        writer
-            .add_directory(folder, options)
-            .map_err(std::io::Error::other)?;
-    }
-    let (mut done, mut shown) = (0u64, -1);
-    for (source, path) in files {
-        writer
-            .start_file(path, options)
-            .map_err(std::io::Error::other)?;
-        done += std::io::copy(&mut File::open(source)?, &mut writer)?;
-        let share = (done * 100 / total.max(1)) as i32;
-        if share != shown {
-            shown = share;
-            progress(share);
+    let (mut done, mut shown) = (0u64, 0);
+    let fits = walk(dir, name, &mut |part| {
+        match part {
+            Part::Folder(path) => writer
+                .add_directory(path, options)
+                .map_err(std::io::Error::other)?,
+            Part::File(file, path) => {
+                writer
+                    .start_file(path, options)
+                    .map_err(std::io::Error::other)?;
+                // One byte over the limit is enough to know the folder grew past it.
+                let room = ZIP_MAX_BYTES - done;
+                done += std::io::copy(&mut file.take(room + 1), &mut writer)?;
+                if done > ZIP_MAX_BYTES {
+                    return Ok(false);
+                }
+                let share = (done * 100 / total.max(1)).min(100) as i32;
+                if share != shown {
+                    shown = share;
+                    progress(share);
+                }
+            }
         }
+        Ok(true)
+    })?;
+    if !fits {
+        return Ok(None);
     }
     Ok(Some(
         writer.finish().map_err(std::io::Error::other)?.into_inner(),
@@ -354,8 +356,15 @@ mod tests {
         std::fs::write(home.path().join("secret.txt"), "no").unwrap();
         std::os::unix::fs::symlink(home.path().join("secret.txt"), dir.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(home.path(), dir.join("home")).unwrap();
+        // A pipe opens without waiting for a writer, and is left out.
+        let pipe = std::ffi::CString::new(dir.join("pipe").as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
 
-        let data = zip_folder(&dir, "Trip photos", &|_| {}).unwrap().unwrap();
+        // The folder the person chose may be a link to it.
+        std::os::unix::fs::symlink(&dir, home.path().join("Trip link")).unwrap();
+        let data = zip_folder(&home.path().join("Trip link"), "Trip photos", &|_| {})
+            .unwrap()
+            .unwrap();
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
         let mut names: Vec<String> = (0..zip.len())
             .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())

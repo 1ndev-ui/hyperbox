@@ -20,6 +20,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's time limit: these steps run longer than its default on a loaded machine.
+    readonly property int timeout: 60000
     width: 1100
     height: 760
 
@@ -632,6 +634,38 @@ Item {
                   check(!test.timeGlide, "the page glided")
                   check(test.endOfPage() > test.pageEnd + 20 && Math.abs(pane.flickable.contentY - test.endOfPage()) < 0.5, "the reader keeps its new end")
                   test.remove("k")
+                  box.visible = true
+                  test.toEnd()
+              } },
+
+            // The shell carries one card at a time: a rise asked for meanwhile comes with a fade
+            { what: "two cards come in", then: () => {
+                  test.insert("m", motion)
+                  test.insert("n", motion)
+              } },
+            { what: "the box rises into one", then: () => {
+                  const m = test.cardOf("m")
+                  motion.directRise(m.record, m, box, false, test.go("m"))
+                  test.showPill("Re: Q4 offsite: which day?")
+              } },
+            { what: "the other rises from the pill while the shell runs", until: () => test.shellOf(motion)?.running === true && toast.opened, layout: false,
+              then: () => {
+                  const n = test.cardOf("n")
+                  test.references(200)
+                  motion.rise(n.record, n, toast, false)
+                  check(test.shellOf(motion).running, "the shell keeps its card")
+              } },
+            { what: "it comes with a 200 ms fade, and the box's card lands too",
+              until: () => test.landings("rise@n") === 1 && test.landings("directRise@m") === 1, timeout: 3000, then: () => {
+                  test.inTime("rise@n", "the rise that found the shell busy")
+                  check(!toast.visible, "its pill went")
+                  for (const key of ["m", "n"]) {
+                      const c = test.cardOf(key)
+                      check(c.opacity === 1 && !test.veiled(motion, c) && JSON.stringify(c.pinned) === "{}", "card " + key + " shows its record")
+                  }
+                  test.remove("m")
+                  test.remove("n")
+                  box.visible = false
                   Theme.motionScale = 0
               } },
 

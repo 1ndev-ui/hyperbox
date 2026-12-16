@@ -15,6 +15,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's time limit: these steps run longer than its default on a loaded machine.
+    readonly property int timeout: 40000
     readonly property var compose: shell.compose
     readonly property var reply: compose.replyEditor
     readonly property var toast: compose.toast

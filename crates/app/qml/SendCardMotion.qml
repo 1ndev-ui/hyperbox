@@ -78,7 +78,7 @@ Item {
         s.pillMessage = toast?.message
         if (!s.card) return later(s, () => closePill(s))
         if (!shown()) return later(s, () => jump(s))
-        if (!moving() || !shellLoader.item || !toast?.visible || !toast.contentLayer || !sized(card)) return crossfadeIn(s)
+        if (!moving() || !shellFree() || !toast?.visible || !toast.contentLayer || !sized(card)) return crossfadeIn(s)
         hold(s, true)
         freeze(s, { edge: "", carried: true })
         placeReader()
@@ -110,12 +110,18 @@ Item {
             return crossfadeIn(s)
         }
         s.from = from
+        const carry = moving() && shellFree() && sized(card)
+        // Another card's motion holds the box's still: this card comes with a plain fade.
+        if (!carry && leaving.owner !== null && !leaving.owner.ended) {
+            letGo(s)
+            return crossfadeIn(s)
+        }
         hold(s, true)
         freeze(s, { edge: "", carried: true })
         // The box's still shrinks with the shell when the card is narrower: it takes mipmaps.
         leaving.mipmap = card.card.width < from.width
         takeStill(leaving, box, box.mapFromItem(reader, from), s)
-        if (!moving() || !shellLoader.item || !sized(card)) return ready(s, [leaving], () => crossfadeBox(s))
+        if (!carry) return ready(s, [leaving], () => crossfadeBox(s))
         s.part = cardPart(card, null)
         const veil = takeVeil(card)
         takeStill(veil.content, card.content, s.part, null)
@@ -272,6 +278,8 @@ Item {
             end(s)
         })
     }
+    // The shell and the leaving still carry one card at a time: another one crossfades.
+    function shellFree() { return !!shellLoader.item && run.shellStep === null && (leaving.owner === null || leaving.owner.ended) }
     // A card the layout has placed: a still of it can be taken.
     function sized(card) { return card.card.width >= 1 && card.card.height >= 1 }
     // The card of `s` while it lives. A card can go during a step (a thread change); the wrapper of

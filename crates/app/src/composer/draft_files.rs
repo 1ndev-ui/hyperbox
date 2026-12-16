@@ -41,7 +41,8 @@ enum Import {
 /// What a folder may hold to go as a zip. Every provider's send limit (70 MB at most) is far
 /// below it; it only stops a dropped home folder from filling the memory.
 const ZIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
-const ZIP_MAX_FILES: usize = 10_000;
+/// Files and folders: each is an entry in the zip's directory.
+const ZIP_MAX_ENTRIES: usize = 10_000;
 
 /// The folder's files and subfolders, under the folder's own name, as a deflated zip, with no
 /// links and no special files. `None` when the folder holds more than the limits, even when a
@@ -49,13 +50,13 @@ const ZIP_MAX_FILES: usize = 10_000;
 fn zip_folder(dir: &Path, name: &str, progress: &dyn Fn(i32)) -> std::io::Result<Option<Vec<u8>>> {
     use crate::platform::folder::{Part, walk};
     use zip::write::SimpleFileOptions;
-    let (mut files, mut total) = (0usize, 0u64);
+    let (mut entries, mut total) = (0usize, 0u64);
     let fits = walk(dir, name, &mut |part| {
+        entries += 1;
         if let Part::File(file, _) = part {
-            files += 1;
             total += file.metadata()?.len();
         }
-        Ok(files <= ZIP_MAX_FILES && total <= ZIP_MAX_BYTES)
+        Ok(entries <= ZIP_MAX_ENTRIES && total <= ZIP_MAX_BYTES)
     })?;
     if !fits {
         return Ok(None);
@@ -65,8 +66,13 @@ fn zip_folder(dir: &Path, name: &str, progress: &dyn Fn(i32)) -> std::io::Result
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let (mut done, mut shown) = (0u64, 0);
+    // Both limits hold again here: the folder may have grown since it was counted.
+    let (mut done, mut shown, mut entries) = (0u64, 0, 0usize);
     let fits = walk(dir, name, &mut |part| {
+        entries += 1;
+        if entries > ZIP_MAX_ENTRIES {
+            return Ok(false);
+        }
         match part {
             Part::Folder(path) => writer
                 .add_directory(path, options)
@@ -389,9 +395,40 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_folder_is_walked_with_few_open_files() {
+        // More subfolders than the usual limit of 1024 open files; the walk keeps only the
+        // folders on its path open. Other tests open files at the same time: the margin is wide.
+        let home = tempfile::tempdir().unwrap();
+        for i in 0..2000 {
+            std::fs::create_dir(home.path().join(format!("{i:04}"))).unwrap();
+        }
+        let open = || std::fs::read_dir("/dev/fd").unwrap().count();
+        let (before, mut most, mut parts) = (open(), 0, 0);
+        crate::platform::folder::walk(home.path(), "Wide", &mut |_| {
+            most = most.max(open());
+            parts += 1;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(parts, 2001);
+        assert!(
+            most < before + 200,
+            "{most} files open during the walk, {before} before"
+        );
+    }
+
+    #[test]
+    fn a_folder_nested_too_deep_is_not_zipped() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all((0..70).fold(home.path().to_path_buf(), |p, _| p.join("d")))
+            .unwrap();
+        assert!(zip_folder(home.path(), "Deep", &|_| {}).unwrap().is_none());
+    }
+
+    #[test]
     fn a_folder_over_the_file_limit_is_not_zipped() {
         let home = tempfile::tempdir().unwrap();
-        for i in 0..=ZIP_MAX_FILES {
+        for i in 0..=ZIP_MAX_ENTRIES {
             File::create(home.path().join(i.to_string())).unwrap();
         }
         assert!(zip_folder(home.path(), "Many", &|_| {}).unwrap().is_none());

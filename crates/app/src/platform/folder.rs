@@ -3,7 +3,8 @@
 //! folder with `O_NOFOLLOW`; Windows opens each entry as itself (not what a reparse point names),
 //! leaves the reparse points out, and holds every folder on the path open without delete
 //! sharing, so none of them can be renamed or replaced under the walk. An entry's type is always
-//! the open handle's. Special files are left out.
+//! the open handle's. Special files are left out. Only the folders on the current path are open
+//! (a subfolder opens when the walk reaches it), so a wide folder cannot use up the handles.
 
 use std::fs::File;
 use std::io::Result;
@@ -16,15 +17,19 @@ pub enum Part {
     File(File, String),
 }
 
+/// How deep the walk goes: one open handle per level.
+const MAX_DEPTH: usize = 64;
+
 /// Walks `dir` (the folder the person chose, which may itself be a link) under the name `name`.
-/// `visit` returns `false` to stop the walk, which then returns `false`.
+/// `visit` returns `false` to stop the walk, which then returns `false`; a folder nested deeper
+/// than [`MAX_DEPTH`] stops it too.
 pub fn walk(dir: &Path, name: &str, visit: &mut dyn FnMut(Part) -> Result<bool>) -> Result<bool> {
     imp::walk(dir, name, visit)
 }
 
 #[cfg(unix)]
 mod imp {
-    use super::Part;
+    use super::{MAX_DEPTH, Part};
     use rustix::fs::{CWD, Dir, FileType, Mode, OFlags, fstat, openat};
     use std::fs::File;
     use std::io::Result;
@@ -42,15 +47,16 @@ mod imp {
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
         )?;
-        walk_fd(&root, name, visit)
+        walk_fd(&root, name, 0, visit)
     }
 
     fn walk_fd(
         dir: &OwnedFd,
         prefix: &str,
+        depth: usize,
         visit: &mut dyn FnMut(Part) -> Result<bool>,
     ) -> Result<bool> {
-        if !visit(Part::Folder(format!("{prefix}/")))? {
+        if depth > MAX_DEPTH || !visit(Part::Folder(format!("{prefix}/")))? {
             return Ok(false);
         }
         let mut names = Vec::new();
@@ -78,12 +84,21 @@ mod imp {
                         return Ok(false);
                     }
                 }
-                FileType::Directory => folders.push((fd, path)),
+                FileType::Directory => folders.push((name, path)),
                 _ => {}
             }
         }
-        for (fd, path) in folders {
-            if !walk_fd(&fd, &path, visit)? {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        for (name, path) in folders {
+            let fd = match openat(dir, name.as_c_str(), flags, Mode::empty()) {
+                Ok(fd) => fd,
+                // It became a link or a file, or went, since the listing.
+                Err(
+                    rustix::io::Errno::LOOP | rustix::io::Errno::NOTDIR | rustix::io::Errno::NOENT,
+                ) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if !walk_fd(&fd, &path, depth + 1, visit)? {
                 return Ok(false);
             }
         }
@@ -93,7 +108,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::Part;
+    use super::{MAX_DEPTH, Part};
     use std::fs::{File, OpenOptions};
     use std::io::Result;
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -131,7 +146,19 @@ mod imp {
         if !root.metadata()?.is_dir() {
             return Err(std::io::Error::other("Not a folder."));
         }
-        walk_held(&root, dir, name, visit)
+        walk_held(&root, dir, name, 0, visit)
+    }
+
+    /// `path` opened as itself, if it is still a folder and not a reparse point.
+    fn open_folder(path: &Path) -> Result<Option<File>> {
+        let file = match open(path, false) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let meta = file.metadata()?;
+        let plain = meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0;
+        Ok((plain && meta.is_dir()).then_some(file))
     }
 
     /// `_held` is `dir`, open, so that `dir` names it until the walk is done.
@@ -139,9 +166,10 @@ mod imp {
         _held: &File,
         dir: &Path,
         prefix: &str,
+        depth: usize,
         visit: &mut dyn FnMut(Part) -> Result<bool>,
     ) -> Result<bool> {
-        if !visit(Part::Folder(format!("{prefix}/")))? {
+        if depth > MAX_DEPTH || !visit(Part::Folder(format!("{prefix}/")))? {
             return Ok(false);
         }
         let mut names = std::fs::read_dir(dir)?
@@ -158,13 +186,16 @@ mod imp {
                 continue;
             }
             if meta.is_dir() {
-                folders.push((file, full, path));
+                folders.push((full, path));
             } else if meta.is_file() && !visit(Part::File(file, path))? {
                 return Ok(false);
             }
         }
-        for (held, full, path) in folders {
-            if !walk_held(&held, &full, &path, visit)? {
+        for (full, path) in folders {
+            let Some(held) = open_folder(&full)? else {
+                continue;
+            };
+            if !walk_held(&held, &full, &path, depth + 1, visit)? {
                 return Ok(false);
             }
         }

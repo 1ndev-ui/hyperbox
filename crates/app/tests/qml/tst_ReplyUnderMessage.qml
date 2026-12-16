@@ -115,7 +115,7 @@ Item {
             { what: "Ctrl Enter sends the reply to the first message", until: () => !compose.replying && test.outbox.length === 1,
               then: () => {
                   const m = test.outbox[0]
-                  check(compose.queued[m.id]?.message === test.firstId, "it answers the first message (its In-Reply-To and quote)")
+                  check(compose.sends.recordOf(m.id)?.replyTo === test.firstId, "it answers the first message (its In-Reply-To and quote)")
                   check(m.to.join() === test.messages[0].from, "sent to the first sender, got " + m.to.join())
               } },
             { what: "the box fades and collapses; focus goes back to the Reply button", until: () => card(test.firstId).replySpace === 0,

@@ -894,7 +894,7 @@ impl qobject::SignatureEditor {
         }
         if suggest && untouched && !self.rust().held {
             self.as_mut().set_writing_first(true);
-            self.start_ai(None);
+            self.start_ai(None, false);
         }
     }
 
@@ -1155,18 +1155,19 @@ impl qobject::SignatureEditor {
     }
 
     fn suggest(self: Pin<&mut Self>) {
-        self.start_ai(None);
+        self.start_ai(None, true);
     }
 
     fn change(self: Pin<&mut Self>, words: &QString) {
         let words = words.to_string();
         if !words.trim().is_empty() {
-            self.start_ai(Some(words));
+            self.start_ai(Some(words), true);
         }
     }
 
-    /// Starts a suggestion (`words` none) or a change, on its own thread.
-    fn start_ai(mut self: Pin<&mut Self>, words: Option<String>) {
+    /// Starts a suggestion (`words` none) or a change, on its own thread. `asked` is a run the
+    /// person asked for; the first draft that a new signature writes by itself is not one.
+    fn start_ai(mut self: Pin<&mut Self>, words: Option<String>, asked: bool) {
         let Some(e) = self.edits() else {
             return;
         };
@@ -1205,12 +1206,14 @@ impl qobject::SignatureEditor {
         let backend = ai_run::pick_backend(&self.backend().to_string(), &env);
         self.as_mut()
             .set_backend_name(QString::from(backend.name()));
-        hyperbox_analytics::record(hyperbox_analytics::Event::FeatureUsed {
-            feature: hyperbox_analytics::Feature::AiAsk,
-            via: hyperbox_analytics::Via::Settings,
-            detail: hyperbox_analytics::Backend::parse(backend.id())
-                .map(hyperbox_analytics::Detail::Backend),
-        });
+        if asked {
+            hyperbox_analytics::record(hyperbox_analytics::Event::FeatureUsed {
+                feature: hyperbox_analytics::Feature::AiAsk,
+                via: hyperbox_analytics::Via::Settings,
+                detail: hyperbox_analytics::Backend::parse(backend.id())
+                    .map(hyperbox_analytics::Detail::Backend),
+            });
+        }
         let model = Some(self.ai_model().to_string()).filter(|m| !m.is_empty());
         // Every signature run has the agent's tools: its own folder, the web, images.
         let spec = Spec {

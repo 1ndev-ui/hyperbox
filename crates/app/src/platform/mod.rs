@@ -192,3 +192,19 @@ pub unsafe fn configure_qt(platform: &dyn Platform) {
         unsafe { std::env::set_var("QT_QPA_PLATFORMTHEME", theme) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_memory_of_this_process_is_known() {
+        let mb = super::current().memory_mb();
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            assert!(
+                mb.is_some_and(|mb| mb > 0),
+                "Linux reads PSS, macOS the footprint"
+            );
+        } else {
+            assert_eq!(mb, None, "no other system measures its memory yet");
+        }
+    }
+}

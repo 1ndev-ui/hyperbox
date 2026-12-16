@@ -96,8 +96,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::CxxQtType;
@@ -121,6 +121,8 @@ const UPDATE_APPLYING: &str = "analytics-update-applying";
 
 static START: OnceLock<Instant> = OnceLock::new();
 static FIRST_RUN: AtomicBool = AtomicBool::new(false);
+/// The first run's last provider button, so the later steps send the same `provider`.
+static CHOSEN: Mutex<Option<Provider>> = Mutex::new(None);
 static SCREEN: AtomicU8 = AtomicU8::new(u8::MAX);
 static STARTED_MS: OnceLock<u64> = OnceLock::new();
 
@@ -432,7 +434,7 @@ async fn watch_mail(service: &'static crate::service::Service) {
                         if FIRST_RUN.load(Ordering::Relaxed) && known.is_empty() {
                             hyperbox_analytics::record(Event::OnboardingStep {
                                 step: Step::SignedIn,
-                                provider: Some(*provider),
+                                provider: Some(button_of(chosen(), *provider)),
                                 brand: Some(*provider),
                             });
                         }
@@ -478,7 +480,7 @@ async fn watch_mail(service: &'static crate::service::Service) {
                                         first_sync_told = true;
                                         hyperbox_analytics::record(Event::OnboardingStep {
                                             step: Step::FirstSyncDone,
-                                            provider: Some(provider),
+                                            provider: Some(button_of(chosen(), provider)),
                                             brand: Some(provider),
                                         });
                                     }
@@ -568,6 +570,19 @@ fn step_providers(step: Step, given: Option<Provider>) -> (Option<Provider>, Opt
     }
 }
 
+/// The button's kind for a step after sign-in: the button chosen in this run, else the button
+/// that adds such an account ("Other provider" for every kind but Google and Microsoft).
+fn button_of(chosen: Option<Provider>, account: Provider) -> Provider {
+    chosen.unwrap_or(match account {
+        Provider::Gmail | Provider::Microsoft => account,
+        _ => Provider::Imap,
+    })
+}
+
+fn chosen() -> Option<Provider> {
+    CHOSEN.lock().ok().and_then(|c| *c)
+}
+
 fn setup_place(first_run: bool) -> Where {
     if first_run {
         Where::Onboarding
@@ -647,6 +662,11 @@ impl qobject::Analytics {
     fn step(&self, step: &QString, provider: &QString) {
         if let Some(step) = Step::parse(&step.to_string()) {
             let (provider, brand) = step_providers(step, Provider::parse(&provider.to_string()));
+            if step == Step::ProviderChosen
+                && let Ok(mut chosen) = CHOSEN.lock()
+            {
+                *chosen = provider;
+            }
             hyperbox_analytics::record(Event::OnboardingStep {
                 step,
                 provider,
@@ -780,13 +800,14 @@ mod tests {
     }
 
     #[test]
-    fn the_memory_of_this_process_is_known() {
-        assert!(
-            crate::platform::current()
-                .memory_mb()
-                .is_some_and(|mb| mb > 0),
-            "Linux reads PSS, macOS the footprint"
-        );
+    fn signed_in_keeps_the_button_as_its_provider() {
+        use Provider::*;
+        assert_eq!(button_of(Some(Imap), Icloud), Imap);
+        assert_eq!(button_of(Some(Imap), Gmail), Imap);
+        assert_eq!(button_of(Some(Microsoft), Microsoft), Microsoft);
+        assert_eq!(button_of(None, Gmail), Gmail);
+        assert_eq!(button_of(None, Fastmail), Imap);
+        assert_eq!(button_of(None, Imap), Imap);
     }
 
     #[test]

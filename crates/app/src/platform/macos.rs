@@ -126,6 +126,21 @@ impl Platform for MacOS {
         pressure::watch(relieve);
     }
 
+    /// The physical footprint, what Activity Monitor shows: it counts the GPU surfaces too.
+    fn memory_mb(&self) -> Option<u64> {
+        let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
+        // SAFETY: the kernel fills a `rusage_info_v4` for the V4 flavor; the buffer is that size.
+        let filled = unsafe {
+            libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V4,
+                info.as_mut_ptr().cast::<libc::rusage_info_t>(),
+            )
+        };
+        // SAFETY: zeroed is a valid value, and a 0 answer filled it.
+        (filled == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint / (1024 * 1024))
+    }
+
     /// The background class (CPU and I/O), for the calling thread.
     fn lower_priority(&self) {
         // SAFETY: a plain call for the calling thread.

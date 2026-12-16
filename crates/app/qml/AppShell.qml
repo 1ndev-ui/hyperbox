@@ -1398,8 +1398,8 @@ AppFrame {
         moreMenu.popup(button, button.width + Theme.space2, Math.min(0, button.Window.window.height - button.mapToItem(null, 0, 0).y - moreMenu.implicitHeight - Theme.space2))
         if (button.visualFocus) moreMenu.makeCurrent(0)
     }
-    function openCommandPalette() { commandCenter?.open() }
-    function openShortcutSheet() { commands.openShortcuts() }
+    function openCommandPalette(via) { commandCenter?.open(via) }
+    function openShortcutSheet(via) { commands.openShortcuts(via) }
 
     MailCommands {
         id: commands
@@ -1413,8 +1413,8 @@ AppFrame {
         property Item opener
         property bool restoreOpener: true
         onClosed: if (restoreOpener && opener?.visible && opener.enabled) opener.forceActiveFocus()
-        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(root.openCommandPalette) } }
-        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts() : root.openShortcutSheet()) } }
+        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
+        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
         MenuSeparator {}
         // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.
         MenuItem {

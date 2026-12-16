@@ -973,9 +973,9 @@ Window {
                 onOpenOutbox: window.onMail(() => shell.item?.go(-1, "outbox", ""))
                 onBookingRequested: view => window.openBookingAt(view)
                 // "Back to your reply": the reply is still open, with Share times.
-                onBookingBackToReply: window.onMail(() => shell.item?.compose.shareBookingTimes())
+                onBookingBackToReply: window.onMail(() => shell.item?.compose.shareBookingTimes("settings"))
                 onBookingCompose: text => window.onMail(() => shell.item?.compose.newMessageWithText(text))
-                onBookingShareTimes: window.onMail(() => shell.item?.compose.shareBookingTimes())
+                onBookingShareTimes: window.onMail(() => shell.item?.compose.shareBookingTimes("settings"))
                 themeState: appTheme
                 onThemeEditRequested: (entry, copy) => window.editTheme(entry, copy)
                 onSignatureWindowRequested: (account, tone, address, name) => window.editSignature(account, tone, address, name)
@@ -1084,10 +1084,12 @@ Window {
         window.settingsOpen = false
         window.requestWorkspace(wantCalendar, Qt.TabFocusReason)
     }
-    function openPalette() { if (commandCenter.keysEnabled) commandCenter.open() }
-    function openShortcuts() {
-        if (window.displayingCalendar) calendar.item.openShortcuts()
-        else shell.item?.openShortcutSheet()
+    // The menu bar's Command Palette carries Ctrl K, and the native menu cannot tell its click
+    // from the key: both count as the shortcut.
+    function openPalette() { if (commandCenter.keysEnabled) commandCenter.open("shortcut") }
+    function openShortcuts(via) {
+        if (window.displayingCalendar) calendar.item.openShortcuts(via)
+        else shell.item?.openShortcutSheet(via)
     }
     function toggleNavigation() {
         if (window.displayingCalendar) calendar.item.toggleNavigation(Qt.TabFocusReason)

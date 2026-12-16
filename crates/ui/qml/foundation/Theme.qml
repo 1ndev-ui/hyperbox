@@ -198,6 +198,8 @@ QtObject {
     readonly property int rowComfortable: 56
     readonly property int railWidth: 76
     readonly property int sidebarWidth: 240
+    readonly property int sidebarWidthMin: 208
+    readonly property int sidebarWidthMax: 400
     readonly property int listWidth: 420
     readonly property int listWidthMin: 372
     readonly property int listWidthMax: 600

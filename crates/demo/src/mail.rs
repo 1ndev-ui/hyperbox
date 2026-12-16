@@ -30,6 +30,7 @@ const READER_DATES: [Timestamp; 2] = [
 /// Gmail-like Folder ids.
 pub const INBOX: &str = "INBOX";
 pub const SENT: &str = "SENT";
+pub const DRAFTS: &str = "DRAFT";
 pub const TRASH: &str = "TRASH";
 pub const STARRED: &str = "STARRED";
 pub const TRAVEL: &str = "Label_1";

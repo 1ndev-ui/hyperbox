@@ -3,7 +3,7 @@
 //! headers; an undone send never reaches the server; an expedited reply survives a missing original.
 //! The person's own Message reads, while it leaves, as its synced copy will, and can be answered
 //! and saved as an answer until the person takes it back; the Outbox reads QML gets change only
-//! when the Outbox does.
+//! when the Outbox does. The server's copy of a reply changes nothing in the list or the reader.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,12 +12,14 @@ use hyperbox::compose::{Kind, Request, Start};
 use hyperbox::composer::drafts::editor_draft;
 use hyperbox::composer::original::{Named, for_send, original};
 use hyperbox::composer::{OutboxJson, hold};
-use hyperbox::view;
+use hyperbox::service::staged::{ServerCopy, Stage, Staged};
+use hyperbox::view::{self, MessageView};
 use hyperbox_conformance::engine::{Setup, gmail_account, run_for, setup};
 use hyperbox_conformance::mail::{Fake, gmail_folders, new};
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{
-    AccountId, Address, DraftAttachment, Flags, MessageBody, MessageId, MessageMeta,
+    AccountId, Address, DraftAttachment, Flags, MessageBody, MessageId, MessageMeta, ThreadId,
+    ThreadRow,
 };
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::session::Session;
@@ -25,7 +27,7 @@ use hyperbox_core::contract::source::{Change, RemoteMessage};
 use hyperbox_core::contract::store::{Page, Store};
 use hyperbox_demo::{DemoSource, demo_accounts};
 use hyperbox_store::SqliteStore;
-use hyperbox_sync::{DEFAULT_POLL, Engine, OutboxId, Watch};
+use hyperbox_sync::{DEFAULT_POLL, Engine, OutboxEnd, OutboxId, Watch};
 use serde_json::Value;
 use tokio::sync::Notify;
 
@@ -645,6 +647,217 @@ async fn an_outgoing_message_reads_as_its_synced_copy() {
         copy
     );
     t.engine.shutdown().await;
+}
+
+/// The engine with the first demo Account, as `stage` has it, synced from `stage`'s source.
+async fn staged(stage: Stage, queue: &std::path::Path) -> (Engine, AccountId) {
+    let engine = Engine::open(Box::new(SqliteStore::in_memory().unwrap()), queue, UNDO)
+        .await
+        .unwrap();
+    let account = stage.account(demo_accounts().remove(0));
+    let source = Arc::new(Staged::new(stage, account.tone));
+    let id = engine.add_account(account).await.unwrap();
+    engine
+        .start(id, Session::single(source), DEFAULT_POLL)
+        .unwrap();
+    (engine, id)
+}
+
+/// The Unified Inbox's row of `thread`.
+async fn list_row(engine: &Engine, thread: ThreadId) -> ThreadRow {
+    engine
+        .read(move |store| {
+            let page = Page {
+                before: None,
+                limit: 100,
+            };
+            let rows = store.threads(&Query::unified_inbox(), page)?;
+            Ok(rows.into_iter().find(|row| row.id == thread))
+        })
+        .await
+        .unwrap()
+        .expect("the thread is listed")
+}
+
+/// The Message of `thread` with the Message-ID `message_id`, once it is stored.
+async fn stored(
+    engine: &Engine,
+    thread: ThreadId,
+    message_id: &str,
+) -> Option<(MessageMeta, MessageBody)> {
+    let message_id = message_id.to_owned();
+    engine
+        .read(move |store| {
+            let messages = store.thread(thread)?;
+            Ok((messages.into_iter()).find(|(m, _)| m.message_id.as_deref() == Some(&message_id)))
+        })
+        .await
+        .unwrap()
+}
+
+/// `outgoing` with the id, the Date, the size and the Folders of `copy`: what the outgoing card
+/// cannot know of the copy.
+fn as_copy(outgoing: MessageView, copy: &MessageView) -> MessageView {
+    MessageView {
+        id: copy.id,
+        date: copy.date,
+        size: copy.size,
+        folders: copy.folders.clone(),
+        ..outgoing
+    }
+}
+
+/// The server's copy of your reply changes nothing that shows. The thread's list row keeps the
+/// preview, the Date, the count, the senders and the flags it had once the reply left, and the
+/// copy reads as the reply did while it left. Gmail's copy comes with Gmail's preview and
+/// without its body; a copy that Graph made lists its files only once its body comes, and the row
+/// gets its paperclip then. The reply answers a machine's message: the thread becomes a person's.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_changes_nothing_that_shows() {
+    for (stage, files) in [
+        (Stage::Copy(ServerCopy::Next), false),
+        (Stage::Copy(ServerCopy::Next), true),
+        (Stage::Copy(ServerCopy::Graph), true),
+    ] {
+        let case = format!("{stage:?}, files: {files}");
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, account) = staged(stage, &dir.path().join("queue.sqlite3")).await;
+        let (invoice, invoice_body) = newest(&engine, "Invoice 2026-11 is available").await;
+        let record = engine.read(|s| s.accounts()).await.unwrap().remove(0);
+        let own = record.address.clone();
+        let invoice_id = invoice.id;
+        let (thread, _, _) = engine.read(move |s| s.message(invoice_id)).await.unwrap();
+        let before = list_row(&engine, thread).await;
+        assert!(
+            before.automated && !before.has_attachments && before.count == 1,
+            "{case}: {before:?}"
+        );
+
+        let request = Request {
+            kind: Kind::Reply,
+            account: account.0,
+            recipients: Start::of(Kind::Reply, &invoice, &[own.as_str()], own.clone()).reply,
+            subject: hyperbox::compose::reply_subject(&invoice.subject),
+            text: "Paid, thanks.".into(),
+            message: invoice.id.0,
+            at: None,
+            from: None,
+            signature: None,
+            html: None,
+            plain: false,
+            quote_in_text: false,
+            inline_files: Vec::new(),
+        };
+        let mut draft = request.draft(Some((&invoice, &invoice_body)), 0).unwrap();
+        if files {
+            draft.attachments.push(DraftAttachment {
+                name: "receipt.pdf".into(),
+                mime_type: "application/pdf".into(),
+                data: b"%PDF-1.4 the receipt".to_vec(),
+                content_id: None,
+            });
+        }
+        let id = engine
+            .send_watched(
+                account,
+                draft,
+                Some(invoice.id),
+                None,
+                Watch::default(),
+                Some(Duration::ZERO),
+            )
+            .await
+            .unwrap();
+        let preview = engine.outbox_preview(id).await.unwrap();
+        until("the reply leaves", async || {
+            engine.outbox().await.unwrap().is_empty()
+        })
+        .await;
+        let outcome = engine.outbox_outcome(id).await.unwrap().unwrap();
+        let OutboxEnd::Sent { date, .. } = outcome.how else {
+            panic!("{case}: {outcome:?}");
+        };
+
+        // The person refreshes: the sync brings the server's copy.
+        engine.wake(account);
+        let mut copy = None;
+        until("the copy syncs", async || {
+            copy = stored(&engine, thread, &outcome.message_id).await;
+            copy.is_some()
+        })
+        .await;
+        let (meta, body) = copy.unwrap();
+
+        let exact = stage != Stage::Copy(ServerCopy::Graph);
+        let folders = engine.read(move |s| s.folders(account)).await.unwrap();
+        let own_list = [own.as_str()];
+        let pending = || view::pending_view(id, &preview, &record, &own_list);
+        let shown = |meta: &MessageMeta, body: &MessageBody| {
+            view::message_view(meta, body, &record, &folders, &own_list)
+        };
+        let mut senders = vec![preview.meta.from.clone()];
+        senders.extend(
+            (before.senders.iter())
+                .filter(|s| !s.email.eq_ignore_ascii_case(&own))
+                .cloned(),
+        );
+        let values = |row: ThreadRow| {
+            (
+                row.snippet,
+                row.date,
+                row.count,
+                row.senders,
+                row.automated,
+                row.has_attachments,
+            )
+        };
+        let expected = |paperclip| {
+            let snippet = preview.meta.snippet.clone();
+            (snippet, date, 2, senders.clone(), false, paperclip)
+        };
+        assert_eq!(
+            values(list_row(&engine, thread).await),
+            expected(exact && files),
+            "{case}: the list row"
+        );
+        let copy_view = shown(&meta, &body);
+        let want = if body.missing {
+            let outgoing = as_copy(pending(), &copy_view);
+            MessageView {
+                attachments: if exact {
+                    outgoing.attachments
+                } else {
+                    Vec::new()
+                },
+                body: Vec::new(),
+                html: false,
+                plain: false,
+                remote_content: false,
+                loading: true,
+                ..outgoing
+            }
+        } else {
+            as_copy(pending(), &copy_view)
+        };
+        assert_eq!(copy_view, want, "{case}: the copy, as the sync saved it");
+
+        // A reader opens it: its body comes.
+        engine.fetch_bodies(thread).await.unwrap();
+        let (meta, body) = stored(&engine, thread, &outcome.message_id).await.unwrap();
+        assert!(!body.missing, "{case}");
+        assert_eq!(
+            values(list_row(&engine, thread).await),
+            expected(files),
+            "{case}: the list row with the body"
+        );
+        let copy_view = shown(&meta, &body);
+        assert_eq!(
+            copy_view,
+            as_copy(pending(), &copy_view),
+            "{case}: the copy with its body"
+        );
+        engine.shutdown().await;
+    }
 }
 
 /// Your own message, while it leaves, answers as your message: the reply goes to the people you

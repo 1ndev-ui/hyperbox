@@ -53,7 +53,7 @@ mod opening;
 mod private;
 mod senders;
 mod sign_in;
-mod staged;
+pub mod staged;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
 pub(crate) use gmail::{gmail_api_account, google_account};
@@ -323,8 +323,8 @@ impl Service {
         let mut accounts = HashMap::new();
         for account in demo_accounts() {
             let account = match stage {
-                Some(staged::Stage::Fix(fix)) if fix.tone() == account.tone => fix.account(account),
-                _ => account,
+                Some(stage) => stage.account(account),
+                None => account,
             };
             let tone = account.tone;
             let id = engine.add_account(account.clone()).await?;

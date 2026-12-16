@@ -599,6 +599,7 @@ impl Engine {
             in_flight: self.inner.in_flight.clone(),
             calendar_throttle: Default::default(),
             synced: Arc::clone(&self.inner.synced),
+            previews: Arc::clone(&self.inner.previews),
             blocked: Default::default(),
             sync_works: std::sync::atomic::AtomicBool::new(true),
             jobs_wait_for_sync: Default::default(),

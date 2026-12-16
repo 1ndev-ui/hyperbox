@@ -934,6 +934,7 @@ impl Queue {
             "move_keys",
             "move_plan",
             "sent_bodies",
+            "sent_parts",
             "reply_watch",
         ] {
             tx.execute(

@@ -1,5 +1,7 @@
 //! The Outbox side of an Account's loop: sends the Messages that are due.
 
+use std::sync::Arc;
+
 use hyperbox_core::contract::model::{AccountId, FlagChanges, Flags, FolderRole, Timestamp};
 use hyperbox_core::contract::source::{Action, SentCopy};
 use hyperbox_core::contract::{Error, Result};
@@ -10,6 +12,7 @@ use crate::delta;
 use crate::jobs::Job;
 use crate::outcomes::Ending;
 use crate::queue::Claimed;
+use crate::sent_bodies::Parts;
 use crate::{Event, OutboxId, OutboxState, Service};
 
 /// A claimed (`sending`) Outbox Message. Unless it is settled (sent, or failed for good), the
@@ -95,8 +98,21 @@ impl Worker {
                     // undelivered result must release the claim as well.
                     let claimed = s.queue.claim_due_synced(account, now, synced)?.map(|row| {
                         s.queue.outcomes.claimed(row.id, date);
+                        // The check and the new time are one step, in the claim's call: else
+                        // another Account's send could prune the parts between them, and the
+                        // copy would get none.
+                        let parts_kept = crate::sent_bodies::renew_parts(
+                            &s.queue.conn,
+                            account,
+                            &row.message_id,
+                            now,
+                        )
+                        .unwrap_or_else(|e| {
+                            log::warn!("account {}: the sent parts: {e}", account.0);
+                            false
+                        });
                         let claim = Claim::new(recovery, row.id);
-                        (row, claim)
+                        (row, claim, parts_kept)
                     });
                     Ok((claimed, held, waiting))
                 })
@@ -109,7 +125,7 @@ impl Worker {
             {
                 self.signals.wake.notify_one();
             }
-            let Some((claimed, mut claim)) = claimed else {
+            let Some((claimed, mut claim, parts_kept)) = claimed else {
                 return Ok(());
             };
             self.outbox_event(claimed.id, OutboxState::Sending);
@@ -122,13 +138,19 @@ impl Worker {
             let result = match built {
                 Ok(raw) => {
                     let id = claimed.id;
+                    let (raw, parts) = if parts_kept {
+                        (raw, None)
+                    } else {
+                        self.sent_parts(id, raw).await
+                    };
                     // Before it leaves, so the server's copy finds them in any sync after.
                     let kept = crate::sent_bodies::worth_keeping(&claimed.draft, &raw)
-                        .then(|| (claimed.message_id.clone(), raw.clone()));
+                        .then(|| raw.clone());
+                    let message_id = claimed.message_id.clone();
                     let now = self.clock.now_ms();
                     self.db
                         .call(move |s| {
-                            if let Some((message_id, raw)) = kept
+                            if let Some(raw) = kept
                                 && let Err(e) = crate::sent_bodies::keep(
                                     &s.queue.conn,
                                     account,
@@ -138,6 +160,23 @@ impl Worker {
                                 )
                             {
                                 log::warn!("account {}: the sent body is not kept: {e}", account.0);
+                            }
+                            if let Some(parts) = parts
+                                && let Err(e) = crate::local::account(s.store.as_ref(), account)
+                                    .and_then(|record| {
+                                        crate::sent_bodies::keep_parts(
+                                            &s.queue.conn,
+                                            &record,
+                                            &message_id,
+                                            &parts,
+                                            now,
+                                        )
+                                    })
+                            {
+                                log::warn!(
+                                    "account {}: the sent parts are not kept: {e}",
+                                    account.0
+                                );
                             }
                             s.queue.mark_submitting(id)
                         })
@@ -184,6 +223,36 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// The preview and the attachment list of `raw`, the bytes of the Outbox Message `id` that
+    /// leave now, for its server copy (`sent_bodies.rs`), when no earlier try kept them. The
+    /// engine parsed the same Message at its send
+    /// ([`Engine::outbox_preview`](crate::Engine::outbox_preview)): only its Date header and MIME
+    /// boundaries differ, which change neither. Without that parse (a send of an earlier run, an
+    /// answer to an invitation), `raw` is parsed. `None` when it does not parse: the copy keeps
+    /// what the server gives.
+    async fn sent_parts(&self, id: OutboxId, raw: Vec<u8>) -> (Vec<u8>, Option<Parts>) {
+        if let Some(preview) = self.previews.get(id, self.clock.now_ms()).await {
+            return (raw, Some(Parts::of(&preview.meta)));
+        }
+        let account = self.account;
+        let raw = Arc::new(raw);
+        let bytes = Arc::clone(&raw);
+        // On a thread of its own: a parse that panics (a forward brings HTML and file names
+        // from other mail) costs the parts, never the send.
+        let parsed =
+            tokio::task::spawn_blocking(move || hyperbox_mime::parse(&bytes, account, "", None))
+                .await
+                .unwrap_or_else(|e| Err(Error::Parse(format!("the parse stopped: {e}"))));
+        let parts = match parsed {
+            Ok((meta, _)) => Some(Parts::of(&meta)),
+            Err(e) => {
+                log::warn!("account {}: the sent bytes did not parse: {e}", account.0);
+                None
+            }
+        };
+        (Arc::unwrap_or_clone(raw), parts)
     }
 
     /// In one queue transaction: the Message leaves the Outbox, its Sent copy is queued when the

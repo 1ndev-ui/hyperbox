@@ -9,11 +9,14 @@ use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::calendar::Rsvp;
 use hyperbox_core::contract::model::{
-    Account, AccountId, Address, Draft, DraftAttachment, Flags, Identity, MailBackend, MessageBody,
-    MessageMeta,
+    Account, AccountId, Address, CredentialRef, Draft, DraftAttachment, Flags, GrantId, Identity,
+    MailBackend, MessageBody, MessageMeta, ProfileId, ServiceConfig, SubmitBackend, ThreadRow,
 };
+use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::{Action, Change, RemoteMessage, RemoteSummary, SentCopy};
+use hyperbox_core::contract::source::{
+    Action, Change, RemoteMessage, RemoteSummary, SentCopy, SyncCursor,
+};
 use hyperbox_sync::{
     DEFAULT_POLL, DEFAULT_UNDO_WINDOW, EditorDraft, Engine, Event, OutboxEnd, OutboxId, OutboxItem,
     OutboxOutcome, OutboxState, Watch,
@@ -778,8 +781,8 @@ async fn stored_body(t: &Setup, remote: &str) -> (MessageMeta, MessageBody) {
 }
 
 /// The copy that SMTP's append put in Sent reads as the bytes that left, before any download;
-/// a Message in another Folder with the same Message-ID (one sent back) and a sent Message with
-/// files download as before.
+/// a Message in another Folder with the same Message-ID (one sent back) downloads as before. A
+/// sent Message with files downloads its body as before, and lists its files at once.
 #[tokio::test(start_paused = true)]
 async fn the_sent_copy_has_the_body_of_the_bytes_that_left() {
     let t = online(imap_account()).await;
@@ -823,8 +826,319 @@ async fn the_sent_copy_has_the_body_of_the_bytes_that_left() {
     assert!(back.missing, "a Message outside Sent keeps its own body");
     let (meta, files) = stored_body(&t, "sent-2").await;
     assert!(files.missing, "a sent Message with files downloads");
-    assert!(meta.attachments.is_empty());
+    let (sent, _) = hyperbox_mime::parse(&files_raw, t.account, "sent-2", None).unwrap();
+    assert_eq!(meta.attachments, sent.attachments, "the files that left");
     assert!(t.fake.script().body_ids.is_empty());
+}
+
+/// The thread row of the stored Message `remote`, and the Message.
+async fn row_of(t: &Setup, remote: &str) -> (ThreadRow, MessageMeta) {
+    let (thread, meta) = t.find_remote(remote).await;
+    let row = (t.threads(Query::default()).await.into_iter())
+        .find(|row| row.id == thread)
+        .unwrap();
+    (row, meta)
+}
+
+/// A reply with its quote, as the composer writes it.
+fn quoted() -> Draft {
+    Draft {
+        text: "Push it to 10:30, please.\n\n\
+               On Mon, 9 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:\n\
+               > The gate moved to B1."
+            .into(),
+        ..draft()
+    }
+}
+
+/// Bodies come only when a reader asks: what the sync saved stays as it saved it.
+fn reader_only(fake: &Fake) {
+    fake.script().prefetch_busy_until =
+        Some(tokio::time::Instant::now() + Duration::from_secs(24 * 3600));
+}
+
+/// The server's copy of a Message you sent comes with the server's preview (Gmail's keeps the
+/// quote that Hyperbox's leaves out). It gets the preview of the bytes that left, with or
+/// without files, so its thread's list row keeps the preview it had while the Message left. A
+/// Message in another Folder with the same Message-ID (one sent back to you) keeps its own
+/// preview and lists no files before its body comes.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_gets_the_sent_snippet() {
+    let t = online(gmail_account()).await;
+    reader_only(&t.fake);
+    let text = Draft {
+        attachments: Vec::new(),
+        ..quoted()
+    };
+    t.engine.send(t.account, text, None, None).await.unwrap();
+    t.engine
+        .send(t.account, quoted(), None, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let (text_raw, files_raw) = {
+        let s = t.fake.script();
+        (s.sent[0].0.clone(), s.sent[1].0.clone())
+    };
+    let changes = vec![
+        copy_without_body(&t.fake, "sent-1", &text_raw, "SENT"),
+        copy_without_body(&t.fake, "sent-2", &files_raw, "SENT"),
+    ];
+    t.fake.page(changes, "c2", false);
+    run_for(120).await;
+    let (ours, _) = hyperbox_mime::parse(&text_raw, t.account, "sent-1", None).unwrap();
+    assert_eq!(ours.snippet, "Push it to 10:30, please.");
+    for remote in ["sent-1", "sent-2"] {
+        let (row, meta) = row_of(&t, remote).await;
+        assert_eq!(meta.snippet, ours.snippet, "{remote}");
+        assert_eq!(row.snippet, ours.snippet, "{remote}: the list row");
+    }
+
+    // The same Messages, sent back to you: each joins the thread of its Sent copy. The row of
+    // the one with files gets its paperclip from the Sent copy, so the check reads the Message.
+    let back = vec![
+        copy_without_body(&t.fake, "back-1", &text_raw, "INBOX"),
+        copy_without_body(&t.fake, "back-2", &files_raw, "INBOX"),
+    ];
+    t.fake.page(back, "c3", false);
+    run_for(120).await;
+    for remote in ["back-1", "back-2"] {
+        let (_, back) = t.find_remote(remote).await;
+        assert_eq!(back.snippet, "Line one Line two", "{remote} keeps its own");
+        assert!(
+            back.attachments.is_empty(),
+            "{remote}: no files before its body"
+        );
+    }
+    let (_, sent) = t.find_remote("sent-1").await;
+    assert_eq!(sent.snippet, ours.snippet);
+}
+
+/// While a copy of the bytes that left has no body (Gmail, SMTP), it lists their files: its
+/// thread's list row keeps its paperclip. The body that downloads lists the same files.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_keeps_the_attachment_list() {
+    for (account, sent_folder) in [(gmail_account(), "SENT"), (imap_account(), "Sent")] {
+        let t = online(account).await;
+        reader_only(&t.fake);
+        t.engine
+            .send(t.account, quoted(), None, None)
+            .await
+            .unwrap();
+        run_for(11).await;
+        let raw = t.fake.script().sent[0].0.clone();
+        let (sent, _) = hyperbox_mime::parse(&raw, t.account, "copy", None).unwrap();
+        assert_eq!(sent.attachments.len(), 1);
+        let copy = copy_without_body(&t.fake, "copy", &raw, sent_folder);
+        t.fake.page(vec![copy], "c2", false);
+        run_for(120).await;
+
+        let (row, meta) = row_of(&t, "copy").await;
+        assert!(stored_body(&t, "copy").await.1.missing, "{sent_folder}");
+        assert_eq!(meta.attachments, sent.attachments, "{sent_folder}");
+        assert!(row.has_attachments, "{sent_folder}: the paperclip");
+
+        t.engine.fetch_bodies(row.id).await.unwrap();
+        let (row, meta) = row_of(&t, "copy").await;
+        assert!(!stored_body(&t, "copy").await.1.missing, "{sent_folder}");
+        assert_eq!(
+            meta.attachments, sent.attachments,
+            "{sent_folder}: the body's own"
+        );
+        assert!(row.has_attachments, "{sent_folder}");
+        t.engine.shutdown().await;
+    }
+}
+
+/// A page that stops after it saved the copy (a later change in it does not save) keeps its
+/// cursor, and the sync reads the page again. Each save gives the copy the preview and the files
+/// of the bytes that left, and so does a copy that the server sends again: what a save takes
+/// stays for the next one.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_keeps_its_parts_when_its_page_is_read_again() {
+    let store = FailingStore::new();
+    let fail = store.folders_fail_for.clone();
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    fake.page(
+        vec![new(1, &["INBOX"], Flags::default(), Some("t-1"))],
+        "c1",
+        false,
+    );
+    let t = setup_on(gmail_account(), fake.clone(), Box::new(store)).await;
+    t.start();
+    run_for(1).await;
+    reader_only(&fake);
+    t.engine
+        .send(t.account, quoted(), None, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let raw = fake.script().sent[0].0.clone();
+    let (sent, _) = hyperbox_mime::parse(&raw, t.account, "copy", None).unwrap();
+    let want = (sent.snippet, sent.attachments);
+    assert_eq!(want.1.len(), 1);
+    let parts = async || {
+        let (_, meta) = t.find_remote("copy").await;
+        (meta.snippet, meta.attachments)
+    };
+    // The copy, then a change of message 1 that the store cannot save at first.
+    let page = || {
+        vec![
+            copy_without_body(&fake, "copy", &raw, "SENT"),
+            Change::Folders {
+                remote_id: "m1".into(),
+                folders: Vec::new(),
+            },
+        ]
+    };
+    *fail.lock().unwrap() = Some("m1".into());
+    fake.page(page(), "c2", false);
+    run_for(120).await;
+    assert_eq!(
+        t.cursor().await,
+        Some(SyncCursor("c1".into())),
+        "read again"
+    );
+    assert!(stored_body(&t, "copy").await.1.missing);
+    assert_eq!(parts().await, want, "saved before the change that failed");
+
+    *fail.lock().unwrap() = None;
+    fake.page(page(), "c2", false);
+    run_for(120).await;
+    assert_eq!(t.cursor().await, Some(SyncCursor("c2".into())));
+    assert!(t.find(1).await.1.folders.is_empty(), "the whole page saved");
+    assert_eq!(parts().await, want, "saved again");
+
+    let again = copy_without_body(&fake, "copy", &raw, "SENT");
+    fake.page(vec![again], "c3", false);
+    run_for(120).await;
+    assert_eq!(t.cursor().await, Some(SyncCursor("c3".into())));
+    assert!(stored_body(&t, "copy").await.1.missing);
+    assert_eq!(parts().await, want, "the server's copy again");
+}
+
+/// A send whose preview is gone (one of an earlier run, or one the app stopped showing) leaves
+/// its copy the parts of a parse of its bytes.
+#[tokio::test(start_paused = true)]
+async fn a_send_without_its_preview_keeps_the_parts_of_its_bytes() {
+    let t = online(gmail_account()).await;
+    reader_only(&t.fake);
+    let id = t
+        .engine
+        .send(t.account, quoted(), None, None)
+        .await
+        .unwrap();
+    t.engine.forget_preview(id);
+    run_for(11).await;
+    let raw = t.fake.script().sent[0].0.clone();
+    let (sent, _) = hyperbox_mime::parse(&raw, t.account, "copy", None).unwrap();
+    let copy = copy_without_body(&t.fake, "copy", &raw, "SENT");
+    t.fake.page(vec![copy], "c2", false);
+    run_for(120).await;
+
+    let (row, meta) = row_of(&t, "copy").await;
+    assert_eq!(meta.snippet, sent.snippet);
+    assert_eq!(meta.attachments, sent.attachments);
+    assert!(row.has_attachments);
+}
+
+/// A send that the server makes wait keeps its parts at its first try. A later try finds them
+/// and starts their week again, and does not parse the Message (and decode its files) again.
+/// The test changes the kept preview after the first try: a later try that kept its own parts
+/// would put the preview of its bytes back.
+#[tokio::test(start_paused = true)]
+async fn a_new_try_of_a_send_keeps_the_parts_of_its_first_try() {
+    let t = online(gmail_account()).await;
+    t.fake.script().send_answers.push_back(Err(Error::Server {
+        message: "451 try again later".into(),
+        retry_after: Some(30),
+    }));
+    let id = t
+        .engine
+        .send(t.account, quoted(), None, None)
+        .await
+        .unwrap();
+    t.engine.forget_preview(id);
+    run_for(11).await;
+    assert_eq!(t.fake.calls("send").len(), 1);
+    assert!(t.fake.script().sent.is_empty());
+    let queue = rusqlite::Connection::open(t.dir.path().join("queue.sqlite3")).unwrap();
+    let kept = || -> (String, i64) {
+        queue
+            .query_row("SELECT snippet, at FROM sent_parts", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap()
+    };
+    let (snippet, first) = kept();
+    assert_eq!(snippet, "Push it to 10:30, please.");
+    queue
+        .execute(
+            "UPDATE sent_parts SET snippet = 'As the first try kept it'",
+            [],
+        )
+        .unwrap();
+
+    run_for(120).await;
+    assert_eq!(t.fake.script().sent.len(), 1, "the next try went");
+    let (snippet, last) = kept();
+    assert_eq!(snippet, "As the first try kept it", "not kept again");
+    assert!(last > first, "the week starts at the last try");
+}
+
+/// Graph's `sendMail` gives the Message to Exchange, which writes its own MIME of it: its copy
+/// gets the preview of the bytes that left, and lists its files only once its body comes. So
+/// does a Microsoft Account on SMTP, which sends through Graph once its tenant turns SMTP AUTH
+/// off.
+#[tokio::test(start_paused = true)]
+async fn a_graph_copy_keeps_only_the_snippet() {
+    let oauth = || CredentialRef::OAuth {
+        grant: GrantId::Mail,
+    };
+    let graph = Account {
+        profile: ProfileId::Microsoft,
+        mail: ServiceConfig::new(MailBackend::Graph, oauth()),
+        submit: ServiceConfig::new(SubmitBackend::Graph, oauth()),
+        ..imap_account()
+    };
+    let microsoft_smtp = Account {
+        profile: ProfileId::Microsoft,
+        ..imap_account()
+    };
+    for account in [graph, microsoft_smtp] {
+        let kind = format!("{:?}", account.submit.backend);
+        let t = online(account).await;
+        t.fake.script().send_keeps_copy = true;
+        reader_only(&t.fake);
+        t.engine
+            .send(t.account, quoted(), None, None)
+            .await
+            .unwrap();
+        run_for(11).await;
+        let raw = t.fake.script().sent[0].0.clone();
+        let (sent, _) = hyperbox_mime::parse(&raw, t.account, "copy", None).unwrap();
+        t.fake.page(
+            vec![copy_without_body(&t.fake, "copy", &raw, "Sent")],
+            "c2",
+            false,
+        );
+        run_for(120).await;
+
+        let (row, meta) = row_of(&t, "copy").await;
+        assert_eq!(meta.snippet, sent.snippet, "{kind}");
+        assert!(
+            meta.attachments.is_empty(),
+            "{kind}: no list before the body"
+        );
+        assert!(!row.has_attachments, "{kind}");
+
+        t.engine.fetch_bodies(row.id).await.unwrap();
+        let (row, meta) = row_of(&t, "copy").await;
+        assert_eq!(meta.attachments, sent.attachments, "{kind}: the body's own");
+        assert!(row.has_attachments, "{kind}");
+        t.engine.shutdown().await;
+    }
 }
 
 const KEY: &str = "22222222-1234-4123-8123-222222222222";

@@ -1001,6 +1001,7 @@ fn save(
                     });
                 }
                 let body = crate::sent_bodies::fill(&s.queue.conn, account, sent, &mut meta, body)?;
+                crate::sent_bodies::apply_parts(&s.queue.conn, account, sent, &mut meta, &body)?;
                 batch.push((meta, body));
                 continue;
             }

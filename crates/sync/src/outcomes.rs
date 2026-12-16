@@ -107,11 +107,17 @@ impl Outcomes {
 
     /// The outcomes of the last day, oldest first.
     pub(crate) fn list(&self) -> Vec<OutboxOutcome> {
+        self.kept().cloned().collect()
+    }
+
+    /// The outcome of the Outbox row `id`, as [`Outcomes::list`] has it.
+    pub(crate) fn get(&self, id: OutboxId) -> Option<OutboxOutcome> {
+        self.kept().find(|o| o.id == id).cloned()
+    }
+
+    fn kept(&self) -> impl Iterator<Item = &OutboxOutcome> {
         let oldest = self.clock.now_ms().saturating_sub(KEEP_MS);
-        (self.ended.iter())
-            .filter(|o| at_ms(o) >= oldest)
-            .cloned()
-            .collect()
+        self.ended.iter().filter(move |o| at_ms(o) >= oldest)
     }
 
     fn push(&mut self, row: Ending, how: OutboxEnd) {

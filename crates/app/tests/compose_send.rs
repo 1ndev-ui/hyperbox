@@ -1,18 +1,33 @@
 //! Compose → Outbox → the server, through the real sync engine and the demo source (nothing
 //! leaves the process): a reply all carries the right recipients, subject, quote and threading
 //! headers; an undone send never reaches the server; an expedited reply survives a missing original.
+//! The person's own Message reads, while it leaves, as its synced copy will, and can be answered
+//! and saved as an answer until the person takes it back; the Outbox reads QML gets change only
+//! when the Outbox does.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use hyperbox::compose::{Kind, Request, Start};
-use hyperbox_core::contract::model::{AccountId, MessageBody, MessageMeta};
+use hyperbox::composer::drafts::editor_draft;
+use hyperbox::composer::original::{Named, for_send, original};
+use hyperbox::composer::{OutboxJson, hold};
+use hyperbox::view;
+use hyperbox_conformance::engine::{Setup, gmail_account, run_for, setup};
+use hyperbox_conformance::mail::{Fake, gmail_folders, new};
+use hyperbox_core::contract::Error;
+use hyperbox_core::contract::model::{
+    AccountId, Address, DraftAttachment, Flags, MessageBody, MessageId, MessageMeta,
+};
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::session::Session;
+use hyperbox_core::contract::source::{Change, RemoteMessage};
 use hyperbox_core::contract::store::{Page, Store};
 use hyperbox_demo::{DemoSource, demo_accounts};
 use hyperbox_store::SqliteStore;
-use hyperbox_sync::{DEFAULT_POLL, Engine};
+use hyperbox_sync::{DEFAULT_POLL, Engine, OutboxId, Watch};
+use serde_json::Value;
+use tokio::sync::Notify;
 
 const UNDO: Duration = Duration::from_millis(100);
 
@@ -472,6 +487,570 @@ async fn a_sent_message_reads_as_the_bytes_that_left_before_any_download() {
         t.fake.script().body_ids.is_empty(),
         "nothing was downloaded: {:?}",
         t.fake.script().body_ids
+    );
+    t.engine.shutdown().await;
+}
+
+/// The address of the conformance Account (`gmail_account`).
+const OWN: &str = "omar@example.org";
+
+fn own() -> Address {
+    Address {
+        name: None,
+        email: OWN.into(),
+    }
+}
+
+/// A Gmail Account on a fake server that keeps the Sent copy of what it sends, synced, with
+/// Lina's message `m1` in its Inbox (provider thread `t1`).
+async fn gmail() -> (Setup, MessageMeta, MessageBody) {
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    fake.page(
+        vec![new(1, &["INBOX"], Flags::default(), Some("t1"))],
+        "c1",
+        false,
+    );
+    let t = setup(gmail_account(), fake).await;
+    t.start();
+    run_for(1).await;
+    let id = t.find(1).await.1.id;
+    let (_, meta, body) = t.engine.read(move |s| s.message(id)).await.unwrap();
+    (t, meta, body)
+}
+
+/// A reply from the Account to `original`, named by `message`: its stored or its pending id.
+fn reply(original: &MessageMeta, message: i64, text: &str) -> Request {
+    Request {
+        kind: Kind::Reply,
+        account: original.account.0,
+        recipients: Start::of(Kind::Reply, original, &[OWN], OWN.into()).reply,
+        subject: hyperbox::compose::reply_subject(&original.subject),
+        text: text.into(),
+        message,
+        at: None,
+        from: None,
+        signature: None,
+        html: None,
+        plain: false,
+        quote_in_text: false,
+        inline_files: Vec::new(),
+    }
+}
+
+/// Queues the reply `request` to `original` with the undo window `undo` (`None`: the setting).
+async fn send(
+    t: &Setup,
+    request: &Request,
+    original: (&MessageMeta, &MessageBody),
+    answers: Option<MessageId>,
+    undo: Option<Duration>,
+) -> OutboxId {
+    let mut draft = request.draft(Some(original), 0).unwrap();
+    draft.from = Some(own());
+    t.engine
+        .send_watched(t.account, draft, answers, None, Watch::default(), undo)
+        .await
+        .unwrap()
+}
+
+/// Lets the engine run until the Outbox is empty, at most 2 minutes of paused time.
+async fn until_sent(t: &Setup) {
+    for _ in 0..120 {
+        if t.engine.outbox().await.unwrap().is_empty() {
+            return;
+        }
+        run_for(1).await;
+    }
+    panic!("the Outbox never emptied");
+}
+
+/// The card of a Message that leaves is the card of its synced copy: only the id, the Date (the
+/// try that left is later than the send), the size and the Folders differ. The bytes that left are
+/// a build of their own, with new MIME boundaries, and a real server adds its own headers; a card
+/// names its size only in its loading status, rounded. So the card of the copy can stand in for it
+/// with no visible change.
+#[tokio::test(start_paused = true)]
+async fn an_outgoing_message_reads_as_its_synced_copy() {
+    let (t, lina, lina_body) = gmail().await;
+    let request = Request {
+        html: Some("<p>Push it to <b>10:30</b>, please.</p>".into()),
+        ..reply(&lina, lina.id.0, "Push it to 10:30, please.")
+    };
+    let mut draft = request.draft(Some((&lina, &lina_body)), 0).unwrap();
+    draft.from = Some(own());
+    draft.cc.push(Address {
+        name: Some("Sara Ali".into()),
+        email: "sara@example.com".into(),
+    });
+    draft.attachments.push(DraftAttachment {
+        name: "plan.pdf".into(),
+        mime_type: "application/pdf".into(),
+        data: b"%PDF-1.4 the plan".to_vec(),
+        content_id: None,
+    });
+    let id = t
+        .engine
+        .send_watched(
+            t.account,
+            draft,
+            Some(lina.id),
+            None,
+            Watch::default(),
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+    let preview = t.engine.outbox_preview(id).await.unwrap();
+    until_sent(&t).await;
+
+    // The server's copy, as a sync brings it.
+    let (raw, thread) = t.fake.script().sent[0].clone();
+    t.fake.page(
+        vec![Change::New(RemoteMessage {
+            remote_id: "sent-copy".into(),
+            provider_thread: thread,
+            folders: vec!["SENT".into()],
+            flags: Flags {
+                seen: true,
+                ..Flags::default()
+            },
+            received: None,
+            raw,
+        })],
+        "c2",
+        false,
+    );
+    run_for(120).await;
+    let copy_id = t.find_remote("sent-copy").await.1.id;
+    let (_, copy_meta, copy_body) = t.engine.read(move |s| s.message(copy_id)).await.unwrap();
+    let account = t.engine.read(|s| s.accounts()).await.unwrap().remove(0);
+    let account_id = account.id;
+    let folders = t.engine.read(move |s| s.folders(account_id)).await.unwrap();
+
+    let outgoing = view::pending_view(id, &preview, &account, &[OWN]);
+    let copy = view::message_view(&copy_meta, &copy_body, &account, &folders, &[OWN]);
+    assert_eq!(outgoing.id, -1 - id.0, "the pending id");
+    assert!(!outgoing.unread, "the person's own message is read");
+    assert_eq!(copy.folders, ["Sent"]);
+    assert_eq!(outgoing.attachments.len(), 1);
+    assert_eq!(
+        view::MessageView {
+            id: copy.id,
+            date: copy.date,
+            size: copy.size,
+            folders: copy.folders.clone(),
+            ..outgoing
+        },
+        copy
+    );
+    t.engine.shutdown().await;
+}
+
+/// Your own message, while it leaves, answers as your message: the reply goes to the people you
+/// wrote to, quotes what you sent, and threads under your Message-ID, in the conversation's
+/// provider thread.
+#[tokio::test(start_paused = true)]
+async fn a_reply_to_a_pending_message_threads_under_it() {
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    // In its undo window (the setting).
+    let outbox = send(&t, &first, (&lina, &lina_body), Some(lina.id), None).await;
+    let left_id = t.engine.outbox().await.unwrap()[0].message_id.clone();
+    let pending = -1 - outbox.0;
+
+    let mine = original(&t.engine, Named::of(pending as f64).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        mine.meta.id,
+        MessageId(pending),
+        "it keeps the id it was named by"
+    );
+    assert_eq!(mine.meta.message_id.as_deref(), Some(left_id.as_str()));
+    assert_eq!(
+        mine.answers,
+        Some(lina.id),
+        "until its copy is known, a reply joins the message it answers"
+    );
+    let start = Start::of(Kind::Reply, &mine.meta, &[OWN], OWN.into());
+    assert_eq!(
+        start.message, pending,
+        "QML matches the answer by the id it asked with"
+    );
+    let to: Vec<&str> = start.reply.iter().map(|r| r.email.as_str()).collect();
+    assert_eq!(to, ["lina@example.com"], "the people you wrote to");
+
+    let second = reply(&mine.meta, pending, "Or 11, if that is easier.");
+    let answered = for_send(&t.engine, Kind::Reply, Named::of(pending as f64), None)
+        .await
+        .unwrap()
+        .expect("the pending original");
+    let mut draft = second
+        .draft(Some((&answered.meta, &answered.body)), 0)
+        .unwrap();
+    assert_eq!(draft.in_reply_to.as_deref(), Some(left_id.as_str()));
+    assert!(
+        draft.text.contains("> Push it to 10:30, please."),
+        "the quote is what you sent: {}",
+        draft.text
+    );
+    draft.from = Some(own());
+    t.engine
+        .send_watched(
+            t.account,
+            draft,
+            answered.answers,
+            None,
+            Watch::default(),
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+    until_sent(&t).await;
+
+    let sent = t.fake.script().sent.clone();
+    assert_eq!(sent.len(), 2);
+    let (answer, thread) = sent
+        .iter()
+        .map(|(raw, thread)| {
+            let meta = hyperbox_mime::parse(raw, t.account, "sent", None)
+                .unwrap()
+                .0;
+            (meta, thread.clone())
+        })
+        .find(|(meta, _)| meta.in_reply_to.as_deref() == Some(left_id.as_str()))
+        .expect("the reply to the pending message left");
+    assert_eq!(
+        answer.references,
+        [lina.message_id.clone().unwrap(), left_id.clone()]
+    );
+    assert_eq!(thread.as_deref(), Some("t1"), "the conversation's thread");
+
+    // It left: its pending id still names what left.
+    let after = original(&t.engine, Named::Pending(outbox)).await.unwrap();
+    assert_eq!(after.meta.message_id.as_deref(), Some(left_id.as_str()));
+    t.engine.shutdown().await;
+}
+
+/// A draft can outlive its pending original (an Undo forgot the preview, a restart forgets them
+/// all): its send answers the fallback, the Message the pending one answered. With none, the send
+/// is refused and the draft stays. A forward never falls back: it would send that other Message.
+#[tokio::test(start_paused = true)]
+async fn a_draft_whose_pending_original_is_gone_sends_with_its_fallback() {
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let outbox = send(&t, &first, (&lina, &lina_body), Some(lina.id), None).await;
+    let pending = Named::of((-1 - outbox.0) as f64);
+    t.engine.forget_preview(outbox);
+    assert!(matches!(
+        original(&t.engine, Named::Pending(outbox)).await,
+        Err(Error::NotFound(_))
+    ));
+
+    let fallback = for_send(&t.engine, Kind::Reply, pending, Some(lina.id))
+        .await
+        .unwrap()
+        .expect("the fallback stands in");
+    assert_eq!(
+        (fallback.meta.id, fallback.answers),
+        (lina.id, Some(lina.id))
+    );
+    let request = reply(&lina, -1 - outbox.0, "Or 11?");
+    let draft = request
+        .draft(Some((&fallback.meta, &fallback.body)), 0)
+        .unwrap();
+    assert_eq!(draft.in_reply_to, lina.message_id);
+    assert!(
+        draft.text.contains("> The gate moved to B1."),
+        "{}",
+        draft.text
+    );
+
+    for gone in [None, Some(MessageId(9_999))] {
+        let original = for_send(&t.engine, Kind::Reply, pending, gone)
+            .await
+            .unwrap();
+        assert!(original.is_none(), "{gone:?}");
+        assert_eq!(
+            request.draft(None, 0).unwrap_err(),
+            "The original message is gone."
+        );
+    }
+    let forward = Request {
+        kind: Kind::Forward,
+        subject: "Fwd: Flight change".into(),
+        ..request
+    };
+    assert!(
+        for_send(&t.engine, forward.kind, pending, Some(lina.id))
+            .await
+            .unwrap()
+            .is_none(),
+        "a forward never sends the message the pending one answered"
+    );
+    assert_eq!(
+        forward.draft(None, 0).unwrap_err(),
+        "The original message is gone."
+    );
+    // A stored original that is gone is refused as before.
+    assert!(matches!(
+        for_send(&t.engine, Kind::Reply, Named::of(9_999.0), None).await,
+        Err(Error::NotFound(_))
+    ));
+    t.engine.shutdown().await;
+}
+
+/// A message the person took back is no original, though the engine keeps its preview for a
+/// while: a reply to it answers its fallback, the message it answered, and a forward of it is
+/// refused. Before, a reply quoted text the person chose not to send, under a Message-ID that
+/// never left.
+#[tokio::test(start_paused = true)]
+async fn a_message_taken_back_is_no_original() {
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let outbox = send(&t, &first, (&lina, &lina_body), Some(lina.id), None).await;
+    let pending = Some(Named::Pending(outbox));
+    assert!(original(&t.engine, Named::Pending(outbox)).await.is_ok());
+
+    t.engine.undo(outbox).await.unwrap();
+    assert!(
+        t.engine.outbox_preview(outbox).await.is_ok(),
+        "the engine still has its preview"
+    );
+    assert!(matches!(
+        original(&t.engine, Named::Pending(outbox)).await,
+        Err(Error::NotFound(_))
+    ));
+    let fallback = for_send(&t.engine, Kind::Reply, pending, Some(lina.id))
+        .await
+        .unwrap()
+        .expect("the fallback stands in");
+    assert_eq!(
+        (fallback.meta.id, fallback.answers),
+        (lina.id, Some(lina.id))
+    );
+    assert!(
+        for_send(&t.engine, Kind::Forward, pending, Some(lina.id))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    t.engine.shutdown().await;
+}
+
+/// A reply to your own message while it leaves is saved as it will be sent: its server draft
+/// threads under your Message-ID and quotes what you sent.
+#[tokio::test(start_paused = true)]
+async fn a_saved_reply_to_a_pending_message_threads_under_it() {
+    const KEY: &str = "01234567-89ab-4cde-8fab-0123456789ab";
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let outbox = send(&t, &first, (&lina, &lina_body), Some(lina.id), None).await;
+    let left_id = t.engine.outbox().await.unwrap()[0].message_id.clone();
+    let mine = original(&t.engine, Named::Pending(outbox)).await.unwrap();
+    let state = serde_json::json!({
+        "kind": "reply",
+        "account": t.account.0,
+        "message": -1 - outbox.0,
+        "fallbackMessage": lina.id.0,
+        "recipients": Start::of(Kind::Reply, &mine.meta, &[OWN], OWN.into()).reply,
+        "subject": hyperbox::compose::reply_subject(&lina.subject),
+        "text": "Or 11, if that is easier.",
+    });
+
+    let saved = editor_draft(&t.engine, KEY.into(), 1, state, own())
+        .await
+        .unwrap()
+        .content;
+    assert_eq!(saved.in_reply_to.as_deref(), Some(left_id.as_str()));
+    assert_eq!(
+        saved.references,
+        [lina.message_id.clone().unwrap(), left_id.clone()]
+    );
+    assert!(
+        saved.text.starts_with("Or 11, if that is easier.")
+            && saved.text.contains("> Push it to 10:30, please."),
+        "the quote is what you sent: {}",
+        saved.text
+    );
+    t.engine.shutdown().await;
+}
+
+/// A reply to your own message is not refused when the message you answered went from the store
+/// (deleted on the server) before your message synced: it threads under your Message-ID by its
+/// headers, as a reply with no provider thread does.
+#[tokio::test(start_paused = true)]
+async fn a_reply_to_a_pending_message_survives_the_answered_message() {
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let outbox = send(&t, &first, (&lina, &lina_body), Some(lina.id), None).await;
+    let left_id = t.engine.outbox().await.unwrap()[0].message_id.clone();
+    t.fake.page(
+        vec![Change::Deleted {
+            remote_id: lina.remote_id.clone(),
+        }],
+        "c2",
+        false,
+    );
+    run_for(120).await;
+    let gone = lina.id;
+    assert!(
+        matches!(
+            t.engine.read(move |s| s.message(gone)).await,
+            Err(Error::NotFound(_))
+        ),
+        "the answered message is gone"
+    );
+
+    let mine = original(&t.engine, Named::Pending(outbox)).await.unwrap();
+    assert_eq!(
+        mine.answers, None,
+        "nothing stored to join or mark answered"
+    );
+    let second = reply(&mine.meta, -1 - outbox.0, "Or 11, if that is easier.");
+    let mut draft = second.draft(Some((&mine.meta, &mine.body)), 0).unwrap();
+    draft.from = Some(own());
+    t.engine
+        .send_watched(
+            t.account,
+            draft,
+            mine.answers,
+            None,
+            Watch::default(),
+            Some(Duration::ZERO),
+        )
+        .await
+        .expect("the reply is not refused");
+    until_sent(&t).await;
+    let threaded = t.fake.script().sent.iter().any(|(raw, _)| {
+        let meta = hyperbox_mime::parse(raw, t.account, "sent", None)
+            .unwrap()
+            .0;
+        meta.in_reply_to.as_deref() == Some(left_id.as_str())
+    });
+    assert!(threaded, "the reply threads under your Message-ID");
+    t.engine.shutdown().await;
+}
+
+/// The row of the Outbox Message `id` in a read, null when it has none.
+fn row(json: &OutboxJson, id: OutboxId) -> Value {
+    let rows: Vec<Value> = serde_json::from_str(&json.rows).unwrap();
+    rows.into_iter()
+        .find(|r| r["id"] == id.0)
+        .unwrap_or(Value::Null)
+}
+
+/// The outcome of the Outbox Message `id` in a read, null when it has none.
+fn outcome(json: &OutboxJson, id: OutboxId) -> Value {
+    let done: Vec<Value> = serde_json::from_str(&json.done).unwrap();
+    done.into_iter()
+        .find(|o| o["id"] == id.0)
+        .unwrap_or(Value::Null)
+}
+
+/// QML hears of the Outbox only when a read differs (`set_outbox`): reads of an Outbox that does
+/// not change must be equal while time passes, held, scheduled and sent Messages included. A
+/// Message that leaves is in the outcomes of the read that no longer has its row.
+#[tokio::test(start_paused = true)]
+async fn reads_of_an_unchanged_outbox_are_equal() {
+    let (t, lina, lina_body) = gmail().await;
+    let message = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let left = send(
+        &t,
+        &message,
+        (&lina, &lina_body),
+        Some(lina.id),
+        Some(Duration::ZERO),
+    )
+    .await;
+    until("the sent outcome", async || {
+        let json = OutboxJson::read(&t.engine).await.unwrap();
+        let (row, outcome) = (row(&json, left), outcome(&json, left));
+        assert!(
+            !row.is_null() || !outcome.is_null(),
+            "a read lacks both the row and its outcome"
+        );
+        !outcome.is_null()
+    })
+    .await;
+    let json = OutboxJson::read(&t.engine).await.unwrap();
+    assert_eq!(outcome(&json, left)["how"], "sent");
+    let held = send(&t, &message, (&lina, &lina_body), Some(lina.id), None).await;
+    let reread = Notify::new();
+    hold(&t.engine, &reread, held, true).await;
+    let mut scheduled = message.draft(Some((&lina, &lina_body)), 0).unwrap();
+    scheduled.from = Some(own());
+    let later = t
+        .engine
+        .send_watched(
+            t.account,
+            scheduled,
+            Some(lina.id),
+            Some(4_000_000_000),
+            Watch::default(),
+            None,
+        )
+        .await
+        .unwrap();
+
+    let first = OutboxJson::read(&t.engine).await.unwrap();
+    assert!(!row(&first, held).is_null() && !row(&first, later).is_null());
+    assert!(!outcome(&first, left).is_null());
+    for _ in 0..9 {
+        run_for(2).await;
+        assert_eq!(OutboxJson::read(&t.engine).await.unwrap(), first);
+    }
+    t.engine.shutdown().await;
+}
+
+/// A hold changes the rows and sends no event: it asks for a new read, which shows the held time,
+/// and the release shows the new send time.
+#[tokio::test(start_paused = true)]
+async fn a_hold_change_reloads_the_deadline() {
+    let (t, lina, lina_body) = gmail().await;
+    let message = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let id = send(
+        &t,
+        &message,
+        (&lina, &lina_body),
+        Some(lina.id),
+        Some(Duration::from_secs(30)),
+    )
+    .await;
+    let reread = Notify::new();
+    let asked = async |reread: &Notify| {
+        tokio::time::timeout(Duration::from_millis(1), reread.notified())
+            .await
+            .is_ok()
+    };
+    let before = row(&OutboxJson::read(&t.engine).await.unwrap(), id);
+    let send_at = before["sendAtMs"].as_i64().unwrap();
+    assert_eq!(before["heldMs"], Value::Null);
+    assert!(!asked(&reread).await);
+
+    run_for(5).await;
+    hold(&t.engine, &reread, id, true).await;
+    assert!(asked(&reread).await, "the hold asks for a read");
+    let held = row(&OutboxJson::read(&t.engine).await.unwrap(), id);
+    assert_eq!(held["sendAtMs"], send_at, "a time, not a count down");
+    let held_ms = held["heldMs"].as_i64().unwrap();
+    assert!((24_000..=25_000).contains(&held_ms), "{held_ms}");
+
+    run_for(60).await;
+    assert_eq!(
+        t.engine.outbox().await.unwrap().len(),
+        1,
+        "it waits while held"
+    );
+    hold(&t.engine, &reread, id, false).await;
+    assert!(asked(&reread).await, "the release asks for a read");
+    let resumed = row(&OutboxJson::read(&t.engine).await.unwrap(), id);
+    assert_eq!(resumed["heldMs"], Value::Null);
+    let moved = resumed["sendAtMs"].as_i64().unwrap();
+    assert!(
+        moved >= send_at + 59_000,
+        "the window resumes where it was held: {moved} after {send_at}"
     );
     t.engine.shutdown().await;
 }

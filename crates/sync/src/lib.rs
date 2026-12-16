@@ -1330,6 +1330,16 @@ impl Engine {
             .await
     }
 
+    /// How the Outbox Message `id` left the Outbox, as [`Engine::outbox_snapshot`] has it, with no
+    /// read of the rows. `None` while it is in the Outbox, and when its outcome is not kept: from
+    /// an earlier run, older than a day, or behind 64 newer ones.
+    pub async fn outbox_outcome(&self, id: OutboxId) -> Result<Option<OutboxOutcome>> {
+        self.inner
+            .db
+            .call(move |s| Ok(s.queue.outcomes.get(id)))
+            .await
+    }
+
     /// The Outbox Message `id` as the reader shows it, parsed from the bytes its send built:
     /// from when its send returns or its `Queued` event comes, also after it left, for a day
     /// (the newest 32 sends). Waits while the parse runs. `Error::NotFound` when there is none:

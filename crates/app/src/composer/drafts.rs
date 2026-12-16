@@ -114,22 +114,41 @@ pub(crate) async fn prepare(
     let account = s
         .account(AccountId(state["account"].as_i64().unwrap_or(-1)))
         .ok_or_else(|| Error::Invalid("Choose an account for the draft.".into()))?;
-    let answered = match state["message"].as_i64() {
-        Some(message) if message >= 0 && state["kind"] != "new" => s
-            .engine
-            .read(move |store| store.message(MessageId(message)))
-            .await
-            .ok()
-            .map(|(_, meta, body)| (meta, body)),
+    let from = sender::from(&account, state["from"].as_str());
+    editor_draft(&s.engine, key, revision, state, from).await
+}
+
+/// The saved draft of `state` from `from` (`prepare`). The original is the one the send takes
+/// (`original::for_send`): a reply to the person's own Message while it leaves is saved as it is
+/// sent, so its server draft threads and quotes as the sent reply will.
+pub async fn editor_draft(
+    engine: &Engine,
+    key: String,
+    revision: i32,
+    state: Value,
+    from: Address,
+) -> Result<EditorDraft> {
+    let original = match Kind::parse(state["kind"].as_str().unwrap_or_default()) {
+        Some(kind) if kind != Kind::New => original::for_send(
+            engine,
+            kind,
+            Named::of(state["message"].as_f64().unwrap_or(-1.0)),
+            state["fallbackMessage"]
+                .as_i64()
+                .filter(|&id| id >= 0)
+                .map(MessageId),
+        )
+        .await
+        .ok()
+        .flatten(),
         _ => None,
     };
-    let from = sender::from(&account, state["from"].as_str());
     snapshot(
         key,
         revision,
         state,
         from,
-        answered.as_ref().map(|(meta, body)| (meta, body)),
+        original.as_ref().map(|o| (&o.meta, &o.body)),
     )
 }
 

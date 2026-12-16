@@ -515,9 +515,11 @@ jobs:
           path: files/
           if-no-files-found: error
 
+  # Linux and macOS must build; a failed Windows build does not hold the release back (its files
+  # are then missing from it, and the run shows the failure).
   publish:
     needs: [prepare, build, build-macos, build-windows]
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.build-macos.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

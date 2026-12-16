@@ -6,6 +6,7 @@ import Hyperbox.Ui
 Window {
     id: window
 
+    flags: Platform.contentUnderTitleBar ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
     width: 1280
     height: 800
     // Shown when the desktop's appearance is applied, so the first frame is already in the System
@@ -757,6 +758,9 @@ Window {
         }
     }
 
+    // Under the app: the window buttons' room and the top edge that moves the window.
+    WindowChrome { id: chrome; content: window.contentItem }
+
     // A theme change fades the old frame out over the new colors.
     ThemeStage {
         id: stage
@@ -769,12 +773,14 @@ Window {
         // The app rail (sidebar.md direction B): one rail for mail, calendar and settings, so it
         // never moves; the page beside it shows the app for the account chosen in it.
         readonly property Item page: window.displayingCalendar ? calendar.item : shell.item
+        // The window buttons keep the rail on every page: its top is their room.
         readonly property bool railShown: window.mailReady && !!shell.item
-            && (window.settingsOpen || (page?.railShown ?? true))
+            && (chrome.buttonsInset > 0 || window.settingsOpen || (page?.railShown ?? true))
         readonly property real pageLeft: railShown ? Theme.railWidth : 0
         AppRail {
             id: windowRail
             z: 1
+            buttonsRoom: chrome.buttonsInset
             visible: stage.railShown
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
             calendar: window.calendarOpen && !window.settingsOpen

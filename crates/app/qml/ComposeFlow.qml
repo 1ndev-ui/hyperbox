@@ -2620,8 +2620,10 @@ Item {
         if (!win.state) return
         // Its send waits for the app: no draft stays. Its pill (the countdown, Undo) comes in the
         // main window when that window shows, as for a window that closes during its countdown.
+        // No composer holds it any more: an Undo before the ack opens it again.
         if (sends.submitting(win.state.key)) {
             if (mainShows()) sends.moveSlot(win.state.key, flow)
+            sends.detach(win.state.key)
             releaseWindow(win)
             return
         }

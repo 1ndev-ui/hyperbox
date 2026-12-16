@@ -13,7 +13,8 @@ import "../../../ui/tests/support"
 // a window that shows its error gives the failure to the main window. Closing a window during the
 // countdown moves its pill (the time left and Undo) to the main window, and that Undo opens the
 // composition in a window again. A window closed as it sends, before the app has the message,
-// keeps no draft and shows no pill: the pill comes in the main window.
+// keeps no draft and shows no pill: the pill comes in the main window. One taken back before the
+// app has it opens in a window again.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -173,6 +174,29 @@ Item {
                   test.win.closeRequested()
               } },
             { what: "the third window closes with its draft", until: () => !test.win.visible, then: () => toast.dismiss() },
+            { what: "nothing shows", until: () => !toast.visible, then: () => test.newWindow("Window undone before its ack") },
+            { what: "a fourth sheet opens", until: () => sheet.opened, then: () => {
+                sheet.subject = test.pendingSubject
+                sheet.bodyEditor.insert(0, "Taken back as it sends.")
+                compose.popOut(compose.sheet)
+            } },
+            { what: "a fourth window", until: () => test.windowOf("Window undone before its ack") !== null, then: () => {
+                test.win = test.windowOf("Window undone before its ack")
+                test.win.requestActivate()
+            } },
+            { what: "it sends, closes and is taken back before the app has the message", until: () => test.win.active, then: () => {
+                test.click(test.control(test.win.form.sendButton, "Send"))
+                test.win.closeRequested()
+                compose.undoByKey()
+            } },
+            { what: "Undo opens it in a window again", until: () => test.windowOf("Window undone before its ack") !== null
+                                                                 && test.outbox.every(m => m.subject !== "Window undone before its ack"),
+              then: () => {
+                  test.win = test.windowOf("Window undone before its ack")
+                  check(test.text().startsWith("Taken back as it sends."), "with its text")
+                  test.win.closeRequested()
+              } },
+            { what: "the fourth window closes with its draft", until: () => !test.win.visible, then: () => toast.dismiss() },
             { what: "nothing shows at the end", until: () => !toast.visible },
         ]
     }

@@ -947,6 +947,8 @@ impl qobject::ThreadListModel {
     fn read_sending_threads(self: Pin<&mut Self>, ids: Vec<ThreadId>) {
         let view = self.view.clone();
         let generation = self.generation;
+        // A reload that starts after this read reads these Threads too, and is newer.
+        let started = self.started;
         let qt = self.qt_thread();
         let s = service();
         s.spawn(async move {
@@ -966,7 +968,10 @@ impl qobject::ThreadListModel {
                 }
             };
             let _ = qt.queue(move |mut model| {
-                if model.generation != generation || !model.sending_shown() {
+                if model.generation != generation
+                    || model.applied > started
+                    || !model.sending_shown()
+                {
                     return;
                 }
                 model.as_mut().rust_mut().sending_threads.extend(sending);

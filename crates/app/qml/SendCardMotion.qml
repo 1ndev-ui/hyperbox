@@ -47,7 +47,7 @@ Item {
     // the swipes and Ctrl+wheel from the items under it, as an open popup does. The steps that
     // move the card itself (a fade, the lift) and the waits draw nothing here. A veil hides its
     // card through hideSource, which needs no visible veil.
-    visible: run.shellStep !== null || run.readies.length > 0 || run.boxShown
+    visible: run.shellStep !== null || run.readies.length > 0 || run.boxStep !== null
 
     // Veils a card just inserted (stack.outgoingCardAdded) until a step shows it. Its edge light
     // sits over the card, outside the veils: it stays empty until then.
@@ -262,7 +262,7 @@ Item {
             shellLoader.item.visible = false
         }
         if (leaving.owner === s) release(leaving)
-        run.boxShown = false
+        if (run.boxStep === s) run.boxStep = null
         const card = alive(s)
         if (card) {
             card.opacity = s.fading ? 0 : 1
@@ -491,7 +491,7 @@ Item {
         boxView.width = s.from.width
         boxView.height = s.from.height
         boxView.opacity = 1
-        run.boxShown = true
+        run.boxStep = s
         leaving.hideSource = true
         letGo(s)
         if (s.atEnd) afterLayout(s, () => {
@@ -750,7 +750,7 @@ Item {
         property var handoffs: []
         property var shellStep: null
         // The box's still shows where the box was (a reduced direct rise).
-        property bool boxShown: false
+        property var boxStep: null
         property var readies: []
         property var layoutWaits: []
         property var frameWaits: []
@@ -803,7 +803,7 @@ Item {
     ShaderEffect {
         id: boxView
         parent: reader
-        visible: run.boxShown
+        visible: run.boxStep !== null
         property Item source: leaving
     }
 

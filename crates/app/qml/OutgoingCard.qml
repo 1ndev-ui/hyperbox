@@ -61,6 +61,7 @@ Item {
     }
     readonly property bool images: view !== null && (!stack.blockRemoteImages || stack.loadOnce[messageId] === true
         || stack.imagesFrom.includes(view.images_from))
+    readonly property bool imagesBlocked: !!view && view.html && view.remote_content && !images
     onCopyChanged: if (copy) stack.attachmentActions.lookupMessage(copy)
 
     Layout.fillWidth: true
@@ -193,7 +194,7 @@ Item {
         snippet: (root.copy ?? root.view)?.snippet ?? ""
         attachments: root.tiles
         narrowFiles: root.Window.width < Theme.widthMedium
-        notice: root.shownBanner ? note : null
+        notice: root.shownBanner ? note : root.imagesBlocked ? imagesNotice : null
         bodyComponent: !root.view ? null : root.view.html ? htmlBody : root.view.body.length === 0 ? noText : null
         details: root.detailsShown ? detailPanel : null
         canReplyAll: (root.copy ?? root.view)?.can_reply_all === true
@@ -251,6 +252,19 @@ Item {
                 else opacity = 1
             }
             Component.onDestruction: if (root.noteItem === banner) root.noteItem = null
+        }
+    }
+    // The same choice as on the stack's cards, while this card stands for the message.
+    Component {
+        id: imagesNotice
+        Banner {
+            icon: "image"
+            text: qsTr("Remote images are blocked.")
+            action: qsTr("Show images")
+            readonly property string from: root.view?.images_from ?? ""
+            secondaryAction: from !== "" ? qsTr("Always from %1").arg(from) : ""
+            onActionClicked: root.stack.loadOnce = root.stack.copyWith(root.stack.loadOnce, root.messageId, true)
+            onSecondaryActionClicked: root.stack.allowImagesFrom(from)
         }
     }
     Component {

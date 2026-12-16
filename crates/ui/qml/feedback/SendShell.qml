@@ -117,14 +117,19 @@ ShaderEffect {
             most = Math.max(most, ring.width)
         return Math.ceil(most)
     }
-    // Both ends and their reach, on whole device pixels of the window, for the whole motion.
+    // The farthest point of the way: a spring with a damping under 1 passes its end once.
+    readonly property real peak: zeta < 1 ? 1 + Math.exp(-Math.PI * zeta / Math.sqrt(1 - zeta * zeta)) : 1
+    // Both ends, the farthest point and their reach, on whole device pixels of the window, for
+    // the whole motion.
     readonly property rect quad: {
         const origin = parent ? parent.mapToItem(null, 0, 0) : Qt.point(0, 0)
         const snap = (v, base, round) => round((base + v) * dpr) / dpr - base
-        const left = snap(Math.min(from.x, to.x) - reach, origin.x, Math.floor)
-        const top = snap(Math.min(from.y, to.y) - reach, origin.y, Math.floor)
-        const right = snap(Math.max(from.x + from.width, to.x + to.width) + reach, origin.x, Math.ceil)
-        const bottom = snap(Math.max(from.y + from.height, to.y + to.height) + reach, origin.y, Math.ceil)
+        const far = (a, b) => a + (b - a) * peak
+        const ends = (a, b) => [a, b, far(a, b)]
+        const left = snap(Math.min(...ends(from.x, to.x)) - reach, origin.x, Math.floor)
+        const top = snap(Math.min(...ends(from.y, to.y)) - reach, origin.y, Math.floor)
+        const right = snap(Math.max(...ends(from.x + from.width, to.x + to.width)) + reach, origin.x, Math.ceil)
+        const bottom = snap(Math.max(...ends(from.y + from.height, to.y + to.height)) + reach, origin.y, Math.ceil)
         return Qt.rect(left, top, right - left, bottom - top)
     }
     x: quad.x

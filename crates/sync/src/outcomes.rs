@@ -299,9 +299,9 @@ impl Outcomes {
             .collect()
     }
 
-    /// Reads again each copy that had no body when the sync saved it: its body downloads later,
-    /// and threads can merge. `look` gives a stored Message's Thread and whether its body is
-    /// missing. A copy that is gone stays as it was.
+    /// Reads each copy again: a body that had not downloaded when the sync saved the copy comes
+    /// later, and threads can merge, also after the body is in. `look` gives a stored Message's
+    /// Thread and whether its body is missing. A copy that is gone stays as it was.
     pub(crate) fn refresh_copies(
         &mut self,
         mut look: impl FnMut(MessageId) -> Result<(ThreadId, bool)>,
@@ -311,7 +311,7 @@ impl Outcomes {
             if at_ms(&e.outcome) < oldest {
                 continue;
             }
-            let Some(copy) = e.outcome.copy.as_mut().filter(|c| c.body_missing) else {
+            let Some(copy) = e.outcome.copy.as_mut() else {
                 continue;
             };
             match look(copy.message) {
@@ -666,8 +666,10 @@ mod tests {
         assert!((outcomes.note_copies(ACCOUNT, &[landed(40, "c2@example.org")], own)).is_empty());
     }
 
+    /// A copy's body and Thread can change after the sync saved it: each read takes them again,
+    /// also once the body is in (a later Message can merge its Thread).
     #[test]
-    fn a_copy_without_its_body_reads_again_until_the_body_is_in() {
+    fn each_copy_reads_its_body_and_thread_again() {
         let mut outcomes = sent(&[(1, "c1@example.org", None), (2, "c2@example.org", None)]);
         let missing = |id, message_id| Landed {
             body_missing: true,
@@ -683,10 +685,14 @@ mod tests {
             asked.push(id.0);
             Ok((ThreadId(9), false))
         });
-        assert_eq!(asked, [40], "only the copy without its body");
+        asked.sort();
+        assert_eq!(asked, [40, 41], "every copy");
         let copy = outcomes.get(OutboxId(1)).unwrap().copy.unwrap();
         assert_eq!((copy.thread, copy.body_missing), (ThreadId(9), false));
-        outcomes.refresh_copies(|_| panic!("every body is in"));
+        // The body is in, and a later Message merged the Thread into another.
+        outcomes.refresh_copies(|_| Ok((ThreadId(12), false)));
+        let copy = outcomes.get(OutboxId(1)).unwrap().copy.unwrap();
+        assert_eq!(copy.thread, ThreadId(12), "the merged Thread");
 
         let mut outcomes = sent(&[(1, "c1@example.org", None)]);
         outcomes.note_copies(ACCOUNT, &[missing(40, "c1@example.org")], own);

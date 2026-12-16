@@ -1357,7 +1357,7 @@ impl Engine {
             .db
             .call(move |s| {
                 let db::State { store, queue } = s;
-                // A copy's body downloads after the sync saved the copy.
+                // A copy's body downloads after the sync saved the copy, and its Thread can merge.
                 queue.outcomes.refresh_copies(|id| {
                     let (thread, _, body) = store.message(id)?;
                     Ok((thread, body.missing))

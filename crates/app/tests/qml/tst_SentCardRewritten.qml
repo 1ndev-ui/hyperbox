@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // 5 minutes of the Date that left: an older message of yours, or one of the thread when the send
 // began, is not; with two such sends, the oldest message goes to the oldest send. Off screen, a
 // card whose copy is here goes; a card whose copy never came stays while its thread shows, also
-// past its time, and goes once the thread is off screen.
+// past its time, and goes once the thread is off screen. A copy the sync named for one send is
+// never the fallback copy of another.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -145,7 +146,32 @@ Item {
                   check(tracker.records.length === 1 && tracker.outgoingFor(test.thread).length === 1, "the card stays on screen")
                   tracker.thread = 8
               } },
-            { what: "off screen, it goes", until: () => tracker.records.length === 0 }
+            { what: "off screen, it goes", until: () => tracker.records.length === 0,
+              then: () => {
+                  tracker.thread = test.thread
+                  tracker.messages = test.base
+                  test.send(4, 13)
+                  test.send(5, 14)
+                  tracker.rows = [test.row(13, "d@hyperbox.email", "sending"), test.row(14, "e@hyperbox.email", "sending")]
+              } },
+            { what: "two more replies have cards", until: () => tracker.outgoingFor(test.thread).length === 2,
+              then: () => {
+                  tracker.rows = []
+                  // The sync names the first send's copy; the second send's copy is not known yet.
+                  const named = test.sent(13, "d@hyperbox.email", test.sentAt + 200)
+                  named.copy = { message: 30, thread: test.thread, loading: false }
+                  tracker.done = [named, test.sent(14, "e@hyperbox.email", test.sentAt + 210)]
+              } },
+            { what: "they left", until: () => record(4)?.phase === "sent" && record(5)?.phase === "sent",
+              then: () => {
+                  tracker.messages = test.base.concat([
+                      mine(30, test.sentAt + 200, { message_id: "rewritten-3@server.example.com" }),
+                      mine(31, test.sentAt + 210, { message_id: "rewritten-4@server.example.com" })
+                  ])
+              } },
+            { what: "a copy the sync named is no other send's", until: () => tracker.copyOf(record(5)) >= 0,
+              then: () => check(tracker.copyOf(record(4)) === 30 && tracker.copyOf(record(5)) === 31,
+                                "each send keeps its own copy, got " + tracker.copyOf(record(4)) + " and " + tracker.copyOf(record(5))) }
         ]
     }
 }

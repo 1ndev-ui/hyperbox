@@ -630,7 +630,7 @@ ColumnLayout {
     // message.
     function withOutgoing(stacked) {
         const out = stacked.slice()
-        for (const o of outgoing) {
+        for (const o of outgoing.slice().sort((a, b) => a.at - b.at)) {
             let at = out.length
             while (at > 0 && out[at - 1].kind === "message" && (byId[out[at - 1].messageId]?.date ?? 0) * 1000 > o.at) at--
             out.splice(at, 0, { kind: "outgoing", key: o.key, messageId: o.messageId, foldIds: "" })

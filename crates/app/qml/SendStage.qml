@@ -294,10 +294,12 @@ Item {
         const target = tracker.target(r)
         if (!card || !card.pageReady || !motion()) {
             // No page in time: the box goes with its card's fold, and the card comes with a fade.
+            // No card at all: the send shows in the pill, as a send with no card path.
             leaveAnswered(r)
-            if (card) arrive(r, p, card, target)
-            else mark(r.key, "launched")
-            return
+            if (card) return arrive(r, p, card, target)
+            flow.showPill(r, true)
+            launched(r)
+            return launchPill(r, p, target)
         }
         launched(r)
         pane.stay()

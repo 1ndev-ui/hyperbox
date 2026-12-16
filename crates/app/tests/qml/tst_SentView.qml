@@ -13,7 +13,7 @@ import "../../../ui/tests/support"
 // at the top of the list until the copy's thread is listed, then that thread is selected and the
 // skeleton goes. A copy that synced before View is selected at once. With no copy, the skeleton
 // goes after 10 s and nothing is selected (a QML Timer runs on the animation clock: the simple
-// driver keeps it on the wall clock).
+// driver keeps it on the wall clock). In a compact window, View shows the copy on the reader page.
 Item {
     id: test
     width: 1280
@@ -64,6 +64,7 @@ Item {
     Settings { id: composeFile; location: AppInfo.settingsFile; category: "compose" }
 
     Item {
+        id: frame
         width: 1280
         height: 800
         AppShell {
@@ -118,7 +119,11 @@ Item {
             { what: "it left", timeout: 10000, until: () => test.sent.length === 2,
               then: () => MailService.retry() },
             { what: "its copy syncs before View", timeout: 10000, until: () => test.copy(test.sent[1]) !== null,
-              then: () => shell.viewSent(test.sent[1]) },
+              then: () => {
+                  shell.viewSent(test.sent[1])
+                  // The copy's thread is also a row of the Inbox still on screen: not that row.
+                  check(test.list.currentIndex === -1, "nothing is selected before Sent is listed, got row " + test.list.currentIndex)
+              } },
             { what: "View selects the copy's thread at once", timeout: 3000,
               until: () => shell.mailbox === "sent" && test.selected(test.copy(test.sent[1]).thread) && !test.skeleton(),
               then: () => {
@@ -132,8 +137,14 @@ Item {
                   const waited = Date.now() - test.since
                   check(waited >= 9500, "the skeleton stayed about 10 s, got " + waited + " ms")
                   check(test.list.currentIndex === -1, "nothing selected")
-                  composeFile.setValue("undoSend", 10)
+                  shell.go(-1, "inbox", "")
+                  frame.width = 600
               } },
+            { what: "a compact window on the inbox", until: () => shell.compact && shell.mailbox === "inbox" && threads.threadCount === 16,
+              then: () => shell.viewSent(test.sent[1]) },
+            { what: "compact: View shows the list, then the copy on the reader page", timeout: 3000,
+              until: () => shell.mailbox === "sent" && test.selected(test.copy(test.sent[1]).thread) && shell.page === 2,
+              then: () => composeFile.setValue("undoSend", 10) },
         ]
     }
 }

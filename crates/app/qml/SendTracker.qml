@@ -346,7 +346,8 @@ Item {
             for (const m of same) covered.add(m.id)
             const exact = same.find(m => !m.draft)
             if (exact) seen[r.key] = exact
-            else if (r.sentDate > 0 && (r.copyId ?? -1) < 0) unmatched.push(r)
+            else if ((r.copyId ?? -1) >= 0) covered.add(r.copyId)
+            else if (r.sentDate > 0) unmatched.push(r)
         }
         const candidates = messages.filter(m => m.from === "You" && !m.draft && !covered.has(m.id)).sort((a, b) => a.date - b.date)
         for (const r of unmatched.sort((a, b) => a.sentDate - b.sentDate)) {
@@ -644,12 +645,13 @@ Item {
     function plan() {
         const at = Date.now()
         let edge = Infinity
-        let pill = null
+        let tick = Infinity
         for (const r of records) {
             if (r.mode !== "now" || r.outbox < 0) continue
             if (r.phase === "pending" && r.heldMs < 0) {
                 edge = Math.min(edge, r.deadline)
-                pill = r
+                const left = Math.max(0, r.deadline - at)
+                tick = Math.min(tick, left - (Math.ceil(left / 1000) - 1) * 1000)
             }
             if (r.rowState === "sending" && r.phase === "queued") edge = Math.min(edge, r.sendingSince + offlineProbe)
         }
@@ -659,9 +661,8 @@ Item {
         } else {
             edges.stop()
         }
-        if (pill) {
-            const left = Math.max(0, pill.deadline - at)
-            ticks.interval = Math.max(16, left - (Math.ceil(left / 1000) - 1) * 1000)
+        if (tick < Infinity) {
+            ticks.interval = Math.max(16, tick)
             ticks.restart()
         } else {
             ticks.stop()

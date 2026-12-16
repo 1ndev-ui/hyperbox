@@ -626,19 +626,21 @@ AppFrame {
     }
     // View on the Sent pill: Sent of the send's account opens and syncs now (a person's refresh),
     // and the send's copy is selected once its row is listed. Until then a skeleton row holds its
-    // place at the top of the list, 10 s at most.
+    // place at the top of the list, 10 s at most. A compact window shows the list, then the copy.
     property var viewing: null
     function viewSent(record) {
         go(record.account, "sent", "")
+        if (compact) showPage(1)
         // The copy's row is the one to select, not the newest row.
         pickFirst = false
-        viewing = { account: record.account, outbox: record.outbox }
+        // The rows of the last mailbox stay until Sent is read: the copy's thread can be one of
+        // them (a reply's thread in the Inbox), so no row counts before Sent's first load.
+        viewing = { account: record.account, outbox: record.outbox, listed: false }
         viewSentEnd.restart()
         MailService.retry()
-        viewSentListed()
     }
     function viewSentListed() {
-        if (!viewing) return
+        if (!viewing?.listed) return
         // The send's record may be gone: its outcome names the copy.
         const outcome = JSON.parse(Composer.outboxDoneJson).find(o => o.id === viewing.outbox)
         const row = outcome?.copy ? inbox.rowOf(outcome.copy.thread) : -1
@@ -647,6 +649,7 @@ AppFrame {
         viewSentEnd.stop()
         list.currentIndex = row
         list.listView.positionViewAtIndex(row, ListView.Contain)
+        if (compact) showPage(2)
     }
     Timer {
         id: viewSentEnd
@@ -656,7 +659,10 @@ AppFrame {
     Connections {
         target: inbox
         enabled: root.viewing !== null
-        function onLoaded() { root.viewSentListed() }
+        function onLoaded() {
+            root.viewing.listed = true
+            root.viewSentListed()
+        }
         function onRowsInserted() { Qt.callLater(root.viewSentListed) }
     }
     Connections {

@@ -13,8 +13,8 @@ import "../../../ui/tests/support"
 // after a try; the Via names of Undo;
 // holds go to the engine only while a send counts down, the quit's too; the quit and the sidebar
 // count a send whose row came before its ack once; a sync phase of an Account changes no output;
-// the countdown's tick changes no record; the row status and the outgoing card change with each
-// change of their record.
+// the countdown's tick changes no record, and two countdowns tick on their own seconds; the row
+// status and the outgoing card change with each change of their record.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -47,6 +47,7 @@ Item {
     property var probe
     property var late: []
     property var ticking
+    property var twoTicks
     property int tickRev: -1
     property var tickRows
     property real mark: 0
@@ -305,10 +306,24 @@ Item {
                 test.tickRev = test.ticking.t.revision
                 test.tickRows = test.ticking.t.rowStatus
                 test.mark = Date.now()
+                // Two countdowns half a second apart: each one's seconds follow its own clock.
+                test.twoTicks = test.tracker()
+                const two = test.twoTicks.t
+                two.begin(test.reply(17), {}, "reply", null, 10940)
+                two.begin(Object.assign(test.reply(18), { thread: 8 }), {}, "reply", null, 10940)
+                two.acked(17, 26, test.mark + 5000)
+                two.acked(18, 27, test.mark + 5500)
+                two.rows = [test.row(26, "queued", { sendAtMs: test.mark + 5000 }), test.row(27, "queued", { sendAtMs: test.mark + 5500 })]
+                two.sync()
             } },
             { what: "past the window, with no event", until: () => test.late.every(l => test.phase(l.x, 15) !== "pending"), then: () => {
                 for (const l of test.late)
                     test.check(test.phase(l.x, 15) === l.name, l.name + " at the deadline, got " + test.phase(l.x, 15))
+            } },
+            { what: "past the first countdown's second", until: () => Date.now() - test.mark > 1300, then: () => {
+                const status = test.twoTicks.t.rowStatus
+                test.check(status[7]?.seconds === 4 && status[8]?.seconds === 5,
+                           "each countdown ticks on its own second: " + JSON.stringify(status))
             } },
             { what: "three seconds of ticks", until: () => Date.now() - test.mark > 3050, then: () => {
                 const x = test.ticking

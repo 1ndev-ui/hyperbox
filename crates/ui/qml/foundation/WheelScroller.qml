@@ -11,7 +11,8 @@ import Hyperbox.Ui
 // - reduced motion: no easing and no glide;
 // - `overscroll`: a touchpad past the start or the end moves the content on with resistance
 //   (GestureMotion.rubberBand, a transform: contentY stays at the end, so the view lays out
-//   nothing), and it springs back when the fingers lift. A view that opts in keeps such a scroll
+//   nothing), at most `stretchMax` px, and it springs back when the fingers lift. A view that
+//   opts in keeps such a scroll
 //   (the item below no longer gets it), so only outer views set it. Not under reduced motion.
 //   A mouse never stretches and never scrolls past an end, as on macOS, where only a trackpad or a
 //   Magic Mouse is elastic. Fingers are known by the event's source (WheelSource), not by its
@@ -41,6 +42,10 @@ Item {
     readonly property real minVelocity: 30
     // The finger samples that set the glide speed: the last 150 ms before the lift (GTK).
     readonly property int sampleWindow: 150
+    // The farthest the content stretches past an end, in px. A stretch toward the view's height
+    // pulled the list far and snapped back like a web page (user feedback, 2026-12-16); a short,
+    // firm stretch only says "this is the end", and its spring back is short.
+    readonly property real stretchMax: 48
 
     // The view moves now: a wheel step, a touchpad move or a glide. A scroll bar shows on it.
     readonly property bool scrolling: step.running || glide.running || home.running || recent.running
@@ -144,7 +149,7 @@ Item {
         if (!overscroll || Theme.motionScale === 0 || dy === 0) return false
         if (bounce.running) {
             bounce.stop()
-            stretch = GestureMotion.rubberBandFrom(shift.y, flickable.height)
+            stretch = GestureMotion.rubberBandFrom(shift.y, stretchMax)
         }
         if (stretch === 0) {
             const past = (dy > 0 && flickable.contentY <= minY()) || (dy < 0 && flickable.contentY >= maxY())
@@ -167,7 +172,7 @@ Item {
     }
     function setStretch(value) {
         stretch = value
-        shift.y = GestureMotion.rubberBand(value, flickable.height)
+        shift.y = GestureMotion.rubberBand(value, stretchMax)
     }
     // The fingers lifted: the content goes back from where it is on the screen.
     function springBack() {
@@ -175,7 +180,7 @@ Item {
         if (stretch === 0) return
         stretch = 0
         bounce.from = shift.y
-        bounce.duration = GestureMotion.settleDuration(shift.y, 0)
+        bounce.duration = Theme.duration.slow * Theme.motionScale
         if (bounce.duration > 0) bounce.restart()
         else shift.y = 0
     }

@@ -8,8 +8,9 @@ import "support"
 // notch moves one step (Qt's own Flickable moved 72 px with a long kinetic tail); notches add
 // up; a touchpad moves 2.5 px per finger pixel (GTK 4) and glides on after a fast lift, not after
 // fingers that stopped; a new swipe during a glide adds to its speed; a
-// press stops a glide; the scroll bar shows while the view scrolls; back to the start eases in
-// from at most one view height away.
+// press stops a glide; the scroll bar shows while the view scrolls; a long pull past an end
+// stretches a view with overscroll a little only and springs back soon after the lift; back to
+// the start eases in from at most one view height away.
 Item {
     id: root
     width: 600
@@ -31,9 +32,21 @@ Item {
         T.ScrollBar.vertical: ScrollBar { id: bar; scrolling: scroller.scrolling }
     }
 
+    // The same list with overscroll, as ListPane and ReaderPane set it. Not visible: it takes no
+    // real wheel event; the steps hand it fingers.
+    Flickable {
+        id: elastic
+        anchors.fill: parent
+        visible: false
+        contentHeight: 20000
+        WheelScroller { id: elasticScroller; flickable: elastic; overscroll: true }
+    }
+    // The stretch on screen.
+    function stretched() { return elastic.contentItem.transform[0].y }
+
     // A touchpad event as Wayland sends it.
-    function finger(dy, phase) {
-        scroller.handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, dy), phase: phase,
+    function finger(dy, phase, to = scroller) {
+        to.handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, dy), phase: phase,
                           modifiers: Qt.NoModifier, accepted: true }, true)
     }
 
@@ -86,6 +99,18 @@ Item {
                 finger(0, Qt.ScrollBegin)
                 finger(60, Qt.ScrollUpdate)
                 check(view.contentY === 0, `the view stops at its top, got ${view.contentY}`)
+            } },
+            { what: "a long pull past the top of an elastic view", then: () => {
+                finger(0, Qt.ScrollEnd)
+                for (let i = 0; i < 10; i++) finger(40, Qt.ScrollUpdate, elasticScroller)
+                const y = root.stretched()
+                check(elastic.contentY === 0, `the elastic view stays at its top, got ${elastic.contentY}`)
+                check(y > 20 && y <= elasticScroller.stretchMax,
+                      `400 px of fingers stretch it a little, at most ${elasticScroller.stretchMax} px, got ${y}`)
+                finger(0, Qt.ScrollEnd, elasticScroller)
+            } },
+            { what: "the stretch springs back", then: () => {
+                check(root.stretched() === 0, `it is back 250 ms after the lift, got ${root.stretched()}`)
             } },
             { what: "back to the start from far down", then: () => {
                 view.contentY = 15000

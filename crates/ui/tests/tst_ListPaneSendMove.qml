@@ -39,6 +39,7 @@ Item {
         return out
     }
     function row(index) { return pane.listView.itemAtIndex(index) }
+    // The running slide of a row (its motions are made the first time it moves).
     function slides(item) {
         const found = []
         const open = a => {
@@ -46,8 +47,10 @@ Item {
                 for (let i = 0; i < a.animations.length; i++) open(a.animations[i])
             else found.push(a)
         }
-        for (let i = 0; i < item.data.length; i++)
-            if (item.data[i] instanceof Animation && item.data[i].running) open(item.data[i])
+        const parts = item.motion
+        if (parts)
+            for (let i = 0; i < parts.data.length; i++)
+                if (parts.data[i] instanceof Animation && parts.data[i].running) open(parts.data[i])
         return found.filter(a => a instanceof YAnimator)
     }
     // Rows the list shows that are moved, raised, not the model's row at their index, or overlap.

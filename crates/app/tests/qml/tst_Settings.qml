@@ -256,12 +256,14 @@ Item {
                   test.click(test.find(test.pages.aboutPage, "All release notes"))
                   test.click(test.find(test.pages.aboutPage, "github.com/daedlock/hyperbox"))
                   test.click(test.find(test.pages.aboutPage, "New issue"))
-                  test.click(test.find(test.pages.aboutPage, "discord.gg/SWndJDP7tn"))
+                  test.click(test.named("starOnGitHub"))
+                  test.click(test.named("joinDiscord"))
               } },
-            { what: "the links open their pages", until: () => test.opened.length === 4,
+            { what: "the links open their pages", until: () => test.opened.length === 5,
               then: () => {
                   check(test.opened[0].endsWith("/releases") && test.opened[2].includes("/issues/new?template=bug_report.yml&version="), "the release notes and a filled bug report form: " + test.opened)
-                  check(test.opened[3] === "https://discord.gg/SWndJDP7tn", "the Discord invite: " + test.opened[3])
+                  check(test.opened[3] === "https://github.com/daedlock/hyperbox", "Star opens the repository: " + test.opened[3])
+                  check(test.opened[4] === "https://discord.gg/SWndJDP7tn", "the Discord invite: " + test.opened[4])
                   test.nav("Accounts")
               } },
             { what: "Accounts lists the accounts", until: () => test.settings.section === "Accounts" && test.pages.accountList.visible && !test.pages.stack.busy,

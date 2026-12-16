@@ -28,14 +28,18 @@ sign() {
   return 1
 }
 
+# Only a timestamped --deep sign of an app is taken apart: an ad hoc sign (bundle.py, the
+# unsigned build) asks no timestamp server and goes through as it is.
 args=()
 deep=
+timestamp=
 for a in "$@"; do
   [ "$a" = --deep ] && { deep=1; continue; }
+  [ "$a" = --timestamp ] && timestamp=1
   args+=("$a")
 done
 target=${args[${#args[@]}-1]}
-if [ -z "$deep" ] || [ ! -f "$target/Contents/Info.plist" ]; then
+if [ -z "$deep" ] || [ -z "$timestamp" ] || [ ! -f "$target/Contents/Info.plist" ]; then
   sign "$@"
   exit
 fi

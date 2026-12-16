@@ -806,9 +806,11 @@ AppFrame {
         : frameWidth >= Theme.widthMedium ? "medium" : "compact"
     readonly property bool compact: widthClass === "compact"
     readonly property bool docked: widthClass === "expanded"
-    // Under rail-width + list-width-min + reader-width-min (1024 px) the list and the reader may
-    // go to their tight widths, and the reader padding to 24 px.
-    readonly property bool tight: frameWidth < Theme.railWidth + Theme.listWidthMin + Theme.readerWidthMin
+    // Under rail-width + list-width-min + reader-width-min (1048 px), plus sidebar-width while the
+    // sidebar docks open (1288 px), the list and the reader may go to their tight widths, and the
+    // reader padding to 24 px. The docked sidebar counts: width-expanded (1212 px) leaves out the
+    // rail, and from there to 1288 px the reader ran past the window's edge.
+    readonly property bool tight: frameWidth < Theme.railWidth + (docked && sidebarExpanded ? Theme.sidebarWidth : 0) + Theme.listWidthMin + Theme.readerWidthMin
     readonly property real readerMinimumWidth: compact ? 0 : tight ? Theme.readerWidthTight : Theme.readerWidthMin
     readonly property real windowMinimumWidth: Theme.widthCompact
 

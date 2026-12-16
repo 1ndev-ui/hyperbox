@@ -186,6 +186,8 @@ Item {
         exactTime: root.view ? Format.exactTime(root.view.date) : ""
         sendStatus: root.status
         sendTime: root.record?.sentDate ?? 0
+        // The plane holds still while a shell carries the card: its bob starts at the landing.
+        sendCapped: root.pinned.carried === true
         edge: root.edge
         starred: root.copy?.starred ?? false
         snippet: (root.copy ?? root.view)?.snippet ?? ""

@@ -193,7 +193,8 @@ Item {
             // shows again in it (its timers wait while it hides).
             { what: "a fold to hide", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.Window.window.visible = false
-                test.check(test.stage.idle && test.stage.carried === null, "the hidden window ended the fold")
+                // The stage is idle once the sync that the landing asked for has run.
+                test.check(test.stage.carried === null, "the hidden window ended the fold")
                 test.check(!test.sendShell.visible, "no shell is left")
                 test.check(test.toast.visible && test.toast.surfaceShown, "the pill is in its place")
                 test.endState("hidden")
@@ -205,7 +206,7 @@ Item {
             // The quit question opens during a fold.
             { what: "a fold under the quit question", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.check(!compose.mayQuit(), "the send waits: Hyperbox asks")
-                test.check(test.stage.carried === null && test.stage.idle, "the question ends the fold at once")
+                test.check(test.stage.carried === null, "the question ends the fold at once")
             } },
             { what: "the question ends the fold", until: () => compose.quitDialog.opened && test.stage.idle, then: () => {
                 test.check(!test.sendShell.visible, "no shell over the question")

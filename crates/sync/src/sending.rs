@@ -83,7 +83,7 @@ impl Worker {
             }
             let now = self.clock.now_ms();
             // The Date header of a Message claimed now.
-            let date = now / 1000;
+            let date = self.clock.mail_date(now);
             let synced = self.synced.get(account);
             let recovery = self.db.clone();
             let (claimed, held, waiting) = self

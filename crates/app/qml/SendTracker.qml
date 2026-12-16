@@ -36,7 +36,11 @@ Item {
     //   undoing ("" | toast | z | card | outbox | delete), undoneDraft, refusedText, seenRow,
     //   rowState, sendingSince, attempts, launchedAt, messageId, reply (the row's), sentDate,
     //   deliveredAt, archived, detached (the composer let the composition go), phase (ep),
-    //   shown (what the flow shows of it).
+    //   shown (what the window shows of it), lastLook (its card's status before it left),
+    //   presented ("" | card | pill: where it shows after its countdown), preview (the reader's parse of what leaves) and previewFailed, the copy
+    //   the thread showed (seenCopy, seenCopyLoading) and the thread's messages at Send
+    //   (baseIds), the server's copy once the sync named it (copyId, copyThread, copyLoading:
+    //   its body is not in yet).
     property var records: []
     property int revision: 0
     // Undo requests of Outbox Messages that no record has (an earlier run's), by Outbox id.
@@ -156,7 +160,9 @@ Item {
         if (r.undoMs <= 0) return 0
         return r.heldMs >= 0 ? r.heldMs : Math.max(0, r.deadline - Date.now())
     }
-    function secondsLeft(r) { return Math.ceil(leftMs(r) / 1000) }
+    // The seconds a countdown shows, as its pill counts them: at most the seconds the person chose.
+    // The engine's window also holds the fold, which is under a second (ComposeFlow.foldMs).
+    function secondsLeft(r) { return Math.min(Math.floor(r.undoMs / 1000), Math.ceil(leftMs(r) / 1000)) }
 
     function recordFor(key) { return records.find(r => r.key === key) ?? null }
     function recordOf(outbox) { return outbox >= 0 ? records.find(r => r.outbox === outbox) ?? null : null }
@@ -177,7 +183,6 @@ Item {
         return null
     }
     function outgoingFor(thread) { return outgoing[thread] ?? [] }
-    // send-lane card begin
     // A same-account reply shows as your own message in its thread from its launch: an outgoing
     // card (OutgoingCard), made from the send's preview, which the reader reads at the ack. While
     // it lives, it covers its copy and its mirror there. It goes only where nobody sees it go.
@@ -251,21 +256,26 @@ Item {
         return !!r.preview && r.reply < 0 && r.preview.thread < 0
     }
 
-    // A card's time slot at rest (SendStatus). Never "sent": the Sent moment shows it, and a card
-    // whose message left shows its time.
+    // A card's time slot at rest (SendStatus). A message that left keeps the look it had until
+    // the stage starts its Sent moment (shown "delivering"), says Sent during it, and shows its
+    // time once it has shown (`delivered`): the stage's step starts a turn after the change and
+    // lets go a turn before the tracker hears it landed, and a look that changed in between would
+    // show the time before Sent, or the plane after it.
     function statusOf(r) {
         switch (r.phase) {
         case "sending": return r.attempts >= 1 ? "retrying" : "sending"
         case "retrying": return "retrying"
         case "queued": return "queued"
         case "auth": case "blocked": case "failed": return "failed"
-        case "sent": return "time"
+        case "sent": return r.shown === "delivered" ? "time" : r.shown === "delivering" ? "sent" : r.lastLook
         case "undone": return r.rowState === "failed" ? "failed" : "sending"
         default: return "sending"
         }
     }
-    // A card's light at rest (SendEdge).
+    // A card's light at rest (SendEdge). A message that left seals its light once, on the change
+    // into "sent" as its Sent moment starts, and a card made after it has none.
     function edgeOf(r) {
+        if (r.phase === "sent" && (r.shown === "delivering" || r.shown === "delivered")) return "sent"
         return { sending: "sending", retrying: "sending", queued: "queued", failed: "failed" }[statusOf(r)] ?? ""
     }
     // A failed card's note, or null: { kind: recipient | rejected | tooLarge | other | auth |
@@ -365,7 +375,6 @@ Item {
         }
         if (JSON.stringify(told) !== JSON.stringify(copiesTold)) copiesTold = told
     }
-    // send-lane card end
     // The Outbox rows that no record has and that came after the oldest of `unacked` began: one
     // of them may be the row of a send whose ack has not come.
     function unlinkedRows(unacked) {
@@ -388,17 +397,11 @@ Item {
             undoing: "", undoneDraft: null, refusedText: "",
             seenRow: false, rowState: "", sendingSince: 0, attempts: 0, launchedAt: 0,
             messageId: "", reply: -1, sentDate: 0, deliveredAt: 0, archived: false,
-            detached: false, phase: "submitting", shown: "submitting",
-            // send-lane card begin
+            detached: false, phase: "submitting", shown: "submitting", presented: "", lastLook: "sending",
             preview: null, previewFailed: false, seenCopy: -1, seenCopyLoading: true,
-            baseIds: state.thread >= 0 && state.thread === tracker.thread ? messages.map(m => m.id) : []
-            // send-lane card end
+            baseIds: state.thread >= 0 && state.thread === tracker.thread ? messages.map(m => m.id) : [],
+            copyId: -1, copyThread: -1, copyLoading: false
         }
-        // send-lane rows begin
-        // The server's copy, once the sync named it: copyId, copyThread, copyLoading (its body is
-        // not in yet).
-        Object.assign(r, { copyId: -1, copyThread: -1, copyLoading: false })
-        // send-lane rows end
         setRecords(records.concat([r]))
         return r
     }
@@ -468,11 +471,9 @@ Item {
     function detach(key) { change(recordFor(key), { detached: true }) }
     function markShown(key, shown) { change(recordFor(key), { shown }) }
     function markArchived(key) { change(recordFor(key), { archived: true }) }
-    // send-lane fold begin
     // How the window shows the send after its countdown: "card" (its own card in the reader) or
     // "pill".
     function markPresented(key, presented) { change(recordFor(key), { presented }) }
-    // send-lane fold end
     // The send's pill, its Undo and its failures show in `slot` from now on.
     function moveSlot(key, slot) {
         change(recordFor(key), { slot })
@@ -551,16 +552,16 @@ Item {
             }
         }
         if (outcome?.how === "sent" && outcome.date && outcome.date !== r.sentDate) u.sentDate = outcome.date
-        // send-lane rows begin
         const copy = outcome?.copy ?? null
         if ((copy?.message ?? -1) !== r.copyId) u.copyId = copy?.message ?? -1
         if ((copy?.thread ?? -1) !== r.copyThread) u.copyThread = copy?.thread ?? -1
         if ((copy?.loading ?? false) !== r.copyLoading) u.copyLoading = copy?.loading ?? false
-        // send-lane rows end
         const seen = Object.keys(u).length ? Object.assign({}, r, u) : r
         const phase = ep(seen, row, outcome, account, at)
         if (phase === seen.phase) return seen
         const next = Object.assign({}, seen, { phase })
+        // The look the message had before it left: its card keeps it until its Sent moment.
+        if (phase === "sent") next.lastLook = statusOf(seen)
         if (!next.launchedAt && ["sending", "queued", "failed", "delivered"].includes(target(next))) next.launchedAt = at
         return next
     }
@@ -603,7 +604,6 @@ Item {
         publishCover()
         const status = rowsOf(live)
         if (JSON.stringify(status) !== JSON.stringify(rowStatus)) rowStatus = status
-        // send-lane card begin
         // A card lives as long as its send; `at` places it among the thread's messages.
         const out = {}
         for (const r of live.filter(hasCard)) {
@@ -612,7 +612,6 @@ Item {
         }
         if (JSON.stringify(out) !== JSON.stringify(outgoing)) outgoing = out
         askPreviews()
-        // send-lane card end
     }
     // A reply's thread shows the strongest status of its sends: not sent, sending, queued, then
     // the countdown that ends first.
@@ -669,7 +668,6 @@ Item {
         }
     }
 
-    // send-lane rows begin
     // Your replies on their way in the list (ThreadListModel.setSending), from their launch: each
     // one's thread shows as the store will list it once the reply's copy is in. An entry stays
     // after its record went, until the list says that the store lists the thread so
@@ -700,9 +698,11 @@ Item {
         id: listTimer
         onTriggered: tracker.listSync()
     }
-    // A reply of this account that launched: the list moves its thread.
+    // A reply of this account that launched, once the stage showed its launch: the list moves its
+    // thread with the motion the stage asked for.
     function listed(r) {
         return (r.reply >= 0 || r.replyTo >= 0) && r.thread >= 0 && r.launchedAt > 0 && !listDone[r.outbox]
+            && !["submitting", "pending"].includes(r.shown)
     }
     // The preview and files of what `r` left with, from the reader's parse of the bytes the send
     // built: the copy gets the same preview. Null until the parse is in.
@@ -798,5 +798,4 @@ Item {
         listDone = Object.assign({}, listDone, { [id]: true })
         listSync()
     }
-    // send-lane rows end
 }

@@ -50,6 +50,15 @@ Item {
         return null
     }
     function ready(c) { return !!c && c.visible && c.pageReady }
+    // The card's edge light, while one is made: a card whose message left seals it once, then it goes.
+    function light(item) {
+        if (item instanceof SendEdge) return item
+        for (const c of item.children) {
+            const found = light(c)
+            if (found) return found
+        }
+        return null
+    }
     function toEnd() { flickable.contentY = Math.max(flickable.originY, flickable.originY + flickable.contentHeight - flickable.height) }
     function idsOf(list) { return list.map(m => m.id).join() }
     // An item's place in the window, in whole pixels.
@@ -110,7 +119,8 @@ Item {
                   test.card = outgoing()
                   test.outbox = record().outbox
                   check(test.card.messageId === -(test.outbox + 1), "the card stands for the pending id, got " + test.card.messageId)
-                  check(test.card.edge === "" && test.card.banner === null, "no light and no note at rest")
+                  check(test.card.edge === "sent" && light(test.card) === null && test.card.banner === null,
+                        "no light and no note at rest, got " + test.card.edge + ", " + light(test.card))
                   check(stack.newestCard !== test.card && !stack.newestCard.outgoingCard, "the reader's anchor is the newest message, not the card")
                   check(shell.allMessages.every(m => m.id >= 0), "the thread holds no pending id")
                   test.ids = idsOf(shell.messages)

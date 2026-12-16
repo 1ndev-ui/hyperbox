@@ -150,8 +150,9 @@ Item {
                   test.check(test.card.copyId >= 0, "the copy came during the status steps")
                   test.check(test.cardOf(test.sent) === test.card && test.card.status === "sent", "nothing shows of it: the same card, still Sent")
               } },
-            { what: "the time shows on the same card", until: () => test.log.includes("sentCard@" + test.sent.key), timeout: 4000,
-              then: () => test.check(test.cardOf(test.sent) === test.card && test.card.status === "time", "the same card shows the time") },
+            // The time shows once the tracker hears that the Sent moment landed, a turn later.
+            { what: "the time shows on the same card", until: () => test.log.includes("sentCard@" + test.sent.key) && test.card?.status === "time",
+              timeout: 4000, then: () => test.check(test.cardOf(test.sent) === test.card, "the same card shows the time") },
         ]
     }
 }

@@ -44,15 +44,20 @@ Item {
         return list.currentIndex >= 0 && list.currentIndex === threads.rowOf(thread) && shell.currentThread === thread
     }
 
-    // The sends as they went: their last record.
+    // The sends as they went, once their Sent moment showed: a reply's card keeps its record.
     property var sent: []
     property real since: 0
     property real outbox: -1
+    function noteSent(record) {
+        if (record.phase === "sent" && !test.sent.some(r => r.key === record.key)) test.sent = test.sent.concat([record])
+    }
     Connections {
         target: compose.sends
-        function onReleased(record) {
-            if (record.phase === "sent") test.sent = test.sent.concat([record])
+        function onRecordsChanged() {
+            for (const r of compose.sends.records)
+                if (r.shown === "delivered") test.noteSent(r)
         }
+        function onReleased(record) { test.noteSent(record) }
     }
 
     TestEvent { id: events }

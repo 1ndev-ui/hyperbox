@@ -475,7 +475,6 @@ AppFrame {
         id: toast
         parent: inverse ? T.Overlay.overlay : root.readerArea
     }
-    // send-lane fold begin
     // The sends' motion over the window: the composer's fold into the pill and back, the
     // countdown, and the path of each send to its card or its pill.
     SendStage {
@@ -491,7 +490,6 @@ AppFrame {
         thread: root.currentThread
         readerShows: root.readerOnScreen
     }
-    // send-lane fold end
     // The pane in the reader's place now: the bar and the toast sit over it.
     // In a compact window the list page holds them too (artboard MultiSelectNarrow).
     readonly property Item readerArea: compact && page === 1 ? list : compact && page === 0 ? navColumn
@@ -565,22 +563,18 @@ AppFrame {
         replyEditor: stack.replyEditor
         toast: toast
         stage: sendStage
-        // send-lane pillflow begin
         onViewSentRequested: record => root.viewSent(record)
         // Open Outbox on a send's pill: the Outbox opens as its sidebar entry opens it.
         onOutboxRequested: {
             root.go(root.scope, "outbox", "")
             root.showPage(1)
         }
-        // send-lane pillflow end
     }
-    // send-lane card begin
     // The sends follow the thread on screen: its messages (each reply's copy and mirror), and the
     // reader that reads each reply's preview.
     Binding { target: compose.sends; property: "messages"; value: root.allMessages }
     Binding { target: compose.sends; property: "thread"; value: root.currentThread }
     Binding { target: compose.sends; property: "reader"; value: reader }
-    // send-lane card end
     // The thread that Undo of Send and archive brings back: its row opens when it is in the list
     // again (not pendingThread: the row's insert moves the cursor, which clears that).
     property real unarchived: -1
@@ -596,7 +590,6 @@ AppFrame {
         list.currentIndex = row
         list.listView.positionViewAtIndex(row, ListView.Contain)
     }
-    // send-lane rows begin
     // The list follows your replies on their way: each thread shows as the store will list it once
     // the reply's copy is in (ThreadListModel.setSending), and its row shows the send's status.
     Connections {
@@ -683,7 +676,6 @@ AppFrame {
         enabled: root.viewing !== null
         function onThreadOpened() { root.viewing = null }
     }
-    // send-lane rows end
     // The box answers its own message: Reply all only when that message has more people.
     Binding {
         target: stack.replyEditor
@@ -1710,10 +1702,8 @@ AppFrame {
             ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action], false, false, "row_swipe")
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
-        // send-lane rows begin
         sendRows: root.sendRows
         pendingTop: root.viewing !== null
-        // send-lane rows end
         onRowRested: index => root.prepareThread(inbox.threadId(index))
         onRowActivated: index => {
             if (root.outboxView && root.compact) root.showPage(2)
@@ -2219,13 +2209,11 @@ AppFrame {
             onUnfolded: fold => pane.hold(fold)
             onSenderSearchRequested: address => root.searchSender(address)
             onSenderComposeRequested: address => compose.newMessageTo(address)
-            // send-lane card begin
             outgoing: compose.sends.outgoingFor(root.threadShown)
             sends: compose.sends
             onSendRetryRequested: outbox => compose.retrySend(outbox)
             onSendEditRequested: outbox => compose.undo(outbox, compose, "card")
             onAccountRequested: account => root.openAccountSettings(account)
-            // send-lane card end
             Layout.fillWidth: true
             messages: root.messages
             accountId: root.thread?.account.id ?? -1
@@ -2261,7 +2249,6 @@ AppFrame {
         // One reply box per thread: the bar hides while the thread has a box, a reply draft or a
         // draft card, and while a reply of yours there has not settled: it comes back once the
         // reply has left.
-        // send-lane card begin
         Item {
             id: replyBarSlot
             readonly property bool wanted: root.thread !== null && !compose.replying && compose.replyLine === null
@@ -2300,7 +2287,8 @@ AppFrame {
             // It takes its place at once, and its look rises in; it fades out before it leaves its
             // place. A fade both ways: `wanted` can be true for a moment while the box moves to a
             // draft line. The reader keeps its place, and a reader at its end takes the new end with a
-            // glide, so the bar shows.
+            // glide, so the bar shows. It comes back only when no reply of the thread is on its way
+            // (holdsReplyBar), so its stay() never meets one of the send stage's.
             function enter() {
                 exitFade.stop()
                 const again = barThread === root.currentThread
@@ -2369,6 +2357,5 @@ AppFrame {
                 onForwardClicked: compose.forward()
             }
         }
-        // send-lane card end
     }
 }

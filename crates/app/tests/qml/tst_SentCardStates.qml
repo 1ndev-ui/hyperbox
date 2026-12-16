@@ -119,7 +119,8 @@ Item {
               } },
             { what: "the server refuses the recipient: Not sent, the failed light, the note and the row's alert",
               until: () => sends.records.length === 1 && sends.records[0].phase === "failed" && stack.outgoingCards.length === 1
-                  && stack.outgoingCards[0].status === "failed" && stack.outgoingCards[0].noteItem?.opacity === 1,
+                  && stack.outgoingCards[0].status === "failed" && stack.outgoingCards[0].noteItem?.opacity === 1
+                  && stack.outgoingCards[0].edge === "failed" && compose.stage.idle,
               then: () => {
                   test.outbox = sends.records[0].outbox
                   test.account = sends.records[0].account

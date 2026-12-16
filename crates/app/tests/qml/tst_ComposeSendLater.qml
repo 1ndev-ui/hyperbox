@@ -13,7 +13,8 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // schedule the reply, which waits in Scheduled (not in the
 // Outbox, and the quit warning leaves it out); Scheduled lists it with its time, its reader says
 // that Hyperbox sends it when it is open, "Change time" moves it, "Edit" takes it back to a draft
-// and "Send now" sends it. Undo send Off sends at once, with a toast and no countdown.
+// and "Send now" sends it. With Undo send Off the reply goes straight into its card: no pill offers
+// Undo, and the card shows Sending, then Sent.
 Item {
     id: test
     readonly property bool busy: driver.busy

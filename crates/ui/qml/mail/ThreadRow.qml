@@ -451,8 +451,6 @@ ThreadRowLayout {
                 parent: row.background
                 z: -1
                 visible: row.raised
-                // A ShaderEffect resolves its shader against the file that makes it, not its own.
-                fragmentShader: Qt.resolvedUrl("../foundation/shaders/boxshadow.frag.qsb")
                 shadow: ({ x: 0, y: 4, blur: 12, spread: -4, color: Oklch.color(0, 0, 0, 0.5) })
                 radius: Theme.radiusMd
             }

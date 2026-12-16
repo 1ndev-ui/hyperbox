@@ -167,6 +167,9 @@ Item {
             { what: "two more replies", until: () => test.landed("sentCard", test.third), timeout: 8000, then: () => {
                   toast.close()
                   test.flick.contentY = test.endOfPage()
+                  // The newer one still counts down after the older one's Sent moment: Send now
+                  // launches it from its pill.
+                  composeFile.setValue("undoSend", 20)
                   test.key(Qt.Key_R)
               } },
             { what: "the older reply", until: () => compose.replying && reply.editor.activeFocus, then: () => test.sendReply("The older one.") },

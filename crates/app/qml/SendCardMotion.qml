@@ -43,6 +43,10 @@ Item {
     enabled: false
     // Above the toasts: the shell takes the pill's place.
     z: 1
+    // Only while a step plays: a visible child of the overlay under the pointer keeps the swipes
+    // and Ctrl+wheel from the items under it, as an open popup does. A veil hides its card
+    // through hideSource, which needs no visible veil.
+    visible: busy
 
     // Veils a card just inserted (stack.outgoingCardAdded) until a step shows it. Its edge light
     // sits over the card, outside the veils: it stays empty until then.

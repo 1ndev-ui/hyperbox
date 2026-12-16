@@ -38,6 +38,9 @@ Item {
     anchors.fill: parent
     enabled: false
     z: 1
+    // Only while a step plays: a visible child of the overlay under the pointer keeps the swipes
+    // and Ctrl+wheel from the items under it, as an open popup does.
+    visible: busy
 
     // The step that runs, or null: { key, outbox, name, target, record, slot, toast, content,
     // phase, since, from, fromSize, shelled, external }. phase: grab (the old words are being

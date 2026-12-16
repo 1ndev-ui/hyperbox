@@ -287,7 +287,7 @@ Item {
                 check(test.cancels === 1, "quitCancelled once, got " + test.cancels)
                 compose.undo(test.outbox[0].id)
             } },
-            { what: "the reply is back", until: () => compose.replying && test.outbox.length === 0 && compose.sends.records.length === 0,
+            { what: "the reply is back", until: () => compose.replying && test.outbox.length === 0 && !compose.sends.records.some(r => r.phase !== "sent"),
               then: () => reply.discardClicked() },
             // It waits for the countdown's toast to close first.
             { what: "Draft discarded", until: () => toast.visible && toast.message === "Draft discarded" && !compose.toastClosing,
@@ -304,7 +304,7 @@ Item {
             } },
             { what: "the refusal ends the warning", until: () => !compose.quitDialog.visible && toast.visible && toast.error, then: () => {
                 check(test.cancels === 1 && test.quits === 2, "the quit is cancelled once, got " + test.cancels + ", quits " + test.quits)
-                check(toast.message === "The original message is gone." && compose.sends.records.length === 0,
+                check(toast.message === "The original message is gone." && !compose.sends.records.some(r => r.phase !== "sent"),
                       "the refusal shows, got " + toast.message)
             } },
             { what: "the toast closes", then: () => toast.dismiss() },

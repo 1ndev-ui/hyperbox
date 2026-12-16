@@ -11,7 +11,8 @@ import "../../../ui/tests/support"
 // row with its clock toast and no error; Z before the ack gives the box back with its text, never
 // folded; Esc in the box before the ack leaves no draft line with the sent text; J before the ack
 // gives the countdown and no draft line; Delete draft in the Outbox reader discards it with
-// "Draft discarded"; with Undo send off and when its Account goes, no record is left.
+// "Draft discarded"; with Undo send off a reply goes into its card, which keeps its record; when
+// its Account goes, a send's record goes.
 // A key click lets Qt deliver what waits, the ack too: a case that acts before the ack starts the
 // send with the function that Ctrl Enter calls (InlineReply.send), in the same turn as its key.
 Item {
@@ -56,9 +57,11 @@ Item {
     function text() { return reply.editor.content().text }
     function threadOpen() { return shell.thread?.subject === test.subject && compose.message >= 0 }
     // Nothing waits, nothing shows: the next case starts clean. A discarded reply's draft has left the
-    // drafts list, or R would open it; no toast waits behind one that closes.
+    // drafts list, or R would open it; no toast waits behind one that closes. A reply that left keeps
+    // its record while its card may show.
+    function settled() { return test.sends.records.every(r => r.phase === "sent" && r.shown === "delivered") }
     function clean() { return !compose.replying && !sheet.visible && test.waiting.length === 0 && test.scheduled.length === 0
-                              && test.sends.records.length === 0 && compose.storedReply === null
+                              && test.settled() && compose.storedReply === null
                               && compose.waitingToast === null && !compose.toastClosing }
 
     // The window close that a quit question guards: the real window never closes from here.
@@ -261,10 +264,13 @@ Item {
                 test.released = []
                 test.key(Qt.Key_Return, Qt.ControlModifier)
             } },
-            { what: "it leaves and no record is left", until: () => !compose.replying && test.waiting.length === 0 && test.released.length === 1,
+            { what: "it goes into its card, which keeps its record",
+              until: () => !compose.replying && test.waiting.length === 0
+                           && test.sends.records.some(r => r.undoMs === 0 && r.phase === "sent" && r.shown === "delivered"),
               then: () => {
-                  test.check(test.sends.records.length === 0 && test.released[0].phase === "sent", "sent, no record: " + JSON.stringify(test.released.map(r => r.phase)))
-                  test.check(test.toast.message.startsWith("Sending") && !test.toast.countdown, "the toast with no countdown")
+                  test.check(test.released.length === 0 && shell.messageStack.outgoingCards.length === 1,
+                             "its card keeps it: " + test.released.length + " released, " + shell.messageStack.outgoingCards.length + " cards")
+                  test.check(!(test.toast.visible && test.toast.action === "Undo"), "no pill offers Undo, got " + test.toast.message)
                   composeFile.setValue("undoSend", 10)
                   test.toast.close()
               } },
@@ -285,7 +291,7 @@ Item {
               then: () => test.click(test.control(shell.outboxReader, "Delete draft")) },
             { what: "Delete draft discards it", until: () => test.toast.visible && test.toast.message === "Draft discarded" && test.waiting.length === 0,
               then: () => {
-                  test.check(test.sends.records.length === 0 && !sheet.visible, "no record, no composer")
+                  test.check(test.settled() && !sheet.visible, "no record, no composer")
                   test.toast.close()
               } },
             { what: "a send whose Account goes", until: () => !test.toast.visible, then: () => compose.newMessageTo("lina@example.com") },
@@ -297,12 +303,15 @@ Item {
                 test.key(Qt.Key_Return, Qt.ControlModifier)
             } },
             { what: "it counts down", until: () => test.waiting.length === 1 && test.toast.visible && test.toast.countdown, then: () => {
-                MailService.removeAccount(test.sends.records[0].account)
+                MailService.removeAccount(test.sends.records.find(r => r.phase === "pending").account)
             } },
-            { what: "no record is left, and its countdown closes", until: () => test.sends.records.length === 0 && test.released.length === 1
-                                                                            && !(test.toast.visible && test.toast.countdown),
-              then: () => test.check(test.released[0].phase === "undone" && test.sends.target(test.released[0]) === "removed",
-                                     "removed, got " + test.released[0].phase) },
+            { what: "its record goes, and its countdown closes",
+              until: () => test.released.some(r => r.state.subject === "Account goes")
+                           && !test.sends.records.some(r => r.state.subject === "Account goes") && !(test.toast.visible && test.toast.counting),
+              then: () => {
+                  const gone = test.released.find(r => r.state.subject === "Account goes")
+                  test.check(gone.phase === "undone" && test.sends.target(gone) === "removed", "removed, got " + gone.phase)
+              } },
             { what: "the toast is closed", then: () => test.toast.close() },
             { what: "closed", until: () => !test.toast.visible },
         ]

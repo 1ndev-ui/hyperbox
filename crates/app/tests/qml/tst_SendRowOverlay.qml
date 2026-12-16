@@ -51,6 +51,8 @@ Item {
     function outbox() { return JSON.parse(Composer.outboxJson) }
     function outcome(id) { return JSON.parse(Composer.outboxDoneJson).find(o => o.id === id) ?? null }
     function live() { return compose.sends.records.filter(r => r.mode === "now") }
+    // The sends still on their way: a reply that left keeps its record while its card shows.
+    function onWay() { return test.live().filter(r => !(r.phase === "sent" && r.shown === "delivered")) }
 
     // The thread the replies go to, what its row showed before, and the sends.
     property real thread: -1
@@ -155,7 +157,7 @@ Item {
                   check(test.entries().length === 0, "nothing moves before the launch")
                   test.key(Qt.Key_Z)
               } },
-            { what: "Undo: the row is a draft again", until: () => compose.replying && test.live().length === 0 && test.rowOf(test.thread)?.status === "draft",
+            { what: "Undo: the row is a draft again", until: () => compose.replying && test.onWay().length === 0 && test.rowOf(test.thread)?.status === "draft",
               then: () => {
                   check(test.same(test.shown(test.thread), test.before), "the row is as it was")
                   test.key(Qt.Key_Return, Qt.ControlModifier)
@@ -173,7 +175,7 @@ Item {
                   check(shell.currentThread === test.thread && test.list.currentIndex === 0, "the selection moved with the row")
               } },
             { what: "it left: the time is the Date that left", timeout: 10000,
-              until: () => test.outbox().length === 0 && test.outcome(test.outboxes[1])?.how === "sent" && test.live().length === 0,
+              until: () => test.outbox().length === 0 && test.outcome(test.outboxes[1])?.how === "sent" && test.onWay().length === 0,
               then: () => {
                   const sent = test.outcome(test.outboxes[1])
                   const entry = test.entries()[0]
@@ -201,7 +203,7 @@ Item {
                   test.reply.editor.insert(0, "Also: can we start at 10?")
                   test.key(Qt.Key_Return, Qt.ControlModifier)
               } },
-            { what: "a third reply while it counts down", until: () => !compose.replying && test.live().length === 1,
+            { what: "a third reply while it counts down", until: () => !compose.replying && test.onWay().length === 1,
               then: () => test.key(Qt.Key_R) },
             { what: "the third reply opens", until: () => compose.replying,
               then: () => {
@@ -212,7 +214,7 @@ Item {
               until: () => test.entries().length === 2 && test.shown(test.thread)?.count === test.before.count + 2,
               then: () => check(test.shown(test.thread).at === 0, "on top") },
             { what: "both left", timeout: 10000,
-              until: () => test.outbox().length === 0 && test.live().length === 0 && test.outboxes.slice(2).every(id => test.outcome(id)?.how === "sent")
+              until: () => test.outbox().length === 0 && test.onWay().length === 0 && test.outboxes.slice(2).every(id => test.outcome(id)?.how === "sent")
                   && test.entries().length === 2 && test.entries().every(e => e.snippet !== ""),
               then: () => {
                   test.gone = test.shown(test.thread)
@@ -245,8 +247,9 @@ Item {
             { what: "its row moves up and a reload comes while the rows slide", layout: false,
               until: () => threads.rowOf(test.thread) === 0,
               then: () => MailService.retry() },
+            // The stage's own hold of the list at the launch is over first.
             { what: "every row at rest, each the model's", timeout: 4000,
-              until: () => test.problems().length === 0 && test.entries().length <= 1,
+              until: () => test.problems().length === 0 && test.entries().length <= 1 && !compose.stage.inboxHeld,
               then: () => {
                   check(test.problems().length === 0, test.problems().join("; "))
                   composeFile.setValue("undoSend", 10)

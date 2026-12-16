@@ -118,6 +118,31 @@ async fn a_message_leaves_after_the_undo_window() {
     assert!(t.fake.script().appended.is_empty());
 }
 
+/// The demo dates its mail at its own fixed time (`Engine::date_mail_at`): the preview of what
+/// leaves and the Date that left carry it, while the undo window still runs on wall time.
+#[tokio::test(start_paused = true)]
+async fn a_fixed_mail_date_dates_what_leaves_and_the_window_keeps_wall_time() {
+    let t = online(gmail_account()).await;
+    let fixed = 1_794_304_800;
+    t.engine.date_mail_at(fixed);
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let preview = t.engine.outbox_preview(id).await.unwrap();
+    assert_eq!(preview.meta.date, fixed, "the preview is dated then");
+    run_for(9).await;
+    assert!(
+        t.fake.script().sent.is_empty(),
+        "the undo window runs on wall time"
+    );
+    run_for(2).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    let how = t.engine.outbox_outcome(id).await.unwrap().map(|o| o.how);
+    assert!(
+        matches!(how, Some(OutboxEnd::Sent { date, .. }) if date == fixed),
+        "{how:?}"
+    );
+    t.engine.shutdown().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_message_from_an_identity_keeps_it_and_a_foreign_address_does_not() {
     let mut account = gmail_account();

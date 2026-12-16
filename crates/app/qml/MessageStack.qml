@@ -24,7 +24,6 @@ ColumnLayout {
     property Flickable flickable
     // The thread's account is offline: its files cannot download now.
     property bool offline: false
-    // send-lane card begin
     // The person's own messages on their way in this thread (SendTracker.outgoingFor): each is an
     // OutgoingCard after the messages older than it, and `sends` is the tracker they come from.
     property var outgoing: []
@@ -55,7 +54,6 @@ ColumnLayout {
         return id === card.messageId ? card.view : card.copy ?? card.view
     }
     function showSender(anchor, message) { senderPopup.show(anchor, message) }
-    // send-lane card end
     // Cards and HTML show without motion (a compact window: the page push is the motion).
     property bool instantMotion: false
     // Remote images wait until the user allows them. Off by default (owner decision 2026-11-11);
@@ -183,7 +181,6 @@ ColumnLayout {
             revealMotion.start()
         }
     }
-    // send-lane fold begin
     // The contentY that shows the whole box (revealReply), or -1 when the box shows. A send's
     // unfold moves the page there itself, with a glide.
     function replyRevealTarget() {
@@ -203,7 +200,6 @@ ColumnLayout {
         }
         return target
     }
-    // send-lane fold end
     // A box that opens with its thread (Undo of Send and archive brings both back) opens while
     // the cards above it still take their heights: for a moment, each growth of the content
     // reveals it again.
@@ -322,10 +318,8 @@ ColumnLayout {
     // The app gives memory back (every window hidden for a while, the system short of memory): a
     // page on the shelf goes with its drawing and textures; the next open makes it again.
     function dropShelved(page) {
-        // send-lane card begin
         const pending = Object.keys(pendingPages).find(id => pendingPages[id] === page)
         if (pending !== undefined) return forgetPending(Number(pending))
-        // send-lane card end
         if (!shelfPages.some(e => e.page === page)) return
         shelfPages = shelfPages.filter(e => e.page !== page)
         page.destroy()
@@ -345,23 +339,19 @@ ColumnLayout {
     // The page for `document`, laid out or still laying out (a long newsletter takes half a second
     // on the layout thread): the body waits for it rather than laying the same document out again.
     function takePage(message, document) {
-        // send-lane card begin
         if (message < -1) {
             const page = pendingPages[message]
             if (!page || page.html !== document) return null
             pendingPages = without(pendingPages, message)
             return page
         }
-        // send-lane card end
         const entry = shelfPages.find(e => e.message === message && e.page.html === document && !e.page.failed)
         if (!entry) return null
         shelfPages = shelfPages.filter(e => e !== entry)
         return entry.page
     }
     function givePage(message, page, prepared) {
-        // send-lane card begin
         if (message < -1) return keepPending(message, page)
-        // send-lane card end
         if (preparedPages <= 0 || page.failed) return page.destroy()
         // Off its card: its inputs no longer follow the body that showed it.
         for (const name of ["html", "images", "instant", "knownHeight"]) page[name] = page[name]
@@ -417,24 +407,19 @@ ColumnLayout {
     Connections {
         target: root.reader
         function onHtmlReady(message, images, look, themed, document) {
-            // send-lane card begin
             const pending = root.pendingAsks[message]
             if (pending && pending.images === images && pending.look === look && pending.themed === themed && document)
                 root.makePending(pending, document)
-            // send-lane card end
             const request = root.preparing[message]
             if (request && request.images === images && request.look === look && request.themed === themed && document)
                 root.shelve(request, document)
         }
-        // send-lane card begin
         function onOutboxPreviewed(outbox, json) {
             const r = root.sends?.recordOf(outbox) ?? null
             const answer = JSON.parse(json)
             if (r && r.mode === "now" && root.sends.isReply(r.kind) && answer.view) root.preparePending(answer.view)
         }
-        // send-lane card end
     }
-    // send-lane card begin
     // The pages of your own messages on their way, by pending id: each is laid out at the reader's
     // width as soon as its preview comes, so its card has its final height in its first frame.
     // One page per send, outside every quota of the shelf, also with no prepared pages; it goes
@@ -502,7 +487,6 @@ ColumnLayout {
                 if (!root.sends.recordOf(-Number(id) - 1)) root.forgetPending(Number(id))
         }
     }
-    // send-lane card end
     // The card padding a plain-text page runs into (MessageCard.inset), from a card on screen.
     function cardInset() {
         for (const card of liveCards) return card.inset
@@ -642,7 +626,6 @@ ColumnLayout {
         if (planned.size !== messages.length || messages.some(m => !planned.has(m.id))) return null
         return withOutgoing(items)
     }
-    // send-lane card begin
     // Each outgoing card after the items older than it (`at`: when it left, ms), before any newer
     // message.
     function withOutgoing(stacked) {
@@ -660,7 +643,6 @@ ColumnLayout {
             if (cards.get(i).kind !== "outgoing") return cardItems.itemAt(i)
         return null
     }
-    // send-lane card end
     property var items: []
     // The stack is items[firstCard…]: a new thread makes its newest cards in the first frame and
     // the older ones above them over the next frames (the pane follows the newest card, so
@@ -761,10 +743,8 @@ ColumnLayout {
         messages: root.messages
         offline: root.offline
     }
-    // send-lane card begin
     // The files of the outgoing cards' copies act through the stack's attachments.
     readonly property alias attachmentActions: messageAttachments
-    // send-lane card end
     // For AppShell and the tests.
     readonly property alias previewer: messageAttachments.previewer
     readonly property alias saveDialog: messageAttachments.saveDialog
@@ -807,20 +787,16 @@ ColumnLayout {
         id: cardItems
         model: cards
         onItemAdded: (index, item) => {
-            // send-lane card begin
             if (item.outgoingCard === true) {
                 root.outgoingCards = root.outgoingCards.concat([item])
                 root.outgoingCardAdded(item.outbox, item)
                 return
             }
-            // send-lane card end
             if (index === cards.count - 1 || root.newestOf() === item) root.newestCard = item
         }
         onItemRemoved: (index, item) => {
             if (item === root.newestCard) root.newestCard = null
-            // send-lane card begin
             if (item.outgoingCard === true) root.outgoingCards = root.outgoingCards.filter(card => card !== item)
-            // send-lane card end
         }
         delegate: DelegateChooser {
             role: "kind"
@@ -829,12 +805,10 @@ ColumnLayout {
             DelegateChoice { roleValue: "outgoing"; delegate: outgoingComponent }
         }
     }
-    // send-lane card begin
     Component {
         id: outgoingComponent
         OutgoingCard { stack: root }
     }
-    // send-lane card end
 
     // One message: a card in the stack, or a row shown from a fold.
     Component {

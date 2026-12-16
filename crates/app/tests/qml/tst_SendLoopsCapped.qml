@@ -30,9 +30,11 @@ Item {
         height: 800
         AppShell { id: shell; anchors.fill: parent }
     }
-    // A window that takes the activation, as another app would.
+    // A window that takes the activation, as another app would: a top-level one, as the
+    // offscreen platform moves the activation only to a window with no transient parent.
     Window {
         id: other
+        transientParent: null
         width: 200
         height: 120
         visible: false

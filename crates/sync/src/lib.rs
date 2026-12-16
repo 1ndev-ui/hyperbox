@@ -1115,12 +1115,13 @@ impl Engine {
         draft.from = Some(sender(&record, draft.from.take()));
         let message_id = new_message_id(&record.address);
         let now = self.inner.clock.now_ms();
+        let date = self.inner.clock.mail_date(now);
         let send_at = match at {
             Some(secs) => secs.saturating_mul(1000),
             None => now.saturating_add(undo.map_or_else(|| self.undo_ms(), millis)),
         };
         let (new, raw) = tokio::task::spawn_blocking(move || {
-            let raw = hyperbox_mime::build(&draft, now / 1000, &message_id)?;
+            let raw = hyperbox_mime::build(&draft, date, &message_id)?;
             let new = NewOutbox {
                 account,
                 draft,
@@ -1236,6 +1237,12 @@ impl Engine {
     pub fn set_undo_window(&self, window: Duration) {
         let ms = u64::try_from(window.as_millis()).unwrap_or(u64::MAX);
         self.inner.undo_window.store(ms, Ordering::Relaxed);
+    }
+
+    /// Dates the mail that the engine sends at `at` (Unix seconds) from now on, not at the time
+    /// it leaves: the demo shows its mail at a fixed time.
+    pub fn date_mail_at(&self, at: Timestamp) {
+        self.inner.clock.date_mail_at(at);
     }
 
     fn undo_ms(&self) -> i64 {

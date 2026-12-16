@@ -7,8 +7,8 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The demo server refuses every send for good. A reply counts down,
-// then fails: its failure shows once, as the error toast with Edit draft, and the sidebar counts
-// it; no second toast of the same failure comes after. Edit draft gives the reply box back with
+// then fails in its card in the thread: the card says Not sent with its note, the sidebar counts
+// it, and no error toast of the same failure comes. The note's Edit gives the reply box back with
 // its text, and no record is left.
 Item {
     id: test
@@ -17,8 +17,11 @@ Item {
     readonly property var reply: compose.replyEditor
     readonly property var toast: compose.toast
     readonly property var rows: JSON.parse(Composer.outboxJson)
+    readonly property var stack: shell.messageStack
     property real outbox: -1
     property var shown: []
+    function card() { return stack.outgoingCard(test.outbox) }
+    function note() { return card()?.noteItem ?? null }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -57,22 +60,27 @@ Item {
                 reply.editor.insert(0, "Not for this server.")
                 test.key(Qt.Key_Return, Qt.ControlModifier)
             } },
-            { what: "its countdown", until: () => toast.opened && toast.countdown && test.rows.length === 1,
+            { what: "its countdown", until: () => toast.opened && toast.counting && test.rows.length === 1,
               then: () => test.outbox = test.rows[0].id },
-            { what: "its failure shows", until: () => toast.opened && toast.error && test.rows[0]?.state === "failed", then: () => {
-                test.check(toast.message.startsWith("“Re: Flight change for Friday” · ") && toast.action === "Edit draft",
-                           "the failure toast, got " + toast.message)
+            { what: "its failure shows in its card", until: () => test.rows[0]?.state === "failed" && test.card()?.status === "failed"
+                                                               && test.note()?.opacity === 1 && compose.stage.idle, then: () => {
+                test.check(test.note().text.includes("Hyperbox kept"), "the card's note, got " + test.note().text)
                 test.check(shell.sidebarOutbox.count === 1, "the sidebar counts it, got " + shell.sidebarOutbox.count)
             } },
             { what: "once", until: () => driver.waited >= 1500, then: () => {
-                test.check(test.shown.length === 1, "one failure toast, got " + JSON.stringify(test.shown))
-                const edit = test.find(toast.contentItem, i => i.text === "Edit draft" && i.clicked !== undefined)
+                test.check(test.shown.length === 0 && test.card()?.status === "failed", "no failure toast, got " + JSON.stringify(test.shown))
+                stack.revealItem(test.note())
+            } },
+            { what: "the note's Edit", then: () => {
+                const edit = test.find(test.note(), i => i.text === "Edit" && i.clicked !== undefined && i.visible)
+                test.check(!!edit, "the note's Edit")
                 events.mouseClick(edit, edit.width / 2, edit.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
             } },
-            { what: "Edit draft gives the box back", until: () => compose.replying && test.rows.length === 0 && compose.sends.records.length === 0,
+            { what: "Edit gives the box back", until: () => compose.replying && reply.editor.activeFocus && test.rows.length === 0
+                                                          && compose.sends.records.length === 0 && stack.outgoingCards.length === 0,
               then: () => {
                   test.check(reply.editor.content().text.startsWith("Not for this server."), "with its text, got " + reply.editor.content().text)
-                  test.check(test.shown.length === 1, "still one failure toast, got " + JSON.stringify(test.shown))
+                  test.check(test.shown.length === 0, "still no failure toast, got " + JSON.stringify(test.shown))
                   composeFile.setValue("undoSend", 10)
                   reply.discardClicked()
               } },

@@ -6,8 +6,8 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. At reduced motion a send moves nothing: no SendShell is made in
-// the window, and the card comes with 200 ms crossfades. A reply's pill gives way to its card,
+// Run by crates/app/tests/qml.rs. At reduced motion a send moves nothing: no SendShell shows in the
+// window, and the card comes with 200 ms crossfades. A reply's pill gives way to its card,
 // which fades in over 200 ms; with Undo send off the box crossfades into the card in 200 ms.
 Item {
     id: test
@@ -35,9 +35,9 @@ Item {
 
     function newest() { return sends.records.filter(r => r.mode === "now").slice(-1)[0] ?? null }
     function cardOf(r) { return r ? stack.outgoingCard(r.outbox) : null }
-    // Every SendShell made in the window, shown or not.
+    // Every SendShell that shows in the window.
     function shells(item) {
-        let n = item instanceof SendShell ? 1 : 0
+        let n = item instanceof SendShell && item.visible ? 1 : 0
         for (const c of item.children) n += shells(c)
         return n
     }
@@ -85,7 +85,7 @@ Item {
               } },
             { what: "its pill; Send now", until: () => test.newest()?.shown === "pending" && toast.opened, then: () => {
                   test.sent = test.newest()
-                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell was made for the fold")
+                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell shows for the fold")
                   Composer.retry(test.sent.outbox)
               } },
             { what: "the pill gives way to the card, which fades in", timeout: 6000,
@@ -94,7 +94,7 @@ Item {
                   const step = test.log.includes("rise@" + r.key) ? "rise" : "arrive"
                   test.check(test.at["launch@" + r.key] !== undefined, "the launch came first")
                   test.crossfaded(step + "@" + r.key, test.at["launch@" + r.key], "the card")
-                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell was made")
+                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell shows")
                   test.check(!toast.visible, "the pill went")
                   const card = test.cardOf(r)
                   test.check(card.opacity === 1 && card.card.y === 0, "the card shows, with no slide")
@@ -118,7 +118,7 @@ Item {
                   const r = test.sent
                   test.check(test.log.includes("directRise@" + r.key), "the box went into its card: " + test.log.join(", "))
                   test.crossfaded("directRise@" + r.key, test.wentAt, "the box")
-                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell was made")
+                  test.check(test.shells(test.Window.window.contentItem) === 0, "no shell shows")
                   composeFile.setValue("undoSend", 10)
                   Composer.setUndoWindow(10)
               } },

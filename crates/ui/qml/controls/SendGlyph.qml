@@ -144,7 +144,7 @@ Item {
             property real flip: 1
             readonly property real shape: root.name === "check" ? 1 : 0
 
-            fragmentShader: "../foundation/shaders/sendglyph.frag.qsb"
+            fragmentShader: Qt.resolvedUrl("../foundation/shaders/sendglyph.frag.qsb")
         }
     }
 

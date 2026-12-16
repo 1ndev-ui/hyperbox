@@ -91,9 +91,11 @@ Item {
                 check(!compose.toast.visible, "no pill in the hidden main window")
                 check(compose.sends.recordOf(test.outbox)?.slot === test.sender, "the send keeps its window")
             } },
-            { what: "the send goes on", until: () => JSON.parse(Composer.outboxDoneJson).some(o => o.id === test.outbox && o.how === "sent"),
+            // Its record goes once the stage has marked it shown, a turn after the outcome.
+            { what: "the send goes on", until: () => JSON.parse(Composer.outboxDoneJson).some(o => o.id === test.outbox && o.how === "sent")
+                                                     && compose.sends.records.length === 0,
               then: () => {
-                  check(compose.sends.records.length === 0 && !compose.toast.visible, "it left, and no record is left")
+                  check(!compose.toast.visible, "it left with no pill in the hidden main window")
                   composeFile.setValue("undoSend", 10)
                   main.runsInBackground = () => false
                   main.show()

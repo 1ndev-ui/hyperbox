@@ -1025,7 +1025,8 @@ T.Control {
                                 readonly property var modelData: root.attachments[index] ?? ({ name: "", size: "" })
                                 width: root.narrowFiles ? tileFlow.width : implicitWidth
                                 narrow: root.narrowFiles
-                                inert: root.readOnly
+                                inert: root.readOnly || (modelData.inert ?? false)
+                                note: modelData.note ?? ""
                                 name: modelData.name
                                 size: modelData.size
                                 kind: modelData.kind ?? "other"

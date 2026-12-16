@@ -179,12 +179,15 @@ Toast {
         value: !control.glyphShown
     }
 
-    // The rim's light, made while it is set and until it has faded and its seal has played.
+    // The rim's light, made while it is set and until it has faded and its seal has played. It
+    // hides with the surface: while a shell draws the pill, a rim at the pill's new width would
+    // show outside the shell.
     Loader {
         id: edgeLoader
         parent: control.contentItem
         anchors.fill: parent
         z: 1
+        visible: control.surfaceShown
         // The light shows, or still fades out.
         property bool lit: false
         // An edge goes dark inside its own update (a pill that closes fades it at once), so it goes

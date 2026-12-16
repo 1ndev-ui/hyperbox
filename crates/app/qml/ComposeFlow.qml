@@ -66,11 +66,9 @@ Item {
     required property InlineReply replyEditor
     // The app's one toast.
     required property Toast toast
-    // send-lane fold begin
     // The sends' motion (SendStage): the fold into the pill, the countdown, the unfold. A flow
     // with none lets each composition go at its ack.
     property Item stage: null
-    // send-lane fold end
     // The window whose close waits for the Outbox (a test sets a stand-in).
     property var window: Window.window
     property bool windowHandlesClose: false
@@ -121,7 +119,6 @@ Item {
         if (!threadMessages.length) return id === message && id >= 0
         return threadMessages.includes(id) || threadMessages.includes(sends.resolve(id))
     }
-    // send-lane card begin
     // Your own message's copy synced: the compositions that answer or forward it take the copy's
     // id, which stays after the send's preview goes, and their drafts are saved with it.
     function remapMessage(pendingId, copyId) {
@@ -149,7 +146,6 @@ Item {
         if (r?.phase === "blocked") MailService.retryBlocked(r.account)
         else Composer.retry(outbox)
     }
-    // send-lane card end
     // A reply draft of this thread after Esc: a 40 px line in its Message ({ message, to, text,
     // mode }). The local one has the whole state; a saved one opens from the draft store.
     property var closedReply: null
@@ -403,7 +399,7 @@ Item {
     property bool pillCovered: false
     // The Outbox Message whose undo time a hovered or focused countdown toast holds, or -1.
     readonly property real pauseOutbox: {
-        const paused = slot => slot.toast && slot.toast.visible && slot.toast.countdown && slot.toast.paused
+        const paused = slot => slot.toast && slot.toast.visible && slot.toast.counting && slot.toast.paused
         if (visible && paused(flow)) return toastOutbox
         const win = windowPool.find(paused)
         return win ? win.toastOutbox : -1
@@ -415,17 +411,17 @@ Item {
     SendTracker {
         id: sends
         rows: flow.outbox
-        // Read only while a send is on its way: the states change with each sync phase.
-        done: records.length ? JSON.parse(Composer.outboxDoneJson) : []
+        // Read only while a send is on its way, or while the list shows one whose record went (its
+        // copy can land in another thread): the states change with each sync phase.
+        done: records.length || listSending !== "[]" ? JSON.parse(Composer.outboxDoneJson) : []
         accountStates: records.length ? JSON.parse(MailService.accountStatesJson) : []
         accounts: flow.accounts
         hoverOutbox: flow.pauseOutbox
         onUndoWanted: outbox => Composer.undo(outbox)
         onHoldWanted: (outbox, held) => Composer.setUndoHeld(outbox, held)
-        // It left, or it left the Outbox elsewhere (the account went): its toast has nothing to
-        // undo any more.
-        onReleased: record => flow.closeToastsAbout(record.outbox)
-        onRecordsChanged: Qt.callLater(flow.present)
+        // It left the Outbox elsewhere (the account went): its toast has nothing to undo any more.
+        // A send that left keeps its Sent pill, which leaves by itself (SendPillMotion).
+        onReleased: record => { if (record.phase !== "sent") flow.closeToastsAbout(record.outbox) }
     }
     // A held countdown must not stay frozen in the queue file for the next start.
     Component.onDestruction: {
@@ -442,7 +438,8 @@ Item {
     readonly property bool canShowFailures: visible && !!Window.window && Window.window.visible
     onCanShowFailuresChanged: if (canShowFailures && noticesReady) {
         showNextFailure()
-        Qt.callLater(present)
+        // A failure or a queue of a send that waited for the window shows now (SendStage).
+        if (stage) stage.soon()
     }
     // "Send now and quit": `sendingNow` until the Outbox has the mail due now, then quit when it
     // is empty. `quitting`: let the window close.
@@ -1598,11 +1595,9 @@ Item {
         // A send that folded keeps its pill: it opens back into its composer.
         if (!unfolds(sends.recordOf(outbox), via)) closeToastsAbout(outbox)
     }
-    // send-lane fold begin
     // `r` left its box or its sheet with the stage's fold, and comes back the same way, unless it
     // only comes back to be deleted.
     function unfolds(r, via) { return !!stage && !!r && r.mode === "now" && r.origin !== "window" && r.detached && via !== "delete" }
-    // send-lane fold end
     // "Delete draft" in the Outbox (C12, C15): the Message comes back as its draft, which is
     // discarded at once with the usual "Draft discarded" and Undo.
     function deleteOutbox(outbox) { undo(outbox, flow, "delete") }
@@ -1682,7 +1677,6 @@ Item {
         slot.undoAction = null
         slot.toastOutbox = -1
         slot.pillShown = false
-        Qt.callLater(present)
         if (slot === flow && showNextFailure()) return
         const next = slot.waitingToast
         slot.waitingToast = null
@@ -1694,9 +1688,7 @@ Item {
             const pill = sends.pillFor(slot)
             const target = pill ? sends.target(pill) : ""
             if (target === "pending") showPill(pill)
-            // send-lane pillflow begin
             else if (pill) (slot === flow ? flow.stage?.pills : slot.pills)?.jump(pill, slot.toast, target)
-            // send-lane pillflow end
         } else if (slot !== flow && ((slot.sentOutbox >= 0 && !slot.undoing) || slot.leaving)) {
             slot.leaving = false
             finishSent(slot)
@@ -1711,41 +1703,6 @@ Item {
         showToast({ message: qsTr("Sending “%1”").arg(title(r.state)), icon: "send", action: counts ? qsTr("Undo") : "",
                     kbd: counts ? "Z" : "", countdown: counts, undo: counts, outbox: r.outbox, pill: r.key, quiet },
                   via => flow.undo(r.outbox, slot, via ?? "toast"), slot)
-    }
-    // After its countdown, a send that waits for the network and a send that failed show once,
-    // in the slot that shows the send.
-    function present() {
-        for (const r of sends.records) {
-            if (r.mode !== "now" || !r.detached) continue
-            const target = sends.target(r)
-            if (target === r.shown || target === "pending" || target === "unfolding") continue
-            // The engine ended the window: its countdown goes, also when the toast's own clock is
-            // behind (a busy GUI thread drops animation frames).
-            if (r.shown === "pending") closeToastsAbout(r.outbox)
-            if (target === "queued" && !showQueued(r)) continue
-            if (target === "failed" && !showFailed(r)) continue
-            sends.markShown(r.key, target)
-        }
-    }
-    function shownSlot(r) {
-        const win = r.slot
-        return win !== flow && win.visible && win.sentOutbox === r.outbox ? win : flow
-    }
-    function showQueued(r) {
-        showToast({ message: qsTr("Queued “%1”. It sends when you are back online").arg(title(r.state)),
-                    icon: "clock", undo: true, outbox: r.outbox }, via => flow.undo(r.outbox, flow, via ?? "toast"), shownSlot(r))
-        return true
-    }
-    // A sign-in or a blocked submission shows in the account, and the Outbox counts the send.
-    // False while the failure cannot show yet.
-    function showFailed(r) {
-        const item = r.phase === "failed" ? outbox.find(m => m.id === r.outbox && m.state === "failed") : null
-        if (!item) return true
-        const slot = shownSlot(r)
-        if (slot === flow && !canShowFailures) return false
-        if (slot.toast.visible && slot.toast.error) return slot.toastOutbox === r.outbox
-        showFailure(item, slot)
-        return true
     }
     // The composer lets the composition go once it is in the Outbox. The sheet leaves with no
     // motion of its own: the stage carries it into the pill.
@@ -1763,7 +1720,6 @@ Item {
         const win = windows.find(w => w.state.key === r.key)
         if (win) keepSentWindow(win, r.outbox)
     }
-    // send-lane fold begin
     // Undo brought back send `r`, which folded away from its box or its sheet: the composition is
     // there again with the caret at its end, with no motion of its own and no focus yet (the stage
     // unfolds it and gives it the focus as it lands). The composer that holds it, or null after
@@ -1781,7 +1737,6 @@ Item {
         return hostWhere(s => s.key === state.key)
     }
     property bool restoringSend: false
-    // send-lane fold end
     // The send of a composition that its composer still holds did not go (refused, or taken back
     // before its ack): the composer is the person's again. A reply whose thread went (J, K)
     // waits as its draft line.
@@ -1803,7 +1758,6 @@ Item {
         const w = Window.window
         return !!w && w.visible && w.visibility !== Window.Minimized
     }
-    // send-lane pillflow begin
     // View on a Sent pill opens Sent; Open Outbox on a pill whose send did not go opens the Outbox.
     signal viewSentRequested(var record)
     signal outboxRequested()
@@ -1882,7 +1836,6 @@ Item {
         pendingFailures = pendingFailures.concat([item])
         showNextFailure()
     }
-    // send-lane pillflow end
 
     // Persist both editors before the window can go away. A send that left its composer and whose
     // ack has not come counts too: the flush ran every Send asked before it.
@@ -1942,7 +1895,7 @@ Item {
         const ids = failed.map(m => m.id)
         const fresh = failed.filter(m => !previousFailures.includes(m.id))
         previousFailures = ids
-        // A send of this run shows its own failure, once (`present`).
+        // A send of this run shows its own failure, in its card or its pill (SendStage).
         pendingFailures = pendingFailures.filter(m => ids.includes(m.id)).concat(fresh.filter(m => !sends.tracks(m.id)))
         if (fresh.length && (sendingNow || quitWhenSent)) {
             stopQuit()
@@ -2375,12 +2328,10 @@ Item {
     }
 
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
-    // send-lane fold begin
     // Send was pressed and the app has not taken the send yet: the box takes no input and looks as
     // it was, and Send shows a spinner if it waits.
     Binding { target: flow.replyEditor; property: "inert"; value: flow.sends.submitting(flow.replyState?.key) }
     Binding { target: flow.replyEditor?.sendButton ?? null; property: "submitting"; value: flow.sends.submitting(flow.replyState?.key) }
-    // send-lane fold end
     // The text in the person's own editor (TextEditorFlow).
     Binding { target: flow.replyEditor; property: "canUseEditor"; value: textEditor.on }
     Binding { target: flow.replyEditor; property: "bodyLocked"; value: textEditor.locked(flow.replyState) }
@@ -2642,9 +2593,7 @@ Item {
     // that cannot be saved keeps its window open and says why.
     function closeWindow(win) {
         if (win.sentOutbox >= 0) {
-            // send-lane pillflow begin
             handFailure(win)
-            // send-lane pillflow end
             handOver(win)
             finishSent(win)
             return
@@ -2691,9 +2640,7 @@ Item {
             property bool leaving: false
             closing: flow.quitting
             onCloseRequested: flow.closeWindow(w)
-            // send-lane pillflow begin
             pills.flow: flow
-            // send-lane pillflow end
             DraftWriter { id: writer; host: w }
             ComposerPopups { id: windowPopups; slot: w }
             Connections {

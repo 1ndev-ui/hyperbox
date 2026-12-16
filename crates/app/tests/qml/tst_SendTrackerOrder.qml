@@ -3,8 +3,9 @@ import Hyperbox
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. SendTracker on made-up engine facts, with no engine: the ack,
-// the row and the outcome in all six orders end in the same sent record, and none is left; a
-// lagged event stream (the row gone and an outcome, no delivered) and a pruned outcome end as sent;
+// the row and the outcome in all six orders end in the same sent record, and none is left once
+// its Sent moment showed; a lagged event stream (the row gone and an outcome, no delivered) and a
+// pruned outcome end as sent;
 // unknown ids change nothing; an Undo that fails comes back with or without an undo on its way;
 // an Account that goes takes its sends; offline, a send seen leaving is a probe for 400 ms and no
 // try; past the window a send is overdue, or waits for a sign-in or a blocked submission, with no
@@ -64,8 +65,9 @@ Item {
                         else x.t.done = [test.outcome(5, "sent", 1765900000)]
                         x.t.sync()
                     }
-                    // The row is gone once its outcome is in.
+                    // The row is gone once its outcome is in, and the window showed it sent.
                     x.t.rows = []
+                    x.t.markShown(1, "delivered")
                     x.t.sync()
                     const last = x.log.released[0]
                     test.check(x.t.records.length === 0 && x.log.released.length === 1, order + ": one record, released once")
@@ -85,6 +87,7 @@ Item {
                 // The reload after missed events: the row is gone and its outcome is in; no delivered came.
                 lagged.t.rows = []
                 lagged.t.done = [test.outcome(6, "sent", 1765900001)]
+                lagged.t.markShown(2, "delivered")
                 lagged.t.sync()
                 test.check(lagged.log.released[0]?.phase === "sent" && lagged.t.target(lagged.log.released[0]) === "delivered",
                            "the reload reaches delivered")
@@ -94,6 +97,7 @@ Item {
                 pruned.t.rows = [test.row(7, "sending")]
                 pruned.t.sync()
                 pruned.t.rows = []
+                pruned.t.markShown(3, "delivered")
                 pruned.t.sync()
                 test.check(pruned.log.released[0]?.phase === "sent", "a row seen and gone with no outcome left")
                 const unknown = test.tracker()
@@ -230,6 +234,8 @@ Item {
                 x.t.outgoingChanged.connect(() => seen.out++)
                 x.t.begin(test.reply(13), {}, "reply", null, 10940)
                 x.t.acked(13, 22, Date.now() + 10000)
+                // The reader's preview of what leaves: the card is made from it.
+                x.t.previewed(22, JSON.stringify({ outbox: 22, pendingId: -23, messageId: "m22@example.com", thread: 7, view: { id: -23 } }))
                 x.t.rows = [test.row(22, "queued")]
                 x.t.sync()
                 test.check(x.t.rowStatus[7]?.status === "countdown" && x.t.rowStatus[7].seconds === 10 && seen.rows === 1,
@@ -238,8 +244,9 @@ Item {
                 x.t.rows = [test.row(22, "sending")]
                 x.t.sync()
                 test.check(x.t.rowStatus[7]?.status === "sending" && seen.rows === 2, "sending")
-                test.check(test.same(x.t.outgoingFor(7), [{ kind: "outgoing", key: "o22", messageId: -23 }]) && seen.out === 1,
-                           "the card from the launch, got " + JSON.stringify(x.t.outgoing))
+                const launched = x.t.recordFor(13).launchedAt
+                test.check(launched > 0 && test.same(x.t.outgoingFor(7), [{ kind: "outgoing", key: "o22", messageId: -23, at: launched }])
+                           && seen.out === 1, "the card from the launch, got " + JSON.stringify(x.t.outgoing))
                 x.t.rows = [test.row(22, "failed", { reason: "550 No such user" })]
                 x.t.sync()
                 test.check(x.t.rowStatus[7]?.status === "notSent" && seen.rows === 3 && seen.out === 1, "not sent")

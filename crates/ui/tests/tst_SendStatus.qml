@@ -125,14 +125,9 @@ Item {
     }
     function named(face, name) { return find(face, i => i instanceof Icon && i.name === name && i.visible) }
 
-    // The cap of the card's edge light (SendEdge counts its laps while the window idles).
-    function edgeCap() {
-        const edge = find(card, i => i instanceof SendEdge)
-        if (!edge) return null
-        for (let i = 0; i < edge.data.length; i++)
-            if (edge.data[i].reached !== undefined) return edge.data[i]
-        return null
-    }
+    // The card's edge light: it counts its laps while the window idles, and then rests capped
+    // (`lapsRan`).
+    function edgeLight() { return find(card, i => i instanceof SendEdge) }
 
     TestResult { id: result }
     // TestResult.grabImage takes an item's place in its parent as its place in the window: the
@@ -180,13 +175,13 @@ Item {
               } },
             { what: "the bob runs again", until: () => test.animations(test.face(true)).find(a => a.loops < 0).running,
               then: () => card.edge = "sending" },
-            { what: "the edge's light reaches its cap (an idle window)", until: () => test.edgeCap() !== null, then: () => {
+            { what: "the edge's light reaches its cap (an idle window)", until: () => test.edgeLight() !== null, then: () => {
                   check(test.animations(test.face(true)).find(a => a.loops < 0).running, "the bob runs while the light does")
-                  test.edgeCap().reached = true
+                  test.edgeLight().lapsRan = true
               } },
             { what: "the plane stops with the light", then: () => {
                   check(!test.animations(test.face(true)).find(a => a.loops < 0).running, "no bob once the light is capped")
-                  test.edgeCap().reached = false
+                  test.edgeLight().lapsRan = false
                   card.edge = ""
               } },
             { what: "and runs again with it", until: () => test.animations(test.face(true)).find(a => a.loops < 0).running,

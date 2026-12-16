@@ -1267,3 +1267,90 @@ async fn a_hold_change_reloads_the_deadline() {
     );
     t.engine.shutdown().await;
 }
+
+/// Once the sync names the server's copy of your message, the copy is the original: a reply to
+/// the pending id answers the copy (its answered flag, its provider thread), still under the
+/// pending id QML asked with, and its Outbox row answers the copy. A copy deleted since leaves
+/// the preview to stand in, answering the message it answered.
+#[tokio::test(start_paused = true)]
+async fn a_pending_message_answers_as_its_synced_copy() {
+    let (t, lina, lina_body) = gmail().await;
+    let first = reply(&lina, lina.id.0, "Push it to 10:30, please.");
+    let outbox = send(
+        &t,
+        &first,
+        (&lina, &lina_body),
+        Some(lina.id),
+        Some(Duration::ZERO),
+    )
+    .await;
+    until_sent(&t).await;
+    let pending = -1 - outbox.0;
+    let (raw, thread) = t.fake.script().sent[0].clone();
+    let seen = Flags {
+        seen: true,
+        ..Flags::default()
+    };
+    t.fake.page(
+        vec![Change::New(RemoteMessage {
+            remote_id: "sent-copy".into(),
+            provider_thread: thread,
+            folders: vec!["SENT".into()],
+            flags: seen,
+            received: None,
+            raw,
+        })],
+        "c2",
+        false,
+    );
+    run_for(120).await;
+    let copy_id = t.find_remote("sent-copy").await.1.id;
+    let named = t.engine.outbox_outcome(outbox).await.unwrap();
+    assert_eq!(
+        named.and_then(|o| o.copy).map(|c| c.message),
+        Some(copy_id),
+        "the sync named the copy"
+    );
+    let mine = original(&t.engine, Named::Pending(outbox)).await.unwrap();
+    assert_eq!(mine.meta.id, MessageId(pending), "the id QML asked with");
+    assert_eq!(mine.answers, Some(copy_id), "a reply answers the copy");
+    assert_eq!(mine.preview, None, "its files are on the server");
+    let answered = for_send(&t.engine, Kind::Reply, Named::of(pending as f64), None)
+        .await
+        .unwrap()
+        .expect("the copy");
+    let mut draft = reply(&mine.meta, pending, "Or 11?")
+        .draft(Some((&answered.meta, &answered.body)), 0)
+        .unwrap();
+    draft.from = Some(own());
+    let next = t
+        .engine
+        .send_watched(
+            t.account,
+            draft,
+            answered.answers,
+            None,
+            Watch::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    let row = (t.engine.outbox().await.unwrap().into_iter())
+        .find(|r| r.id == next)
+        .expect("the reply waits in its undo window");
+    assert_eq!(row.reply, Some(copy_id), "its Outbox row answers the copy");
+    t.engine.undo(next).await.unwrap();
+    t.fake.page(
+        vec![Change::Deleted {
+            remote_id: "sent-copy".into(),
+        }],
+        "c3",
+        false,
+    );
+    run_for(120).await;
+    let gone = original(&t.engine, Named::Pending(outbox)).await.unwrap();
+    assert_eq!(gone.meta.id, MessageId(pending));
+    assert_eq!(gone.preview, Some(outbox), "the preview stands in");
+    assert_eq!(gone.answers, Some(lina.id), "the message it answered");
+    t.engine.shutdown().await;
+}

@@ -60,7 +60,7 @@ Item {
             { what: "its file is stored", until: () => (compose.replyState?.attachments ?? []).length === 1 && compose.fileStatus(compose.replyState) === "",
               then: () => key(Qt.Key_Return, Qt.ControlModifier) },
             { what: "it sends, in its card", until: () => sends.records[0]?.phase === "sending" && sends.records[0].outbox >= 0
-                  && stack.outgoingCards[0]?.visible && stack.outgoingCards[0].pageReady,
+                  && stack.outgoingCards[0]?.visible && stack.outgoingCards[0].pageReady && compose.stage.idle,
               then: () => {
                   test.outbox = sends.records[0].outbox
                   check(card().status === "sending" && card().edge === "sending", "Sending with the light, got " + card().status + ", " + card().edge)
@@ -73,7 +73,7 @@ Item {
                   check(noPendingIds(), "no pending id in the thread")
                   key(Qt.Key_K)
               } },
-            { what: "K: the card shows at its phase", until: () => threadShown() && card()?.visible && card().pageReady,
+            { what: "K: the card shows at its phase", until: () => threadShown() && card()?.visible && card().pageReady && compose.stage.idle,
               then: () => {
                   check(sends.recordOf(test.outbox)?.phase === "sending", "it is still sending")
                   check(card().status === "sending" && card().edge === "sending", "Sending with the light, got " + card().status + ", " + card().edge)

@@ -210,10 +210,11 @@ T.Popup {
             radius: Theme.radiusXl
             color: control.inverse ? Theme.primary : Theme.surfaceRaised
 
-            // .hb-toast__track: 2 px, 16 px from the sides and 4 px from the bottom.
+            // .hb-toast__track: 2 px, 16 px from the sides and 4 px from the bottom. A toast whose
+            // host keeps its time (a send's pill) draws its own track, which fades at the launch.
             Rectangle {
                 id: track
-                visible: control.countdown && Theme.motionScale > 0
+                visible: control.countdown && control.timed && Theme.motionScale > 0
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 16; rightMargin: 16; bottomMargin: 4 }
                 height: 2
                 radius: 1

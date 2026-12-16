@@ -774,8 +774,10 @@ T.Control {
                     onTriggered: root.rowRested(threadRow.index)
                 }
                 density: root._rowDensity
-                from: model.from
-                subject: model.subject
+                // A row that a model change takes away can read its roles once more before the view
+                // lets it go.
+                from: model.from ?? ""
+                subject: model.subject ?? ""
                 snippet: root.previews ? model.snippet ?? "" : ""
                 // A model gives a Unix `date` (formatted here, in the locale) or a ready `time`.
                 time: model.date !== undefined ? Format.displayTime(model.date) : (model.time ?? "")

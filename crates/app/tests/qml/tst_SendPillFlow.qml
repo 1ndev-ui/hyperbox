@@ -62,6 +62,11 @@ Item {
         function onThreadCountChanged() { test.rowCounts = test.rowCounts.concat([shell.threads.threadCount]) }
     }
     property int rows0: 0
+    // When the window's pill said Sent: a step's own check comes a frame or more later.
+    Connections {
+        target: test.win?.toast ?? null
+        function onMessageChanged() { if (test.win.toast.message === "Sent “Window flow”" && test.sentAt === 0) test.sentAt = Date.now() }
+    }
     property var win: null
     property real sentAt: 0
 
@@ -100,12 +105,15 @@ Item {
                   toast.forceState = "hover"
                   MailService.retry()
               } },
-            { what: "it says Sending, in place", until: () => toast.message === "Sending “Pill flow”" && toast.visible,
-              then: () => check(!toast.counting && toast.action === "", "no Undo and no seconds once it left the window") },
+            // A server that takes it at once (the demo's) leaves no Sending to show: the next words
+            // are Sent.
+            { what: "it says Sending, or Sent at once, in place",
+              until: () => toast.visible && (toast.message === "Sending “Pill flow”" || toast.message === "Sent “Pill flow”"),
+              then: () => check(!toast.counting && (toast.action === "" || toast.action === "View"), "no Undo and no seconds once it left the window") },
             { what: "Sent with View", until: () => toast.message === "Sent “Pill flow”" && !test.stage.pills.busy, then: () => {
                 check(toast.action === "View" && toast.icon === "check" && toast.glyph.name === "check", "the check and View")
                 const said = s => test.heard.filter(t => t === s).length
-                check(said("Sending “Pill flow”") === 1 && said("Sent “Pill flow”") === 1 && test.heard.filter(t => t.startsWith("Queued")).length === 1,
+                check(said("Sending “Pill flow”") <= 1 && said("Sent “Pill flow”") === 1 && test.heard.filter(t => t.startsWith("Queued")).length === 1,
                       "each sentence heard once: " + JSON.stringify(test.heard))
                 check(test.rowCounts.every(n => n === test.rows0) && shell.threads.threadCount === test.rows0,
                       "a new message never shows in the thread list: " + test.rows0 + " " + JSON.stringify(test.rowCounts))
@@ -131,7 +139,6 @@ Item {
             } },
             { what: "Sent in the window", until: () => test.win.toast.message === "Sent “Window flow”", then: () => {
                 check(test.win.toast.action === "", "a window's Sent pill has no View: the window goes")
-                test.sentAt = Date.now()
             } },
             { what: "the window goes after 1.2 s", until: () => !test.win.visible, then: () => {
                 const after = Date.now() - test.sentAt

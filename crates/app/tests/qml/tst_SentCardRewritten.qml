@@ -87,6 +87,11 @@ Item {
               } },
             { what: "they left", until: () => record(1)?.phase === "sent" && record(2)?.phase === "sent",
               then: () => {
+                  check(tracker.statusOf(record(1)) === "sending" && tracker.edgeOf(record(1)) === "sending",
+                        "a card that left keeps its look until its Sent moment, got " + tracker.statusOf(record(1)) + ", " + tracker.edgeOf(record(1)))
+                  tracker.markShown(1, "delivering")
+                  check(tracker.statusOf(record(1)) === "sent" && tracker.edgeOf(record(1)) === "sent",
+                        "Sent and the seal from its Sent moment, got " + tracker.statusOf(record(1)) + ", " + tracker.edgeOf(record(1)))
                   tracker.markShown(1, "delivered")
                   tracker.markShown(2, "delivered")
                   // Graph's hidden send draft with the first send's Message-ID, a message of yours
@@ -109,7 +114,8 @@ Item {
                   check(tracker.resolve(-11) === 22 && tracker.resolve(-12) === 23 && tracker.resolve(3) === 3, "a pending id resolves to its copy")
                   check(tracker.replyTarget(test.thread) === 23, "the newest card answers as its copy")
                   check(!tracker.holdsReplyBar(test.thread), "the reply bar does not wait for sends that left")
-                  check(tracker.statusOf(record(1)) === "time" && tracker.edgeOf(record(1)) === "", "a card that left shows its time")
+                  check(tracker.statusOf(record(1)) === "time" && tracker.edgeOf(record(1)) === "sent",
+                        "a card whose Sent moment showed shows its time, its light sealed")
                   tracker.thread = 8
               } },
             { what: "off screen, the cards whose copy is here go", until: () => tracker.records.length === 0,

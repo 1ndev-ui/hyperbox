@@ -110,7 +110,8 @@ Item {
               then: () => {
                   const took = test.at["failedEdit@" + test.sent.key] - test.editAt
                   test.check(took >= 160 && took <= 260 + 3 * test.longest, "the fade lasts 200 ms: " + took + " ms")
-                  test.check(test.card.opacity === 0, "the card stays faded until it goes")
+                  // The stage lets the send go a turn after the landing, and its card with it.
+                  test.check(test.card === null || test.card.opacity === 0, "the card stays faded until it goes")
               } },
             { what: "the box is back with its text, and the card goes",
               until: () => compose.replying && reply.editor.getText(0, reply.editor.length) === "Thursday works for me." && test.cardOf(test.sent) === null,

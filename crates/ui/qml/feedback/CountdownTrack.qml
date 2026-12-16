@@ -25,12 +25,12 @@ Item {
 
     // The share of the window the fill shows now, 0..1.
     function share() { return shareAt(Date.now()) }
-    // The fill at `share`, still, and the track fully shown.
-    function reset(share) {
+    // The fill at `value` of the window, still, and the track fully shown.
+    function reset(value) {
         stopMotion()
         fader.stop()
         opacity = 1
-        _from = Math.max(0, Math.min(1, share))
+        _from = Math.max(0, Math.min(1, value))
         _moving = false
         _held = false
         place()
@@ -128,7 +128,13 @@ Item {
     }
 
     onWidthChanged: if (_moving) place()
-    onVisibleChanged: place()
+    onVisibleChanged: {
+        if (!visible && fader.running) {
+            fader.stop()
+            opacity = 0
+        }
+        place()
+    }
     Connections {
         target: Theme
         function onMotionScaleChanged() { root.place() }

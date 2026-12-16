@@ -1,11 +1,11 @@
 import QtQuick
 import Hyperbox.Ui
 
-// The light of a message on its way, over its host: your card at the end of a thread, or the
-// send pill. A 1 px ring inside the host's edge, a band of light that sweeps
-// along the edge and, faintly, across the surface while the message sends, and the seal when it
-// has left: the edge lights once with a soft halo and lets go. One ShaderEffect that reaches 16 px
-// past the host for the halo; every motion runs on the render thread.
+// The light of a message on its way, over its host: your card at the end of a thread, or the send
+// pill. A 1 px ring inside the host's edge, a band of light that sweeps along the edge and,
+// faintly, across the surface while the message sends, and the seal when it has left: the edge
+// lights once with a soft halo and lets go. One ShaderEffect that reaches 16 px past the host for
+// the halo; every motion runs on the render thread.
 //
 //     SendEdge { anchors.fill: card; mode: "sending"; radius: Theme.radiusLg }
 Item {
@@ -27,7 +27,12 @@ Item {
     // The window is not active and the band ran its laps since it stopped being active (16, or 2
     // when queued): the edge rests still until the window is active again. A loop that runs on
     // with nobody looking keeps the render loop busy (11-24 % CPU).
-    readonly property alias capped: cap.reached
+    readonly property bool capped: lapsRan
+    // On the item, not on its Timer: Qt 6.12.0's collector can drop a non-visual object's own
+    // properties.
+    property bool lapsRan: false
+    readonly property bool windowActive: Window.active
+    onWindowActiveChanged: if (windowActive) lapsRan = false
     // Nothing shows and nothing runs: the light has gone and the seal has played.
     readonly property bool dark: (mode === "" || mode === "sent") && fx.ringOpacity === 0 && fx.band === 0
         && !ringFade.running && !bandFade.running && !sweep.running && !sealing.running
@@ -173,12 +178,8 @@ Item {
         }
     }
     Timer {
-        id: cap
-        property bool reached: false
-        readonly property bool active: root.Window.active
         interval: root.mode === "queued" ? 2 * 7000 : 16 * 1800
-        running: !active && (root.mode === "sending" || root.mode === "queued") && !reached
-        onTriggered: reached = true
-        onActiveChanged: if (active) reached = false
+        running: !root.windowActive && (root.mode === "sending" || root.mode === "queued") && !root.lapsRan
+        onTriggered: root.lapsRan = true
     }
 }

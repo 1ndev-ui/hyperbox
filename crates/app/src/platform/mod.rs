@@ -15,6 +15,14 @@ pub mod macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod other;
 
+/// What a double click on a window's title bar does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleBarClick {
+    Nothing,
+    Zoom,
+    Minimize,
+}
+
 /// Choices that depend on the operating system. A method with a body is what a system does when
 /// it has nothing of its own: no command, no launcher files, no priority classes.
 pub trait Platform: Sync {
@@ -71,6 +79,26 @@ pub trait Platform: Sync {
         false
     }
 
+    /// Whether the window's content can run under the system's title bar, which then keeps only
+    /// its window buttons (macOS): Main has no title bar row, and the app rail's top keeps the
+    /// buttons' room (`WindowChrome.qml`). The person can keep the system's title bar (Settings ›
+    /// Appearance). Elsewhere the desktop decorates the window.
+    fn content_under_title_bar(&self) -> bool {
+        false
+    }
+
+    /// What a double click on the window's top edge does (`WindowChrome.qml`), where the app
+    /// draws the title bar's place.
+    fn title_bar_double_click(&self) -> TitleBarClick {
+        TitleBarClick::Zoom
+    }
+
+    /// Native changes to the main window after QML made it and before it shows.
+    fn prepare_main_window(&self, _engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {}
+
+    /// The main window's content moved under the title bar or out of it (its flags changed).
+    fn title_bar_changed(&self) {}
+
     /// The menu word for a new message. macOS menus say "New Message", as Mail's File menu does.
     fn compose_word(&self) -> &'static str {
         "Compose"
@@ -95,6 +123,13 @@ pub trait Platform: Sync {
     /// Gives back all the heap can when the system is short of memory.
     fn relieve_heap(&self) {
         self.trim_heap();
+    }
+
+    /// This process's memory in MB, as the system counts it for the person: the proportional
+    /// set (PSS) on Linux, the physical footprint (what Activity Monitor shows) on macOS. None
+    /// where the system does not tell it.
+    fn memory_mb(&self) -> Option<u64> {
+        None
     }
 
     /// Calls `relieve` on the GUI thread when the system is short of memory, where it says so

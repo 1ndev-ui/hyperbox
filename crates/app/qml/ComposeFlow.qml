@@ -1617,7 +1617,8 @@ Item {
     }
 
     // One toast at a time in each slot: a new one takes the place of the last, except that a
-    // confirmation waits while an error shows. `undo`: Z runs `action`. `tone: "error"`: an action
+    // confirmation waits while an error shows. `undo`: Z runs `action("shortcut")`; the toast's
+    // button runs it with no argument. `tone: "error"`: an action
     // that did not happen. `slot`: the app's toast (the flow) or a compose window's (slotOf).
     // `pill`: the toast is the pill of the send with that key; `quiet`: it opens with no motion of
     // its own (the stage carries it in).
@@ -2375,21 +2376,26 @@ Item {
         menu.insertLink(eventType)
     }
     function shareBookingTimes(via = "palette") {
-        Analytics.count("booking_share", via)
-        if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor)
+        if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor, via)
         newMessage()
-        Qt.callLater(() => openShareTimes(sheet))
+        Qt.callLater(() => openShareTimes(sheet, via))
     }
-    function openShareTimes(editor) {
+    // `via`: the path that opened it, counted when its times go in (the draft's own when left out).
+    function openShareTimes(editor, via) {
         bookingEditor = editor
         const loader = popupsOf(editor).shareTimes
         loader.active = true
+        loader.item.via = via ?? pathOf(editor)
         loader.item.open()
     }
+    // The composer's More menu: each booking link it puts in the draft counts as a share.
     function openBookingMenu(anchor, editor) {
         bookingEditor = editor
         const menu = popupsOf(editor).bookingMenu()
-        menu.insert = text => editor.insertText(text)
+        menu.insert = text => {
+            Analytics.count("booking_share", pathOf(editor))
+            editor.insertText(text)
+        }
         menu.openFrom(anchor)
     }
     // "Send your link in a message": a new message with `text`.

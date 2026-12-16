@@ -218,8 +218,16 @@ void MailDocument::setHtml(const QString& html)
     m_requested.clear();
     m_wanted.clear();
     clearSelection();
+    setFailed(false);
     emit htmlChanged();
     scheduleLayout(html.isEmpty() ? "html-empty" : "html");
+}
+
+void MailDocument::setFailed(bool failed)
+{
+    if (m_failed == failed) return;
+    m_failed = failed;
+    emit failedChanged();
 }
 
 void MailDocument::setMarkAttribute(const QString& attribute)
@@ -665,6 +673,7 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
         trimMemory();
         return;
     }
+    if (!result->container && same) setFailed(true);
     if (!result->container || !(current || same)) {
         // Its document goes in the worker, not in a frame here. The page's own document stays,
         // or went with this job (then the next layout parses the changed document anyway).

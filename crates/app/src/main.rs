@@ -106,6 +106,7 @@ fn main() {
             hyperbox::qml_dev::load_qml_from_source(engine.as_mut());
         }
         engine.as_mut().load(&QUrl::from(MAIN_QML));
+        platform.prepare_main_window(engine.as_mut());
         if let Some(primary) = &instance {
             primary.watch(engine);
             platform.serve_launches();

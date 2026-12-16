@@ -298,6 +298,15 @@ pub enum Event {
         message: MessageId,
         thread: ThreadId,
     },
+    /// An Outbox Message did not leave. `retrying`: the error can pass (offline, a server
+    /// error, a sign-in or a block), and the Message waits in the Outbox for the next round;
+    /// otherwise it is failed for good (an [`OutboxState::Failed`] follows). Sent at each try.
+    SendFailed {
+        account: AccountId,
+        outbox: OutboxId,
+        error: Error,
+        retrying: bool,
+    },
     /// A user action did not reach the server. Either it was dropped: refused for good, its
     /// Message is gone, or Hyperbox could not find the Message for sure after an IMAP move;
     /// the local change stays until the server reports a change to that Message. Or the server

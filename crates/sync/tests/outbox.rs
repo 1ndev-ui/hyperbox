@@ -55,6 +55,22 @@ fn outbox_states(events: &[Event], id: OutboxId) -> Vec<OutboxState> {
         .collect()
 }
 
+/// The `SendFailed` events of `id`: whether each one waits for another try, and its error.
+fn send_failures(events: &[Event], id: OutboxId) -> Vec<(bool, Error)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::SendFailed {
+                outbox,
+                error,
+                retrying,
+                ..
+            } if *outbox == id => Some((*retrying, error.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 async fn online(account: Account) -> Setup {
     let gmail = account.mail.backend == MailBackend::GmailRest;
     let fake = Fake::new(if gmail {
@@ -528,9 +544,15 @@ async fn a_rejected_send_fails_and_is_not_retried() {
     assert_eq!(t.fake.calls("send").len(), 1);
     let failed = OutboxState::Failed("refused by the server: recipient refused".into());
     assert_eq!(t.engine.outbox().await.unwrap()[0].state, failed);
+    let events = t.events();
     assert_eq!(
-        outbox_states(&t.events(), id),
+        outbox_states(&events, id),
         vec![OutboxState::Queued, OutboxState::Sending, failed]
+    );
+    // The usage data reads the error's kind from this event; the Outbox state has only text.
+    assert_eq!(
+        send_failures(&events, id),
+        vec![(false, Error::Rejected("recipient refused".into()))]
     );
     // The app takes the failed Message back as a Draft.
     assert_eq!(t.engine.undo(id).await.unwrap().subject, "Boarding pass");
@@ -538,11 +560,19 @@ async fn a_rejected_send_fails_and_is_not_retried() {
 
 #[tokio::test(start_paused = true)]
 async fn offline_holds_the_outbox_and_sends_once_later() {
-    let t = online(gmail_account()).await;
+    let mut t = online(gmail_account()).await;
     t.fake.script().down = Some(Error::Offline("network down".into()));
-    t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
     run_for(120).await;
     assert!(t.fake.calls("send").len() >= 2, "it tried and backs off");
+    let failures = send_failures(&t.events(), id);
+    assert!(
+        !failures.is_empty()
+            && failures
+                .iter()
+                .all(|(retrying, e)| *retrying && matches!(e, Error::Offline(_))),
+        "{failures:?}"
+    );
     assert!(t.fake.script().sent.is_empty());
     assert_eq!(
         t.engine.outbox().await.unwrap()[0].state,

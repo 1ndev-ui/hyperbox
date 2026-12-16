@@ -695,9 +695,12 @@ Item {
     function launched(r) {
         if (tracker.isReply(r.kind) && r.thread >= 0 && list && inbox) {
             list.rowMotion = true
-            inboxHeld = true
-            inbox.hold = true
-            inboxHold.restart()
+            // until the parts are wired: the list's hold comes with the rows that slide
+            if (inbox.hold !== undefined) {
+                inboxHeld = true
+                inbox.hold = true
+                inboxHold.restart()
+            }
         }
         mark(r.key, "launched")
     }

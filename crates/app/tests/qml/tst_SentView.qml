@@ -13,7 +13,8 @@ import "../../../ui/tests/support"
 // at the top of the list until the copy's thread is listed, then that thread is selected and the
 // skeleton goes. A copy that synced before View is selected at once. With no copy, the skeleton
 // goes after 10 s and nothing is selected (a QML Timer runs on the animation clock: the simple
-// driver keeps it on the wall clock). In a compact window, View shows the copy on the reader page.
+// driver keeps it on the wall clock); a search ends the wait at once. In a compact window, View
+// shows the copy on the reader page.
 Item {
     id: test
     width: 1280
@@ -137,6 +138,14 @@ Item {
                   const waited = Date.now() - test.since
                   check(waited >= 9500, "the skeleton stayed about 10 s, got " + waited + " ms")
                   check(test.list.currentIndex === -1, "nothing selected")
+                  shell.viewSent({ account: test.sent[1].account, outbox: 987654 })
+              } },
+            { what: "the wait starts again", until: () => test.skeleton(),
+              then: () => test.list.search.text = "lunch" },
+            { what: "a search ends the wait and its skeleton row", timeout: 3000,
+              until: () => shell.threads.searching && shell.viewing === null && !test.skeleton(),
+              then: () => {
+                  test.list.search.text = ""
                   shell.go(-1, "inbox", "")
                   frame.width = 600
               } },

@@ -664,13 +664,14 @@ AppFrame {
             root.viewSentListed()
         }
         function onRowsInserted() { Qt.callLater(root.viewSentListed) }
+        function onSearchingChanged() { if (inbox.searching) root.viewing = null }
     }
     Connections {
         target: Composer
         enabled: root.viewing !== null
         function onOutboxDoneJsonChanged() { root.viewSentListed() }
     }
-    // Another mailbox or account, or a row the person opens, ends the wait.
+    // Another mailbox or account, a search or a row the person opens ends the wait.
     Connections {
         target: root
         enabled: root.viewing !== null

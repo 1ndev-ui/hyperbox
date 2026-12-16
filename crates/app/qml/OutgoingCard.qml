@@ -194,7 +194,7 @@ Item {
         snippet: (root.copy ?? root.view)?.snippet ?? ""
         attachments: root.tiles
         narrowFiles: root.Window.width < Theme.widthMedium
-        notice: root.shownBanner ? note : root.imagesBlocked ? imagesNotice : null
+        notice: root.shownBanner || root.imagesBlocked ? notices : null
         bodyComponent: !root.view ? null : root.view.html ? htmlBody : root.view.body.length === 0 ? noText : null
         details: root.detailsShown ? detailPanel : null
         canReplyAll: (root.copy ?? root.view)?.can_reply_all === true
@@ -233,6 +233,25 @@ Item {
         }
     }
 
+    // The send's note first, then the images choice, as the stack's cards stack their notices.
+    Component {
+        id: notices
+        ColumnLayout {
+            spacing: messageCard.bodyGap
+            Loader {
+                Layout.fillWidth: true
+                active: !!root.shownBanner
+                visible: active
+                sourceComponent: note
+            }
+            Loader {
+                Layout.fillWidth: true
+                active: root.imagesBlocked
+                visible: active
+                sourceComponent: imagesNotice
+            }
+        }
+    }
     Component {
         id: note
         Banner {

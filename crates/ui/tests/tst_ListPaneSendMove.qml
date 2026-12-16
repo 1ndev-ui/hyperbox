@@ -7,7 +7,7 @@ import "support"
 // (ListPane `rowMotion`): for that one model change every row whose place moved slides from its
 // old place on the smooth spring, both ways, and the row that moves up is raised over the others;
 // no ListView transition takes part. A reload in the middle of the slide leaves no row moved and
-// no row of another thread; a row the view pools and reuses mid-slide is at rest. Without
+// no row of another thread; a row the view pools mid-slide stops, and is at rest when reused. Without
 // `rowMotion` rows change places at once, and an armed list that gets no change disarms after 1 s.
 // `sendRows` give a row its send status before its draft line; `pendingTop` shows a skeleton row
 // at the top.
@@ -75,6 +75,8 @@ Item {
         return out
     }
     property var before: []
+    property var sliding: []
+    property var pooledRows: []
     property real reloadAt: 0
     property real armedAt: 0
 
@@ -132,10 +134,21 @@ Item {
                   threads.move(20, 0, 1)
               } },
             { what: "rows that the view pools and reuses mid-slide", layout: false, then: () => {
-                  check(test.slides(test.row(0)).length === 3, "the row slides")
+                  test.sliding = pane.listView.contentItem.children.filter(c => c.pooled === false && test.slides(c).length > 0)
+                  check(test.sliding.length > 10, "rows slide: " + test.sliding.length)
                   pane.listView.contentY = pane.listView.contentHeight - pane.listView.height
               } },
-            { what: "scrolled back", then: () => pane.listView.contentY = pane.listView.originY - pane.listView.topMargin },
+            { what: "scrolled to the end", then: () => {
+                  test.pooledRows = test.sliding.filter(c => c.pooled === true)
+                  check(test.pooledRows.length > 0, "the view pooled sliding rows")
+                  check(test.pooledRows.every(c => test.slides(c).length === 0), "a pooled row stops sliding")
+                  pane.listView.contentY = pane.listView.originY - pane.listView.topMargin
+              } },
+            { what: "rows reused from the pool are at rest at once", then: () => {
+                  const reused = pane.listView.contentItem.children.filter(c => c.pooled === false && c.visible && test.pooledRows.includes(c))
+                  check(reused.every(c => test.slides(c).length === 0 && c.background.y === c.topInset
+                                     && c.contentItem.y === c.topPadding && !c.raised), "a reused row is at rest")
+              } },
             { what: "every row at rest", timeout: 2000, until: () => test.problems().length === 0, then: () => {
                   threads.move(6, 0, 1)
               } },

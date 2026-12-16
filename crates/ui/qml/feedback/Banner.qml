@@ -34,7 +34,7 @@ T.Control {
     signal announced(string text)
     property string spoken: ""
     function speak() {
-        if (!tint || !shown || text === "" || text === spoken) return
+        if (!created || !tint || !shown || text === "" || text === spoken) return
         spoken = text
         Accessible.announce(text, Accessible.Assertive)
         announced(text)

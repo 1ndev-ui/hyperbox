@@ -50,7 +50,7 @@ Item {
     }
     function isAnimator(a) {
         return a instanceof OpacityAnimator || a instanceof XAnimator || a instanceof YAnimator
-            || a instanceof ScaleAnimator || a instanceof RotationAnimator
+            || a instanceof ScaleAnimator || a instanceof RotationAnimator || a instanceof UniformAnimator
     }
     // The running top-level animations under `item`, and the leaves of each.
     function running(item) {
@@ -219,7 +219,12 @@ Item {
                   check(pop && pop.from === 0.6 && pop.to === 1 && pop.duration === 140 + 60 + 590
                         && test.sameCurve(pop.easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 200, 790)),
                         "the check pops from 0.6 on the bouncy spring 60 ms after the words")
-                  check(test.named(shown, "check") !== null, "the check shows")
+                  const draw = rising.find(a => a instanceof UniformAnimator)
+                  check(draw && draw.uniform === "drawn" && draw.duration === 140 + 240
+                        && test.sameCurve(draw.easing.bezierCurve, Motion.delayed([0, 0, 0, 1, 1, 1], 140, 380)),
+                        "the check draws itself in over 240 ms with the words")
+                  const glyph = test.find(shown, i => i instanceof SendGlyph && i.visible)
+                  check(glyph && glyph.name === "check" && Qt.colorEqual(glyph.color, Theme.success), "the check shows, in success")
               } },
             { what: "the width lands between the references", timeout: 3000, until: () => test.widthLanded !== null && test.lateDone,
               then: () => {

@@ -3,9 +3,10 @@ import Hyperbox.Ui
 import "support"
 
 // Run by crates/app/tests/qml.rs. A note inside a card (Banner `tint`): a send-failed-tint fill
-// with no frame and no shadow, an alert for screen readers that is heard once when it shows, again
-// when it says something new or shows again, and not while it is hidden. A banner without the tint
-// keeps its card, and is not announced by it.
+// with no frame and no shadow, its lines balanced (the same number of lines as a plain banner of
+// the same width, none as wide), an alert for screen readers that is heard once when it shows,
+// again when it says something new or shows again, and not while it is hidden. A banner without
+// the tint keeps its card, and is not announced by it.
 Item {
     id: test
     width: 700
@@ -45,8 +46,9 @@ Item {
         y: 120
         width: 600
         tone: "danger"
-        text: "Gmail signed you out."
-        action: "Sign in"
+        text: "Gmail could not deliver to sara@example.com. Hyperbox kept the message in the Outbox."
+        action: "Try again"
+        secondaryAction: "Edit"
         onAnnounced: text => test.plainHeard.push(text)
     }
 
@@ -61,6 +63,11 @@ Item {
                   check(test.find(plain.background, i => i instanceof BoxShadow) !== null
                         && Qt.colorEqual(plain.background.color, Theme.surfaceCard), "a banner without the tint keeps its card")
                   check(test.plainHeard.length === 0, "a banner without the tint is not announced by it")
+                  const mine = test.find(tinted, i => i.objectName === "text"), theirs = test.find(plain, i => i.objectName === "text")
+                  check(mine.width === theirs.width, "the same room for the text: " + mine.width + ", " + theirs.width)
+                  check(mine.lineCount === 2 && theirs.lineCount === 2, "two lines each: " + mine.lineCount + ", " + theirs.lineCount)
+                  check(mine.contentWidth < theirs.contentWidth - 40,
+                        "balanced lines, narrower than the plain banner's first line: " + mine.contentWidth + " / " + theirs.contentWidth)
                   tinted.text = tinted.text
                   tinted.text = "Gmail signed you out. Sign in and Hyperbox sends it."
               } },

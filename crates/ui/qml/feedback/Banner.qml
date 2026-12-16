@@ -97,6 +97,39 @@ T.Control {
             wrapMode: Text.WordWrap
             text: root.text
 
+            // A tint balances its lines, as the card's note does (text-wrap: balance): each line
+            // takes the narrowest width that keeps their number, measured from the words' advances.
+            // { width, lines }, or null to wrap as wide as the label.
+            readonly property var balanced: root.tint ? balance(width, text, metrics.font) : null
+            onBalancedChanged: Qt.callLater(label.forceLayout)
+            function balance(width, text) {
+                const sizes = text.trim().split(/\s+/).filter(w => w !== "").map(w => metrics.advanceWidth(w))
+                if (width <= 0 || sizes.length < 2) return null
+                const space = metrics.advanceWidth(" ")
+                const count = w => {
+                    let lines = 1, x = sizes[0]
+                    for (let i = 1; i < sizes.length; ++i) {
+                        if (x + space + sizes[i] <= w) {
+                            x += space + sizes[i]
+                        } else {
+                            ++lines
+                            x = sizes[i]
+                        }
+                    }
+                    return lines
+                }
+                const lines = count(width)
+                if (lines < 2) return null
+                let lo = Math.max(...sizes), hi = width
+                for (let i = 0; i < 16; ++i) {
+                    const mid = (lo + hi) / 2
+                    if (count(mid) <= lines) hi = mid
+                    else lo = mid
+                }
+                // A pixel to spare: Qt shapes a whole line, the measure each word alone.
+                return { width: Math.min(width, Math.ceil(hi) + 1), lines: lines }
+            }
+
             // text-wrap: pretty. When the last line holds only the last word, a second layout pass
             // makes the line before it 1 px shorter, so that line's last word moves down. One pass
             // per width and text.
@@ -104,6 +137,10 @@ T.Control {
             property string prettyFor
             property int shortLine: -1
             onLineLaidOut: line => {
+                if (balanced !== null) {
+                    line.width = balanced.width
+                    return
+                }
                 const key = width + "|" + text
                 if (line.number === 0 && key !== prettyFor) {
                     shortLine = -1

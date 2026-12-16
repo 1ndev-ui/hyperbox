@@ -1497,7 +1497,10 @@ Item {
         const files = state?.attachments ?? []
         // The images in the text are parts of the mail too.
         const parts = files.concat(state?.inlineFiles ?? [])
-        if (files.some(f => f.state === "unreadable")) return qsTr("Remove or replace the unreadable file to send.")
+        const unreadable = files.find(f => f.state === "unreadable")
+        // A folder over the zip limits carries why; its name says which chip to remove.
+        if (unreadable?.reason) return qsTr("Remove %1 to send.").arg(unreadable.name)
+        if (unreadable) return qsTr("Remove or replace the unreadable file to send.")
         if (parts.some(f => f.state === "adding")) return qsTr("Adding files…")
         const sender = state ? account(state.account) : null
         if (!sender || !parts.length) return ""
@@ -1754,6 +1757,17 @@ Item {
             else if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
             else flow.notify(qsTr("Hyperbox could not show the quoted text. Try again"), flow.slotOf(host))
         }
+        function onDraftFileProgress(id, fileId, name, progress) {
+            const host = flow.hostWhere(s => s.draftId === id)
+            const state = host ? flow.stateOf(host) : null
+            const files = state?.attachments ?? []
+            const at = files.findIndex(f => f.fileId === fileId && f.state === "adding")
+            if (at < 0) return
+            flow.hydrating = true
+            flow.setState(host, Object.assign({}, state, {attachments: files.map((f, i) => i !== at ? f
+                : Object.assign({}, f, {name, progress, zipping: true}))}))
+            flow.hydrating = false
+        }
         function onDraftFilesSaved(id, version, json, notice) {
             if (version !== flow.versions[id]) return
             const saved = JSON.parse(json)
@@ -1765,7 +1779,8 @@ Item {
             if (flow.closedReply?.draftId === id)
                 flow.closedReply = Object.assign({}, flow.closedReply, files)
             flow.hydrating = false
-            if (notice) flow.showToast({message: notice}, null, flow.slotOf(host))
+            if (saved.warning) flow.notify(saved.warning, flow.slotOf(host))
+            else if (notice) flow.showToast({message: notice}, null, flow.slotOf(host))
         }
         function onDraftSaved(id, version) {
             if (version !== flow.versions[id]) return

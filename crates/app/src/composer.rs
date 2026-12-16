@@ -55,6 +55,16 @@ pub mod qobject {
             files: QString,
             notice: QString,
         );
+        /// A dropped folder on its way into the draft: the zip's name, and the share zipped.
+        #[qsignal]
+        #[cxx_name = "draftFileProgress"]
+        fn draft_file_progress(
+            self: Pin<&mut Composer>,
+            draft: QString,
+            file: QString,
+            name: QString,
+            progress: i32,
+        );
         #[qsignal]
         #[cxx_name = "draftFailed"]
         fn draft_failed(self: Pin<&mut Composer>, id: QString, revision: i32, text: QString);

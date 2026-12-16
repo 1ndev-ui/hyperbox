@@ -2,6 +2,7 @@
 //! the same SQLite transaction saves the selected bytes for autosave, mirror and send.
 use super::*;
 use base64::Engine;
+use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QUrl;
 use hyperbox_core::contract::{Result, model::DraftAttachment};
 use serde_json::Value;
@@ -25,6 +26,8 @@ pub(super) struct Selection {
     /// The images the HTML shows, with their stored size.
     pub inline: Vec<Value>,
     pub notices: Vec<String>,
+    /// Files that could not go in, for an error toast.
+    pub warnings: Vec<String>,
 }
 
 enum Import {
@@ -42,44 +45,50 @@ const ZIP_MAX_FILES: usize = 10_000;
 
 /// The folder's files and subfolders, under the folder's own name, as a deflated zip. Links and
 /// special files are left out: a link could point anywhere on the computer. `None` when the
-/// folder holds more than the limits.
-fn zip_folder(dir: &Path, name: &str) -> std::io::Result<Option<Vec<u8>>> {
+/// folder holds more than the limits. `progress` gets the share written, 0 to 100, as it grows.
+fn zip_folder(dir: &Path, name: &str, progress: &dyn Fn(i32)) -> std::io::Result<Option<Vec<u8>>> {
     use zip::write::SimpleFileOptions;
-    let options = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .large_file(true);
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let (mut bytes, mut files) = (0u64, 0usize);
+    // The folders and files in name order, each folder before its contents.
+    let (mut folders, mut files, mut total) = (Vec::new(), Vec::new(), 0u64);
     let mut pending = vec![(dir.to_path_buf(), name.to_owned())];
     while let Some((folder, prefix)) = pending.pop() {
-        writer
-            .add_directory(format!("{prefix}/"), options)
-            .map_err(std::io::Error::other)?;
+        folders.push(format!("{prefix}/"));
         let mut entries = std::fs::read_dir(&folder)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|e| e.file_name());
-        // Subfolders after the files, in name order.
-        for entry in entries.iter().rev() {
+        entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+        for entry in entries {
             let kind = entry.file_type()?;
             let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
             if kind.is_dir() {
                 pending.push((entry.path(), path));
             } else if kind.is_file() {
-                files += 1;
-                bytes += entry.metadata()?.len();
-                if files > ZIP_MAX_FILES || bytes > ZIP_MAX_BYTES {
+                total += entry.metadata()?.len();
+                files.push((entry.path(), path));
+                if files.len() > ZIP_MAX_FILES || total > ZIP_MAX_BYTES {
                     return Ok(None);
                 }
             }
         }
-        for entry in &entries {
-            if !entry.file_type()?.is_file() {
-                continue;
-            }
-            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
-            writer
-                .start_file(path, options)
-                .map_err(std::io::Error::other)?;
-            std::io::copy(&mut File::open(entry.path())?, &mut writer)?;
+    }
+    progress(0);
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for folder in folders {
+        writer
+            .add_directory(folder, options)
+            .map_err(std::io::Error::other)?;
+    }
+    let (mut done, mut shown) = (0u64, -1);
+    for (source, path) in files {
+        writer
+            .start_file(path, options)
+            .map_err(std::io::Error::other)?;
+        done += std::io::copy(&mut File::open(source)?, &mut writer)?;
+        let share = (done * 100 / total.max(1)) as i32;
+        if share != shown {
+            shown = share;
+            progress(share);
         }
     }
     Ok(Some(
@@ -87,7 +96,7 @@ fn zip_folder(dir: &Path, name: &str) -> std::io::Result<Option<Vec<u8>>> {
     ))
 }
 
-fn import(url: &str) -> std::io::Result<Import> {
+fn import(url: &str, progress: &dyn Fn(&str, i32)) -> std::io::Result<Import> {
     let path = QUrl::from(url)
         .to_local_file()
         .ok_or_else(|| std::io::Error::other("Choose a local file."))?;
@@ -98,15 +107,18 @@ fn import(url: &str) -> std::io::Result<Import> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Folder".into());
-        return Ok(match zip_folder(&local, &folder)? {
-            Some(data) => Import::Folder(DraftAttachment {
-                name: format!("{folder}.zip"),
-                mime_type: "application/zip".into(),
-                content_id: None,
-                data,
-            }),
-            None => Import::FolderTooLarge,
-        });
+        let zip_name = format!("{folder}.zip");
+        return Ok(
+            match zip_folder(&local, &folder, &|share| progress(&zip_name, share))? {
+                Some(data) => Import::Folder(DraftAttachment {
+                    name: zip_name.clone(),
+                    mime_type: "application/zip".into(),
+                    content_id: None,
+                    data,
+                }),
+                None => Import::FolderTooLarge,
+            },
+        );
     }
     if !metadata.is_file() {
         return Err(std::io::Error::other("Choose a regular file."));
@@ -151,6 +163,7 @@ pub(super) async fn selection(
     key: &str,
     state: &mut Value,
     discarded: Option<&hyperbox_sync::DiscardedEditor>,
+    qt: &CxxQtThread<qobject::Composer>,
 ) -> Result<Option<Selection>> {
     // The chips, then the inline images of a quoted HTML original: those keep their
     // Content-ID and have no chip.
@@ -173,28 +186,55 @@ pub(super) async fn selection(
         metadata: Vec::new(),
         inline: Vec::new(),
         notices: Vec::new(),
+        warnings: Vec::new(),
     };
     for (index, (mut entry, inline)) in entries.into_iter().enumerate() {
+        let added = entry["state"] == "adding";
         let pos = match entry["fileId"].as_str() {
             Some(id) => position(id)?,
             None => index as i64, // Draft imported before file chips had stable IDs.
         };
         entry["fileId"] = json!(format!("stored:{pos}"));
         entry["state"] = json!("ready");
+        // The zip's progress and a folder's last refusal belong to the chip of one save only.
+        if let Some(fields) = entry.as_object_mut() {
+            for field in ["progress", "zipping", "reason"] {
+                fields.remove(field);
+            }
+        }
         let (name, mime, size) =
             if let Some((_, name, mime, size)) = stored.iter().find(|f| f.0 == pos) {
                 (name.clone(), mime.clone(), *size)
             } else if let Some(url) = entry["sourceUrl"].as_str() {
                 let url = url.to_owned();
-                let result = tokio::task::spawn_blocking(move || import(&url))
+                let (qt, draft, id) = (qt.clone(), key.to_owned(), format!("stored:{pos}"));
+                // A folder tells its chip its zip's name at once, then how far the zip is.
+                let progress = move |name: &str, share: i32| {
+                    let (draft, id, name) = (draft.clone(), id.clone(), name.to_owned());
+                    let _ = qt.queue(move |c| {
+                        c.draft_file_progress(
+                            QString::from(&draft),
+                            QString::from(&id),
+                            QString::from(&name),
+                            share,
+                        )
+                    });
+                };
+                let result = tokio::task::spawn_blocking(move || import(&url, &progress))
                     .await
                     .map_err(|_| Error::Storage("Could not read the attachment.".into()))?;
                 match result {
+                    // The chip stays, marked, so the draft cannot go without the person's choice.
                     Ok(Import::FolderTooLarge) => {
-                        selection.notices.push(format!(
-                            "{} is too large to zip. Zip it yourself or share a link to it",
-                            entry["name"].as_str().unwrap_or_default()
-                        ));
+                        if added {
+                            selection.warnings.push(format!(
+                                "{} is too large to zip. Zip it yourself or share a link to it",
+                                entry["name"].as_str().unwrap_or_default()
+                            ));
+                        }
+                        entry["state"] = json!("unreadable");
+                        entry["reason"] = json!("Too large to zip");
+                        selection.metadata.push(entry);
                         continue;
                     }
                     Ok(Import::Folder(file)) => {
@@ -315,7 +355,7 @@ mod tests {
         std::os::unix::fs::symlink(home.path().join("secret.txt"), dir.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(home.path(), dir.join("home")).unwrap();
 
-        let data = zip_folder(&dir, "Trip photos").unwrap().unwrap();
+        let data = zip_folder(&dir, "Trip photos", &|_| {}).unwrap().unwrap();
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
         let mut names: Vec<String> = (0..zip.len())
             .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
@@ -345,6 +385,6 @@ mod tests {
         for i in 0..=ZIP_MAX_FILES {
             File::create(home.path().join(i.to_string())).unwrap();
         }
-        assert!(zip_folder(home.path(), "Many").unwrap().is_none());
+        assert!(zip_folder(home.path(), "Many", &|_| {}).unwrap().is_none());
     }
 }

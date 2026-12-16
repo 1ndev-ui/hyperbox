@@ -11,6 +11,7 @@ Item {
 
     // The window's content item: the controls under a press are found in it.
     required property Item content
+    // The content runs under the title bar: Main sets the window's flags from it.
     property bool active: Platform.contentUnderTitleBar
     // The window buttons' room at the top of the window: their safe area. 0 where the desktop
     // draws the title bar, and in full screen, where macOS hides the buttons.
@@ -30,6 +31,8 @@ Item {
     }
 
     anchors.fill: parent
+    // The native title text follows the window's new flags, once Main has set them.
+    onActiveChanged: Qt.callLater(() => Platform.titleBarChanged())
 
     // The top edge, down to the end of the headers' first row.
     Item {

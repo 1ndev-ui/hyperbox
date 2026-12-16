@@ -11,7 +11,8 @@ pub mod ffi {
         include!("cxx-qt-lib/qqmlapplicationengine.h");
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
         include!("window_chrome.h");
-        fn hyperbox_app_hide_window_title(engine: Pin<&mut QQmlApplicationEngine>);
+        fn hyperbox_app_follow_title_bar(engine: Pin<&mut QQmlApplicationEngine>);
+        fn hyperbox_app_apply_title_bar();
         fn hyperbox_app_title_bar_double_click() -> i32;
         include!("dock.h");
         fn hyperbox_app_set_dock_badge(label: &QString);

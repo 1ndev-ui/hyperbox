@@ -19,8 +19,8 @@ pub mod qobject {
         #[qml_singleton]
         /// The system draws the app's menu bar (macOS): Main makes MacMenuBar.
         #[qproperty(bool, native_menu_bar, READ, CONSTANT, cxx_name = "nativeMenuBar")]
-        /// The window's content runs under the system's title bar, which keeps only its buttons
-        /// (macOS): WindowChrome then makes the title bar's work the app's.
+        /// The window's content can run under the system's title bar, which keeps only its
+        /// buttons (macOS): WindowChrome then makes the title bar's work the app's.
         #[qproperty(
             bool,
             content_under_title_bar,
@@ -49,6 +49,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "cancelQuit"]
         fn cancel_quit(self: &Platform);
+        /// The main window's flags changed: its content moved under the title bar or out of it.
+        #[qinvokable]
+        #[cxx_name = "titleBarChanged"]
+        fn title_bar_changed(self: &Platform);
         /// What a double click on the window's top edge does: "zoom", "minimize" or "none".
         #[qinvokable]
         #[cxx_name = "titleBarDoubleClick"]
@@ -74,6 +78,10 @@ impl qobject::Platform {
 
     fn cancel_quit(&self) {
         crate::platform::current().cancel_quit();
+    }
+
+    fn title_bar_changed(&self) {
+        crate::platform::current().title_bar_changed();
     }
 
     fn title_bar_double_click(&self) -> QString {

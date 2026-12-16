@@ -6,7 +6,7 @@ import Hyperbox.Ui
 Window {
     id: window
 
-    flags: Platform.contentUnderTitleBar ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
+    flags: chrome.active ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
     width: 1280
     height: 800
     // Shown when the desktop's appearance is applied, so the first frame is already in the System
@@ -144,6 +144,9 @@ Window {
         property bool matchHtmlMail: true
         // system (the desktop's setting) | full | reduced
         property string motion: "system"
+        // macOS: the app draws under the title bar, and the window buttons sit in the rail;
+        // false keeps the system's title bar (WindowChrome).
+        property bool hideTitleBar: true
         onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
         onThemeLightChanged: window.applyTheme()
@@ -759,7 +762,11 @@ Window {
     }
 
     // Under the app: the window buttons' room and the top edge that moves the window.
-    WindowChrome { id: chrome; content: window.contentItem }
+    WindowChrome {
+        id: chrome
+        content: window.contentItem
+        active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
+    }
 
     // A theme change fades the old frame out over the new colors.
     ThemeStage {

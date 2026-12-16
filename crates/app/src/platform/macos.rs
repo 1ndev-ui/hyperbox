@@ -75,7 +75,11 @@ impl Platform for MacOS {
 
     /// The title bar draws no title over the app (`window_chrome.mm`).
     fn prepare_main_window(&self, engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {
-        ffi::hyperbox_app_hide_window_title(engine);
+        ffi::hyperbox_app_follow_title_bar(engine);
+    }
+
+    fn title_bar_changed(&self) {
+        ffi::hyperbox_app_apply_title_bar();
     }
 
     fn compose_word(&self) -> &'static str {

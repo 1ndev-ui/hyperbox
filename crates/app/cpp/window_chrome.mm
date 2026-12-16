@@ -1,5 +1,6 @@
 #include "window_chrome.h"
 
+#include <QtCore/QPointer>
 #include <QtGui/QWindow>
 
 #import <AppKit/AppKit.h>
@@ -9,15 +10,24 @@
 #error "build with -fobjc-arc"
 #endif
 
-void hyperbox_app_hide_window_title(QQmlApplicationEngine &engine)
+static QPointer<QWindow> mainWindow;
+
+void hyperbox_app_follow_title_bar(QQmlApplicationEngine &engine)
 {
-    auto *window = qobject_cast<QWindow *>(engine.rootObjects().value(0));
-    if (!window || !window->flags().testFlag(Qt::ExpandedClientAreaHint))
+    mainWindow = qobject_cast<QWindow *>(engine.rootObjects().value(0));
+    hyperbox_app_apply_title_bar();
+}
+
+void hyperbox_app_apply_title_bar()
+{
+    if (!mainWindow)
         return;
     // The title stays the window's name for Mission Control, the Window menu and VoiceOver; only
     // the title bar stops drawing it over the app.
-    NSView *view = (__bridge NSView *)reinterpret_cast<void *>(window->winId());
-    view.window.titleVisibility = NSWindowTitleHidden;
+    NSView *view = (__bridge NSView *)reinterpret_cast<void *>(mainWindow->winId());
+    view.window.titleVisibility = mainWindow->flags().testFlag(Qt::ExpandedClientAreaHint)
+        ? NSWindowTitleHidden
+        : NSWindowTitleVisible;
 }
 
 int hyperbox_app_title_bar_double_click()

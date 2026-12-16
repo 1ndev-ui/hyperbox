@@ -79,9 +79,10 @@ pub trait Platform: Sync {
         false
     }
 
-    /// Whether the window's content runs under the system's title bar, which then keeps only its
-    /// window buttons (macOS): Main has no title bar row, and the app rail's top keeps the
-    /// buttons' room (`WindowChrome.qml`). Elsewhere the desktop decorates the window.
+    /// Whether the window's content can run under the system's title bar, which then keeps only
+    /// its window buttons (macOS): Main has no title bar row, and the app rail's top keeps the
+    /// buttons' room (`WindowChrome.qml`). The person can keep the system's title bar (Settings ›
+    /// Appearance). Elsewhere the desktop decorates the window.
     fn content_under_title_bar(&self) -> bool {
         false
     }
@@ -94,6 +95,9 @@ pub trait Platform: Sync {
 
     /// Native changes to the main window after QML made it and before it shows.
     fn prepare_main_window(&self, _engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {}
+
+    /// The main window's content moved under the title bar or out of it (its flags changed).
+    fn title_bar_changed(&self) {}
 
     /// The menu word for a new message. macOS menus say "New Message", as Mail's File menu does.
     fn compose_word(&self) -> &'static str {

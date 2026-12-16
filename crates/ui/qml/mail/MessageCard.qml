@@ -25,7 +25,8 @@ T.Control {
     // The Date that left, in Unix seconds: the time status shows it as every card shows its time
     // (`time` and `exactTime` when it is 0).
     property real sendTime: 0
-    // The status's plane holds still: the light's loop is capped, or a shell carries the card.
+    // The status's plane holds still (a shell carries the card: its bob starts at the landing). It
+    // also stops when the edge's light is capped (an idle window).
     property bool sendCapped: false
     property Item sendStatusItem: null
     function showSendStatus() {
@@ -44,7 +45,7 @@ T.Control {
             status: root.sendStatus
             time: root.sendTime > 0 ? Format.displayTime(root.sendTime) : root.time
             exactTime: root.sendTime > 0 ? Format.exactTime(root.sendTime) : root.exactTime
-            capped: root.sendCapped
+            capped: root.sendCapped || (edgeLight.item?.capped ?? false)
             hoveredThroughCard: root.collapsed && compactHit.containsMouse
                 && contains(mapFromItem(compactHit, compactHit.mouseX, compactHit.mouseY))
         }

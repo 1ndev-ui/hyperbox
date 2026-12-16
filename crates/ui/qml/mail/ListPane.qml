@@ -876,8 +876,6 @@ T.Control {
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: Theme.easing.standard
                 }
-                // A filter turned on: the rows that stay slide up into place. The view has put
-                // them there; the shift only draws them from where they were.
                 // Where the view placed the row, for the moves that follow. A row placed where it
                 // was made (the first row, at 0) has no change to note it: it is noted after.
                 property real placedY: NaN
@@ -891,6 +889,8 @@ T.Control {
                     movedFrom = NaN
                     if (dy !== 0) slideFrom(dy)
                 }
+                // A filter turned on: the rows that stay slide up into place. The view has put
+                // them there; the shift only draws them from where they were.
                 onYChanged: {
                     if (root.filterMotion && y < placedY) {
                         shift.y += placedY - y

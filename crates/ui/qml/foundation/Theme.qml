@@ -246,7 +246,7 @@ QtObject {
         readonly property int minSpinner: 600
         readonly property int durationToastLife: 6000
         readonly property int durationToastErrorLife: 10000
-        readonly property int durationUndoSend: 10000
+        readonly property int durationUndoSend: 5000
         readonly property int durationCopied: 1500
     }
     // Easing.BezierSpline curves.
@@ -262,34 +262,34 @@ QtObject {
     // spring reaches a share of its way.
     readonly property QtObject spring: QtObject {
         readonly property QtObject smooth: QtObject {
-            readonly property real response: 0.42
+            readonly property real response: 0.217
             readonly property real damping: 1
-            readonly property int duration: 620
-            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04121, 0.055, 0.09329, 0.078333333, 0.15958, 0.101666667, 0.24394, 0.125, 0.32265, 0.156666667, 0.42947, 0.188333333, 0.52697, 0.22, 0.60486, 0.308333333, 0.82213, 0.396666667, 0.89782, 0.485, 0.93882, 0.558333333, 0.97286, 0.631666667, 0.98267, 0.705, 0.9891, 0.803333333, 0.99772, 0.901666667, 0.99921, 1, 1]
+            readonly property int duration: 320
+            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04113, 0.055, 0.09313, 0.078333333, 0.15932, 0.101666667, 0.24357, 0.125, 0.32221, 0.156666667, 0.42893, 0.188333333, 0.5264, 0.22, 0.60429, 0.31, 0.82567, 0.4, 0.90047, 0.49, 0.94087, 0.565, 0.97454, 0.64, 0.98377, 0.715, 0.98988, 0.81, 0.99762, 0.905, 0.99923, 1, 1]
         }
         readonly property QtObject snappy: QtObject {
-            readonly property real response: 0.38
+            readonly property real response: 0.143
             readonly property real damping: 0.86
-            readonly property int duration: 530
-            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.05172, 0.065, 0.11706, 0.09, 0.19245, 0.115, 0.28648, 0.14, 0.37407, 0.171666667, 0.48501, 0.203333333, 0.5863, 0.235, 0.66661, 0.291666667, 0.81031, 0.348333333, 0.88924, 0.405, 0.9339, 0.466666667, 0.9825, 0.528333333, 0.99476, 0.59, 1.00074, 0.67, 1.0085, 0.75, 1.00479, 0.83, 1.00336, 0.886666667, 1.00235, 0.943333333, 1.0005, 1, 1]
+            readonly property int duration: 200
+            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.052, 0.065, 0.1176, 0.09, 0.1933, 0.115, 0.28765, 0.14, 0.37543, 0.171666667, 0.48662, 0.203333333, 0.58799, 0.235, 0.66826, 0.291666667, 0.81189, 0.348333333, 0.89043, 0.405, 0.93478, 0.466666667, 0.98305, 0.528333333, 0.99505, 0.59, 1.0009, 0.67, 1.00849, 0.75, 1.00475, 0.83, 1.00332, 0.886666667, 1.00231, 0.943333333, 1.0005, 1, 1]
         }
         readonly property QtObject bouncy: QtObject {
-            readonly property real response: 0.36
+            readonly property real response: 0.122
             readonly property real damping: 0.62
-            readonly property int duration: 590
-            readonly property list<real> curve: [0.023333333, 0, 0.046666667, 0.08418, 0.07, 0.18914, 0.093333333, 0.2941, 0.116666667, 0.41999, 0.14, 0.53335, 0.166666667, 0.66291, 0.193333333, 0.77644, 0.22, 0.86052, 0.256666667, 0.97613, 0.293333333, 1.03736, 0.33, 1.06415, 0.375, 1.09703, 0.42, 1.08289, 0.465, 1.06538, 0.511666667, 1.04722, 0.558333333, 1.02535, 0.605, 1.01268, 0.736666667, 0.97693, 0.868333333, 0.99716, 1, 1]
+            readonly property int duration: 200
+            readonly property list<real> curve: [0.023333333, 0, 0.046666667, 0.08422, 0.07, 0.18923, 0.093333333, 0.29424, 0.116666667, 0.42016, 0.14, 0.53354, 0.166666667, 0.66312, 0.193333333, 0.77665, 0.22, 0.86072, 0.256666667, 0.97631, 0.293333333, 1.03747, 0.33, 1.06421, 0.375, 1.09703, 0.42, 1.08285, 0.465, 1.06533, 0.511666667, 1.04715, 0.558333333, 1.02529, 0.605, 1.01263, 0.736666667, 0.97691, 0.868333333, 0.99716, 1, 1]
         }
         readonly property QtObject quick: QtObject {
-            readonly property real response: 0.3
+            readonly property real response: 0.094
             readonly property real damping: 1
-            readonly property int duration: 445
-            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04159, 0.055, 0.09405, 0.078333333, 0.16082, 0.101666667, 0.24566, 0.125, 0.32469, 0.156666667, 0.43194, 0.188333333, 0.5296, 0.22, 0.60747, 0.308333333, 0.82469, 0.396666667, 0.89939, 0.485, 0.9399, 0.558333333, 0.97353, 0.631666667, 0.9831, 0.705, 0.98939, 0.803333333, 0.99783, 0.901666667, 0.99923, 1, 1]
+            readonly property int duration: 140
+            readonly property list<real> curve: [0.018333333, 0, 0.036666667, 0.04191, 0.055, 0.09469, 0.078333333, 0.16186, 0.101666667, 0.24712, 0.125, 0.32641, 0.156666667, 0.43402, 0.188333333, 0.53181, 0.22, 0.60966, 0.306666667, 0.82274, 0.393333333, 0.89769, 0.48, 0.93849, 0.553333333, 0.97302, 0.626666667, 0.98278, 0.7, 0.98921, 0.8, 0.99797, 0.9, 0.99924, 1, 1]
         }
         readonly property QtObject shell: QtObject {
-            readonly property real response: 0.5
+            readonly property real response: 0.239
             readonly property real damping: 0.9
-            readonly property int duration: 670
-            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.04767, 0.065, 0.1081, 0.091666667, 0.18247, 0.118333333, 0.27653, 0.145, 0.36364, 0.18, 0.47796, 0.215, 0.58122, 0.25, 0.66197, 0.346666667, 0.88498, 0.443333333, 0.94645, 0.54, 0.97505, 0.615, 0.99724, 0.69, 0.99937, 0.765, 1.00081, 0.843333333, 1.00232, 0.921666667, 1.00039, 1, 1]
+            readonly property int duration: 320
+            readonly property list<real> curve: [0.021666667, 0, 0.043333333, 0.0476, 0.065, 0.10795, 0.091666667, 0.18223, 0.118333333, 0.27621, 0.145, 0.36325, 0.18, 0.4775, 0.215, 0.58074, 0.25, 0.6615, 0.346666667, 0.88455, 0.443333333, 0.94623, 0.54, 0.97492, 0.615, 0.99718, 0.69, 0.99934, 0.765, 1.0008, 0.843333333, 1.00232, 0.921666667, 1.00039, 1, 1]
         }
     }
     // Gesture tuning: plain numbers (axisLock in px, flick in px/s), never scaled.

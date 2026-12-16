@@ -1244,7 +1244,7 @@ Item {
         location: AppInfo.settingsFile
         category: "compose"
         property bool plainText: false
-        property int undoSend: 10
+        property int undoSend: 5
     }
 
     Settings {
@@ -1257,7 +1257,7 @@ Item {
     function reloadSettings(category) {
         if (category === "compose") {
             composePrefs.plainText = String(composePrefs.value("plainText", false)) === "true"
-            composePrefs.undoSend = Number(composePrefs.value("undoSend", 10))
+            composePrefs.undoSend = Number(composePrefs.value("undoSend", 5))
             snippetSettings.reload()
         } else if (category === "booking") {
             bookingPrefs.notify = String(bookingPrefs.value("notify", true)) === "true"

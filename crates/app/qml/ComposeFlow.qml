@@ -1301,7 +1301,7 @@ Item {
     function canSendAndArchive(state) { return !!state && isReply(state.kind) && state.thread > 0 && canArchive(state.thread) }
     // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
     // settings page writes the file at once; each send takes the value as it goes.
-    function undoSeconds() { return Number(settings.value("undoSend", 10)) }
+    function undoSeconds() { return Number(settings.value("undoSend", 5)) }
     // Settings › Compose › "Mark addresses outside my domains": the domains while it is on, else
     // []. Chips outside them show the warning tone, and the checks before a send count them.
     property var internalDomains: []

@@ -107,15 +107,15 @@ Item {
         exactTime: Format.exactTime(test.sentAt)
     }
 
-    // References, started in the step of a change: 0.9 and 1.1 of the width motion (680 ms).
+    // References, started in the step of a change: 0.9 and 1.1 of the width motion (60 ms plus the smooth spring).
     property bool earlyDone: false
     property bool lateDone: false
     property var widthLanded: null
     // GUI-thread references for the width, a GUI-thread motion.
     property real earlyValue: 0
     property real lateValue: 0
-    NumberAnimation { id: earlyRef; target: test; property: "earlyValue"; from: 0; to: 1; duration: 0.9 * 680; onFinished: test.earlyDone = true }
-    NumberAnimation { id: lateRef; target: test; property: "lateValue"; from: 0; to: 1; duration: 1.1 * 680; onFinished: test.lateDone = true }
+    NumberAnimation { id: earlyRef; target: test; property: "earlyValue"; from: 0; to: 1; duration: 0.9 * (60 + Theme.spring.smooth.duration); onFinished: test.earlyDone = true }
+    NumberAnimation { id: lateRef; target: test; property: "lateValue"; from: 0; to: 1; duration: 1.1 * (60 + Theme.spring.smooth.duration); onFinished: test.lateDone = true }
     function widthMotion() {
         return running(test.status).find(a => a instanceof NumberAnimation && !isAnimator(a)) ?? null
     }
@@ -200,8 +200,8 @@ Item {
                   check(layout.length === 1 && layout[0].target === test.status && layout[0].property === "shownWidth",
                         "one motion moves the layout, the slot's width; got " + layout.map(a => a.property))
                   const width = layout[0]
-                  check(width.duration === 680 && test.sameCurve(width.easing.bezierCurve, Motion.delayed(Theme.spring.smooth.curve, 60, 680)),
-                        "the width moves on the smooth spring after 60 ms, 680 ms in all; got " + width.duration)
+                  check(width.duration === 60 + Theme.spring.smooth.duration && test.sameCurve(width.easing.bezierCurve, Motion.delayed(Theme.spring.smooth.curve, 60, 60 + Theme.spring.smooth.duration)),
+                        "the width moves on the smooth spring after 60 ms; got " + width.duration)
               } },
             { what: "Retrying at rest", until: () => test.running(test.status).every(a => a.loops < 0),
               then: () => {
@@ -234,8 +234,8 @@ Item {
                   check(riseParts.some(a => a instanceof YAnimator && a.from === 3 && a.to === 0)
                         && riseParts.some(a => a instanceof OpacityAnimator && a.from === 0 && a.to === 1), "they rise 3 px and fade in")
                   const pop = rising.find(a => a instanceof ScaleAnimator)
-                  check(pop && pop.from === 0.6 && pop.to === 1 && pop.duration === 140 + 60 + 590
-                        && test.sameCurve(pop.easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 200, 790)),
+                  check(pop && pop.from === 0.6 && pop.to === 1 && pop.duration === 140 + 60 + Theme.spring.bouncy.duration
+                        && test.sameCurve(pop.easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 200, 200 + Theme.spring.bouncy.duration)),
                         "the check pops from 0.6 on the bouncy spring 60 ms after the words")
                   const draw = rising.find(a => a instanceof UniformAnimator)
                   check(draw && draw.uniform === "drawn" && draw.duration === 140 + 240
@@ -247,7 +247,7 @@ Item {
             { what: "the width lands between the references", timeout: 3000, until: () => test.widthLanded !== null && test.lateDone,
               then: () => {
                   check(test.widthLanded.early && !test.widthLanded.late,
-                        "the width lands after 0.9 and before 1.1 of 680 ms: " + JSON.stringify(test.widthLanded))
+                        "the width lands after 0.9 and before 1.1 of its motion: " + JSON.stringify(test.widthLanded))
                   check(test.status.width === test.face(true).implicitWidth, "the slot rests at the width of its words")
                   card.sendStatus = "time"
               } },

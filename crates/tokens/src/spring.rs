@@ -230,17 +230,17 @@ mod tests {
     }
 
     #[test]
-    fn spring_durations_match_the_prototype() {
+    fn spring_durations_match_the_app_motion() {
         let durations: Vec<(String, u32)> = springs()
             .into_iter()
             .map(|(name, s)| (name, s.duration_ms().unwrap()))
             .collect();
         let designed = [
-            ("smooth", 620),
-            ("snappy", 530),
-            ("bouncy", 590),
-            ("quick", 445),
-            ("shell", 670),
+            ("smooth", 320),
+            ("snappy", 200),
+            ("bouncy", 200),
+            ("quick", 140),
+            ("shell", 320),
         ]
         .map(|(name, ms)| (name.to_string(), ms));
         assert_eq!(durations, designed);

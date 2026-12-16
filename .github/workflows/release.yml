@@ -498,11 +498,15 @@ jobs:
             cp "$f" files/
           done
           (cd files && sha256sum -- * | tee "../dist/SHA256SUMS-windows-x86_64")
-      - name: Upload to the draft release
+      # Publish does not wait for this job, so the release may be out already. The sums go up as
+      # their own file: SHA256SUMS can be written before this job ends.
+      - name: Upload to the release
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          cp dist/SHA256SUMS-windows-x86_64 files/
+          gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: sums-windows-x86_64
@@ -515,10 +519,11 @@ jobs:
           path: files/
           if-no-files-found: error
 
-  # Linux and macOS must build; a failed Windows build does not hold the release back (its files
-  # are then missing from it, and the run shows the failure).
+  # Linux and macOS must build. Publish does not wait for Windows: a slow or failed Windows build
+  # never holds the release back. The Windows job adds its files (and its own SHA256SUMS file)
+  # to the release when it ends, and the run shows a failure.
   publish:
-    needs: [prepare, build, build-macos, build-windows]
+    needs: [prepare, build, build-macos]
     if: ${{ !inputs.dry_run && !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.build-macos.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

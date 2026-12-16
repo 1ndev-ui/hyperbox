@@ -230,6 +230,16 @@ pub unsafe fn configure_qt(platform: &dyn Platform) {
         // SAFETY: the caller promises that no other thread runs yet.
         unsafe { set_qt_env("QT_QPA_PLATFORMTHEME", theme) };
     }
+    // SAFETY: the caller promises that no other thread runs yet.
+    unsafe { configure_controls_style(platform) };
+}
+
+/// Applies the platform's Qt Quick Controls style only (`hyperbox-bench`, which keeps Qt's own
+/// platform theme). `QT_QUICK_CONTROLS_STYLE` wins.
+///
+/// # Safety
+/// Sets an environment variable: call it before any other thread starts.
+pub unsafe fn configure_controls_style(platform: &dyn Platform) {
     if let Some(style) = platform.quick_controls_style()
         && std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none()
     {

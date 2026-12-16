@@ -21,7 +21,7 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
-        hyperbox::platform::configure_qt(hyperbox::platform::current());
+        hyperbox::platform::configure_controls_style(hyperbox::platform::current());
         hyperbox::platform::set_qt_env("QT_FORCE_STDERR_LOGGING", "1");
         std::env::set_var(
             "XDG_CONFIG_HOME",

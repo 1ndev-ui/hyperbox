@@ -547,6 +547,14 @@ AppFrame {
         offline: MailService.status === "Offline"
         replyEditor: stack.replyEditor
         toast: toast
+        // send-lane pillflow begin
+        onViewSentRequested: record => root.viewSent(record)
+        // Open Outbox on a send's pill: the Outbox opens as its sidebar entry opens it.
+        onOutboxRequested: {
+            root.go(root.scope, "outbox", "")
+            root.showPage(1)
+        }
+        // send-lane pillflow end
     }
     // send-lane card begin
     // The sends follow the thread on screen: its messages (each reply's copy and mirror), and the

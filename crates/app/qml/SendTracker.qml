@@ -164,11 +164,15 @@ Item {
     // The composition with `key` is on its way and its composer still holds it: a second Send of
     // it, an edit's save or a close waits.
     function submitting(key) { return records.some(r => r.key === key && !r.detached) }
-    // The send whose pill `slot` shows: its newest countdown.
+    // The send whose pill `slot` shows: its newest countdown, or its newest send on the pill path
+    // that its pill still has to show (sending, queued, failed, or Sent before it showed).
     function pillFor(slot) {
         for (let i = records.length - 1; i >= 0; --i) {
             const r = records[i]
-            if (r.slot === slot && r.mode === "now" && r.phase === "pending" && !r.undoing) return r
+            if (r.slot !== slot || r.mode !== "now" || r.undoing) continue
+            if (r.phase === "pending") return r
+            if (r.presented === "pill" && ["sending", "queued", "failed", "delivered"].includes(target(r))
+                && r.shown !== "delivered" && r.shown !== "removed") return r
         }
         return null
     }

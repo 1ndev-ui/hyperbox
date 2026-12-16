@@ -16,6 +16,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's own limit: the steps wait for several sends.
+    readonly property int timeout: 40000
 
     readonly property var compose: shell.compose
     readonly property var stage: compose.stage
@@ -25,6 +27,8 @@ Item {
     readonly property var pane: shell.readerPane
     readonly property string subject: "Flight change for Friday"
     property Item sendShell: null
+    // The stage's own spring, while the test holds the shell still.
+    property QtObject spring: null
     property var before: null
     property real thread: -1
     property real key: -1
@@ -144,6 +148,7 @@ Item {
               } },
             { what: "the box at rest", until: () => !reply.showFocus && driver.waited >= 300, then: () => {
                 test.before = test.grab(test.slot())
+                test.spring = test.sendShell.spring
                 test.sendShell.spring = frozen
                 test.key = compose.replyState.key
                 test.contentY = test.pane.flickable.contentY
@@ -160,7 +165,7 @@ Item {
                 test.check(!test.pane.following, "the page stays where it is")
                 const diff = test.differs(test.before, test.grab(test.sendShell.from))
                 test.check(diff === "", "the shell's first frame is the box: " + diff)
-                test.sendShell.spring = Theme.spring.shell
+                test.sendShell.spring = test.spring
                 test.stage.finish()
             } },
             { what: "the pill counts down", until: () => test.stage.idle && test.toast.visible && test.shown(test.record()) === "pending", then: () => {

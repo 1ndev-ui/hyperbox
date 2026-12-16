@@ -193,7 +193,17 @@ Item {
         const slot = r.slot
         return !!slot?.toast && slot.toast.visible && slot.toastOutbox === r.outbox
     }
-    function partsOf(r) { return r.slot === flow ? pills : r.slot?.pills ?? null }
+    // The pill motions of `r`'s slot: the app's, or its compose window's, whose steps the stage
+    // hears too.
+    function partsOf(r) {
+        const parts = r.slot === flow ? pills : r.slot?.pills ?? null
+        if (parts && parts !== pills && !heard.includes(parts)) {
+            parts.landed.connect(partLanded)
+            heard = heard.concat([parts])
+        }
+        return parts
+    }
+    property var heard: []
     // Motion can show now; else a step shows its end state at once.
     function motion() { return !!Window.window?.visible && !modalShows() }
     function pillStepFor(target) {
@@ -266,17 +276,17 @@ Item {
         begin(p, name)
         start()
     }
-    // A part's step ended.
+    // A part's step ended (a part names the send by its key as text).
     function partLanded(key, name) {
         const p = plays[String(key)]
         if (!p || p.step !== name) return
         end(p)
-        const r = tracker.recordFor(key)
+        const r = tracker.records.find(x => String(x.key) === String(key)) ?? null
         if (r && name !== "launch") {
-            if (name === "enter") mark(key, tracker.target(r) === "pending" ? "pending" : "launched")
-            else if (name === "failedEdit") later(() => tracker.release(key))
-            else if (name === "leave" || name === "removeCard") mark(key, "removed")
-            else mark(key, p.showing)
+            if (name === "enter") mark(r.key, tracker.target(r) === "pending" ? "pending" : "launched")
+            else if (name === "failedEdit") later(() => tracker.release(r.key))
+            else if (name === "leave" || name === "removeCard") mark(r.key, "removed")
+            else mark(r.key, p.showing)
         }
         Qt.callLater(sync)
     }
@@ -333,9 +343,12 @@ Item {
         if (!moves) {
             flow.leave(r)
             // until the parts are wired
-            if (!pills) flow.showPill(r, from !== null)
-            else if (from) pills.jump(r, toast, sending ? "sending" : "pending")
-            else return partStep(p, "enter", "", () => pills.enter(r, toast))
+            if (!pills) {
+                flow.showPill(r, from !== null)
+                return folded(r.key, sending)
+            }
+            if (!from) return partStep(p, "enter", "", () => pills.enter(r, toast))
+            pills.jump(r, toast, sending ? "sending" : "pending")
             return folded(r.key, sending)
         }
         begin(p, sending ? "foldToSending" : "fold")
@@ -437,13 +450,15 @@ Item {
         present(r, "pill")
         archive(r)
         const parts = partsOf(r)
-        if (parts && motion()) {
-            partStep(p, "enter", "", () => parts.enter(r, r.slot.toast))
-        } else {
-            // until the parts are wired
+        // until the parts are wired
+        if (!parts) {
             flow.showPill(r)
             mark(r.key, target === "pending" ? "pending" : "launched")
+            return countdown()
         }
+        if (motion()) return partStep(p, "enter", "", () => parts.enter(r, r.slot.toast))
+        parts.jump(r, r.slot.toast, target === "pending" ? "pending" : "sending")
+        mark(r.key, target === "pending" ? "pending" : "launched")
         countdown()
     }
 
@@ -955,6 +970,7 @@ Item {
         function onQuitHoldChanged() { stage.countdown() }
         // A send that left before its fold lets its composer go with no motion, in the next turn,
         // and its slot says it is on its way.
+        // until the parts are wired
         function onReleased(record) {
             if (record.mode !== "now" || record.origin === "window" || record.detached || record.phase !== "sent") return
             Qt.callLater(() => {

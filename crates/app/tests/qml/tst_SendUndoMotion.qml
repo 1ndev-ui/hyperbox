@@ -18,6 +18,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's own limit: the steps wait for several sends.
+    readonly property int timeout: 40000
 
     readonly property var compose: shell.compose
     readonly property var stage: compose.stage
@@ -59,6 +61,7 @@ Item {
         return true
     }
     function row() { return shell.listPane.listView.currentItem }
+    function back() { return compose.replying && reply.editor.content().text.startsWith("Undo me.") && test.sends.records.length === 0 }
 
     Item {
         id: marker
@@ -145,12 +148,12 @@ Item {
                 WheelInput.movePointer(5, 5)
                 test.key_(Qt.Key_Z)
             } },
-            { what: "it settles", until: () => test.stage.idle && (test.sends.records.length === 0 || ["sending", "delivered"].includes(test.sends.target(test.record()))),
+            // Undone (the box is back), or too late (the slot says the send went on).
+            { what: "it settles", until: () => test.stage.idle && (test.back() || (test.toast.visible && test.toast.error)),
               timeout: 10000, then: () => {
-                  const back = compose.replying && reply.editor.content().text.startsWith("Undo me.")
+                  const back = test.back()
                   const left = test.outbox.some(m => m.id === test.outboxId) || JSON.parse(Composer.outboxDoneJson).some(o => o.id === test.outboxId && o.how === "sent")
                   test.check(back !== left, "undone, or sent with the error; never both (back " + back + ", sent " + left + ")")
-                  if (!back) test.check(test.toast.visible && test.toast.error, "the slot says the send went on")
               } },
             { what: "the send ends", until: () => test.sends.records.length === 0, timeout: 10000, then: () => {
                 if (compose.replying) reply.discardClicked()

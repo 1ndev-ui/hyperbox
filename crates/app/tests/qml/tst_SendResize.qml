@@ -17,6 +17,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's own limit: the steps wait for several sends.
+    readonly property int timeout: 40000
 
     readonly property var compose: shell.compose
     readonly property var stage: compose.stage
@@ -27,6 +29,8 @@ Item {
     readonly property string subject: "Flight change for Friday"
     readonly property var widths: [1100, 892, 891, 700, 520, 380, 600, 891, 1000, 1280]
     property Item sendShell: null
+    // The stage's own spring, while the test holds the shell still.
+    property QtObject spring: null
     property Item stillA: null
     property var before: null
     property int resized: 0
@@ -147,6 +151,7 @@ Item {
               } },
             { what: "the box at rest", until: () => !reply.showFocus && driver.waited >= 300, then: () => {
                 test.before = test.grab(test.slot())
+                test.spring = test.sendShell.spring
                 test.sendShell.spring = frozen
                 reply.send()
             } },
@@ -154,7 +159,7 @@ Item {
                 test.check(test.stillA.textureSize.width === Math.round(test.sendShell.from.width * 1.6), "the still holds device pixels")
                 const diff = test.differs(test.before, test.grab(test.sendShell.from))
                 test.check(diff === "", "the shell's first frame is the box at 1.6: " + diff)
-                test.sendShell.spring = Theme.spring.shell
+                test.sendShell.spring = test.spring
                 test.stage.finish()
             } },
             { what: "the pill", until: () => test.rested(), then: () => test.again() },
@@ -169,6 +174,10 @@ Item {
                 test.resized = 0
                 test.Window.window.width = test.widths[test.resized++]
             } },
+            // The window takes its new size a moment later; the fold ends with it, long before it
+            // would have landed.
+            { what: "the first resize ends the fold", until: () => test.stage.carried === null && test.stage.idle,
+              timeout: 300, layout: false },
         ].concat(Array.from({ length: 9 }, (_, i) => ({
             what: "resize " + (i + 2), layout: false, until: () => driver.waited >= 40,
             then: () => { test.Window.window.width = test.widths[test.resized++] }
@@ -196,6 +205,7 @@ Item {
             // The quit question opens during a fold.
             { what: "a fold under the quit question", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.check(!compose.mayQuit(), "the send waits: Hyperbox asks")
+                test.check(test.stage.carried === null && test.stage.idle, "the question ends the fold at once")
             } },
             { what: "the question ends the fold", until: () => compose.quitDialog.opened && test.stage.idle, then: () => {
                 test.check(!test.sendShell.visible, "no shell over the question")

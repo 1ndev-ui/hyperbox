@@ -18,6 +18,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's own limit: the steps wait for several sends.
+    readonly property int timeout: 40000
 
     readonly property var compose: shell.compose
     readonly property var stage: compose.stage

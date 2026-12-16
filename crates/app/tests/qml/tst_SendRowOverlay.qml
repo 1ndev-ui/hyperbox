@@ -13,7 +13,8 @@ import "../../../ui/tests/support"
 // left, the preview of what left and one message more; once it left, its time is the Date that
 // left. The sync that brings the copy changes nothing in the row (the same place, preview, count,
 // senders and time) and ends the list's entry for the send. Two replies count two, also after
-// their copies. A reload while the rows slide leaves every row at rest and the model's.
+// their copies. A reload while the rows slide leaves every row at rest and the model's. While the
+// list holds, a reload's rows wait until the hold ends, 1 s at most.
 Item {
     id: test
     width: 1280
@@ -57,6 +58,10 @@ Item {
     property var launched: null
     property var gone: null
     property var outboxes: []
+    // The thread whose read state changes while the list holds, and when the hold began.
+    property real held: -1
+    property bool unread: false
+    property real holdAt: 0
     // Each tick of the sync's wait: a row that shows anything else than what it showed once the
     // send left.
     property var changed: []
@@ -246,7 +251,29 @@ Item {
                   check(test.problems().length === 0, test.problems().join("; "))
                   composeFile.setValue("undoSend", 10)
                   compose.toast.close()
+                  test.held = threads.threadId(3)
+                  test.unread = test.rowOf(test.held).unread
+                  threads.hold = true
+                  test.holdAt = Date.now()
+                  MailService.setUnread(test.held, !test.unread)
               } },
+            { what: "while the list holds, a reload's rows wait, 1 s at most", timeout: 3000,
+              until: () => test.rowOf(test.held).unread !== test.unread,
+              then: () => {
+                  const waited = Date.now() - test.holdAt
+                  check(waited >= 900, "the change waited for the hold's cap, got " + waited + " ms")
+                  threads.hold = false
+                  threads.hold = true
+                  test.holdAt = Date.now()
+                  MailService.setUnread(test.held, test.unread)
+              } },
+            { what: "the end of a hold shows what waited", layout: false, until: () => Date.now() - test.holdAt >= 300,
+              then: () => {
+                  check(test.rowOf(test.held).unread !== test.unread, "the change waits")
+                  threads.hold = false
+                  test.holdAt = Date.now()
+              } },
+            { what: "at once", timeout: 1000, until: () => test.rowOf(test.held).unread === test.unread },
             { what: "the toast closes", until: () => !compose.toast.visible },
         ]
     }

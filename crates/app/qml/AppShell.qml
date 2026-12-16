@@ -806,9 +806,11 @@ AppFrame {
         : frameWidth >= Theme.widthMedium ? "medium" : "compact"
     readonly property bool compact: widthClass === "compact"
     readonly property bool docked: widthClass === "expanded"
-    // Under rail-width + list-width-min + reader-width-min (1024 px) the list and the reader may
-    // go to their tight widths, and the reader padding to 24 px.
-    readonly property bool tight: frameWidth < Theme.railWidth + Theme.listWidthMin + Theme.readerWidthMin
+    // Under rail-width + list-width-min + reader-width-min (1048 px), plus sidebar-width while the
+    // sidebar docks open (1288 px), the list and the reader may go to their tight widths, and the
+    // reader padding to 24 px. The docked sidebar counts: width-expanded (1212 px) leaves out the
+    // rail, and from there to 1288 px the reader ran past the window's edge.
+    readonly property bool tight: frameWidth < Theme.railWidth + (docked && sidebarExpanded ? Theme.sidebarWidth : 0) + Theme.listWidthMin + Theme.readerWidthMin
     readonly property real readerMinimumWidth: compact ? 0 : tight ? Theme.readerWidthTight : Theme.readerWidthMin
     readonly property real windowMinimumWidth: Theme.widthCompact
 
@@ -1151,6 +1153,12 @@ AppFrame {
             overlay.open()
         }
     }
+    // The docked sidebar's width that people chose (its handle), kept between runs. It shows wider
+    // than sidebar-width only while the list and the reader keep their least widths beside it.
+    property real sidebarWidth: Theme.sidebarWidth
+    // Within its limits, so a stored value from an older version can never break the layout.
+    readonly property real sidebarChosenWidth: Math.max(Theme.sidebarWidthMin, Math.min(Theme.sidebarWidthMax, sidebarWidth))
+    readonly property real sidebarShownWidth: Math.min(sidebarChosenWidth, Math.max(Theme.sidebarWidth, width - Theme.listWidthMin - readerMinimumWidth))
     // The sidebar's width and its open accounts (S1: the account used last stays open).
     Settings {
         id: windowSettings
@@ -1158,6 +1166,7 @@ AppFrame {
         category: "window"
         property var lastMailbox: ({})
         property alias sidebarExpanded: root.sidebarExpanded
+        property alias sidebarWidth: root.sidebarWidth
         property string openAccounts: "{}"
         Component.onCompleted: {
             try { root.openAccounts = JSON.parse(openAccounts) } catch (e) {}
@@ -1176,6 +1185,7 @@ AppFrame {
 
     WorkspaceDockMotion {
         id: dockMotion
+        width: root.sidebarShownWidth
         expanded: root.docked && root.sidebarExpanded
         animate: root.docked && root.workspaceActive && root.visible
     }
@@ -1207,7 +1217,7 @@ AppFrame {
                 id: sidebar
                 contextEnabled: root.mailContentActive
                 anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
-                width: fill ? parent.width : Theme.sidebarWidth
+                width: fill ? parent.width : dockMotion.width
                 fill: root.compact
                 transform: Translate { x: root.compact ? 0 : dockMotion.panelShift }
                 enabled: root.workspaceActive && (root.compact || (root.docked && root.sidebarExpanded)) && !overlay.visible
@@ -1228,6 +1238,21 @@ AppFrame {
                 }
                 onAccountToggled: (index, open) => root.setOpen(root.nav.accounts[index].id, open)
             }
+        }
+        // The docked panel's handle, on its right border as the list's is on its own (in islands,
+        // the island's edge, before the gap).
+        PaneResizer {
+            objectName: "sidebarResizer"
+            anchors.rightMargin: sidebar.islandGap - 5
+            visible: root.docked && root.sidebarExpanded && !dockMotion.moving && !overlay.visible
+            value: root.sidebarChosenWidth
+            shownValue: navColumn.width
+            from: Theme.sidebarWidthMin
+            to: Theme.sidebarWidthMax
+            defaultValue: Theme.sidebarWidth
+            label: qsTr("Resize sidebar")
+            widthText: qsTr("Sidebar width %1 pixels")
+            onMoved: v => root.sidebarWidth = v
         }
     }
 
@@ -1396,8 +1421,8 @@ AppFrame {
         moreMenu.popup(button, button.width + Theme.space2, Math.min(0, button.Window.window.height - button.mapToItem(null, 0, 0).y - moreMenu.implicitHeight - Theme.space2))
         if (button.visualFocus) moreMenu.makeCurrent(0)
     }
-    function openCommandPalette() { commandCenter?.open() }
-    function openShortcutSheet() { commands.openShortcuts() }
+    function openCommandPalette(via) { commandCenter?.open(via) }
+    function openShortcutSheet(via) { commands.openShortcuts(via) }
 
     MailCommands {
         id: commands
@@ -1411,8 +1436,8 @@ AppFrame {
         property Item opener
         property bool restoreOpener: true
         onClosed: if (restoreOpener && opener?.visible && opener.enabled) opener.forceActiveFocus()
-        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(root.openCommandPalette) } }
-        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts() : root.openShortcutSheet()) } }
+        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
+        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
         MenuSeparator {}
         // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.
         MenuItem {

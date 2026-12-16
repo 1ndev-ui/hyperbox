@@ -227,7 +227,9 @@ Anonymous usage data shows which features people use and what breaks. Never your
 - your country (the server drops your IP address);
 - the type of each account (Gmail, Microsoft, IMAP), never its address;
 - feature use, as counts per day;
-- start and sync times, crashes, hangs and error types, with code addresses, never memory or error text.
+- memory use (one rounded number a day);
+- which AI agent tools are called and whether Hyperbox allowed them, never what they read or wrote;
+- start and sync times, crashes, hangs and error types, with code addresses, never memory contents or error text.
 
 **It never sends:** addresses, names, subjects, mail text, search words, folder names, events, file names or URLs.
 

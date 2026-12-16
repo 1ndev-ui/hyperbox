@@ -150,6 +150,7 @@ pub fn apply_on_quit() {
         return;
     }
     let restart = on_quit == OnQuit::Restart as u8;
+    crate::analytics::update_applying(&update.Version);
     if let Err(e) =
         manager.wait_exit_then_apply_updates(&update, true, restart, Vec::<String>::new())
     {

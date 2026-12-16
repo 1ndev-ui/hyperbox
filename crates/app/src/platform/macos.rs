@@ -58,6 +58,30 @@ impl Platform for MacOS {
         true
     }
 
+    /// The app draws to the window's top edge; the title bar keeps only its buttons, as in
+    /// Apple's own apps.
+    fn content_under_title_bar(&self) -> bool {
+        true
+    }
+
+    /// The person's choice in System Settings › Desktop & Dock, read at each double click.
+    fn title_bar_double_click(&self) -> super::TitleBarClick {
+        match ffi::hyperbox_app_title_bar_double_click() {
+            0 => super::TitleBarClick::Nothing,
+            2 => super::TitleBarClick::Minimize,
+            _ => super::TitleBarClick::Zoom,
+        }
+    }
+
+    /// The title bar draws no title over the app (`window_chrome.mm`).
+    fn prepare_main_window(&self, engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {
+        ffi::hyperbox_app_follow_title_bar(engine);
+    }
+
+    fn title_bar_changed(&self) {
+        ffi::hyperbox_app_apply_title_bar();
+    }
+
     fn compose_word(&self) -> &'static str {
         "New Message"
     }

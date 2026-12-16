@@ -19,6 +19,15 @@ pub mod qobject {
         #[qml_singleton]
         /// The system draws the app's menu bar (macOS): Main makes MacMenuBar.
         #[qproperty(bool, native_menu_bar, READ, CONSTANT, cxx_name = "nativeMenuBar")]
+        /// The window's content can run under the system's title bar, which keeps only its
+        /// buttons (macOS): WindowChrome then makes the title bar's work the app's.
+        #[qproperty(
+            bool,
+            content_under_title_bar,
+            READ,
+            CONSTANT,
+            cxx_name = "contentUnderTitleBar"
+        )]
         /// The menu word for a new message: "Compose", or "New Message" where the system's
         /// menus say so.
         #[qproperty(QString, compose_word, READ, CONSTANT, cxx_name = "composeWord")]
@@ -40,6 +49,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "cancelQuit"]
         fn cancel_quit(self: &Platform);
+        /// The main window's flags changed: its content moved under the title bar or out of it.
+        #[qinvokable]
+        #[cxx_name = "titleBarChanged"]
+        fn title_bar_changed(self: &Platform);
+        /// What a double click on the window's top edge does: "zoom", "minimize" or "none".
+        #[qinvokable]
+        #[cxx_name = "titleBarDoubleClick"]
+        fn title_bar_double_click(self: &Platform) -> QString;
     }
 }
 
@@ -47,6 +64,7 @@ use cxx_qt_lib::QString;
 
 pub struct PlatformRust {
     native_menu_bar: bool,
+    content_under_title_bar: bool,
     compose_word: QString,
     system_name: QString,
     install_label: QString,
@@ -61,6 +79,19 @@ impl qobject::Platform {
     fn cancel_quit(&self) {
         crate::platform::current().cancel_quit();
     }
+
+    fn title_bar_changed(&self) {
+        crate::platform::current().title_bar_changed();
+    }
+
+    fn title_bar_double_click(&self) -> QString {
+        use crate::platform::TitleBarClick;
+        QString::from(match crate::platform::current().title_bar_double_click() {
+            TitleBarClick::Nothing => "none",
+            TitleBarClick::Zoom => "zoom",
+            TitleBarClick::Minimize => "minimize",
+        })
+    }
 }
 
 impl Default for PlatformRust {
@@ -68,6 +99,7 @@ impl Default for PlatformRust {
         let platform = crate::platform::current();
         Self {
             native_menu_bar: platform.native_menu_bar(),
+            content_under_title_bar: platform.content_under_title_bar(),
             compose_word: QString::from(platform.compose_word()),
             system_name: QString::from(hyperbox_desktop::info::os_name().as_str()),
             install_label: QString::from(platform.install_label()),

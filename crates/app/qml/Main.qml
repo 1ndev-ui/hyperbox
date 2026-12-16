@@ -6,6 +6,7 @@ import Hyperbox.Ui
 Window {
     id: window
 
+    flags: chrome.active ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
     width: 1280
     height: 800
     // Shown when the desktop's appearance is applied, so the first frame is already in the System
@@ -143,6 +144,9 @@ Window {
         property bool matchHtmlMail: true
         // system (the desktop's setting) | full | reduced
         property string motion: "system"
+        // macOS: the app draws under the title bar, and the window buttons sit in the rail;
+        // false keeps the system's title bar (WindowChrome).
+        property bool hideTitleBar: true
         onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
         onThemeLightChanged: window.applyTheme()
@@ -769,12 +773,14 @@ Window {
         // The app rail (sidebar.md direction B): one rail for mail, calendar and settings, so it
         // never moves; the page beside it shows the app for the account chosen in it.
         readonly property Item page: window.displayingCalendar ? calendar.item : shell.item
+        // The window buttons keep the rail on every page: its top is their room.
         readonly property bool railShown: window.mailReady && !!shell.item
-            && (window.settingsOpen || (page?.railShown ?? true))
+            && (chrome.buttonsInset > 0 || window.settingsOpen || (page?.railShown ?? true))
         readonly property real pageLeft: railShown ? Theme.railWidth : 0
         AppRail {
             id: windowRail
             z: 1
+            buttonsRoom: chrome.buttonsInset
             visible: stage.railShown
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
             calendar: window.calendarOpen && !window.settingsOpen
@@ -1032,6 +1038,16 @@ Window {
                 }
             }
         }
+    }
+
+    // Under the app (z), so it takes only the presses that no control takes: the window
+    // buttons' room and the top edge that moves the window. Declared after the stage, which
+    // stays the window's first child.
+    WindowChrome {
+        id: chrome
+        z: -1
+        content: window.contentItem
+        active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
     }
 
     // The one entry for every explicit quit: Ctrl Q, the app menu's Quit (macOS), the tray's

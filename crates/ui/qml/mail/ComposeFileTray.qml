@@ -7,7 +7,7 @@ Item {
     id: tray
     objectName: "composeFileTray"
     property var files: []
-    readonly property bool compact: Window.window ? Window.window.width < 892 : false
+    readonly property bool compact: Window.window ? Window.window.width < Theme.widthMedium : false
     property bool initialized: false
     function chipAt(index) { return chips.itemAt(index) }
     signal opened(int index)

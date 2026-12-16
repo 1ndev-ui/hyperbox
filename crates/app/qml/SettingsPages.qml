@@ -21,7 +21,7 @@ Item {
     // A narrow window: the section list is the first page, and a section opens over it.
     property bool narrow: false
     // { mode: system | dark | light, theme, themeLight, density: compact | comfortable,
-    //   motion: system | full | reduced } (QtCore Settings in Main.qml).
+    //   motion: system | full | reduced, hideTitleBar } (QtCore Settings in Main.qml).
     required property QtObject appearance
     // The theme engine's state (Main.qml); the Theme group shows when there is one.
     property ThemeState themeState: null
@@ -723,6 +723,19 @@ Item {
                         ]
                         value: root.appearance.layout
                         onActivated: v => root.appearance.layout = v
+                    }
+                }
+                // macOS: the window buttons in the rail, or the system's title bar.
+                SettingRow {
+                    visible: Platform.contentUnderTitleBar
+                    title: qsTr("Hide the title bar")
+                    description: qsTr("The window buttons sit at the top of the rail. Turn off to show the macOS title bar.")
+                    Switch {
+                        objectName: "hideTitleBarSwitch"
+                        text: qsTr("Hide the title bar")
+                        hideLabel: true
+                        checked: root.appearance.hideTitleBar
+                        onToggled: root.appearance.hideTitleBar = checked
                     }
                 }
                 SettingRow {

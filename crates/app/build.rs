@@ -33,6 +33,7 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/WindowChrome.qml",
                     "qml/AgentAccessTable.qml",
                     "qml/AgentBulkNote.qml",
                     "qml/AgentCommandPage.qml",
@@ -159,12 +160,13 @@ fn main() {
         } else {
             builder
         };
-        // The Dock badge and the menu bar item: Objective-C++, macOS only.
+        // The Dock badge, the menu bar item and the window's title bar: Objective-C++, macOS only.
         let builder = if target_os == "macos" {
             builder
                 .file("src/macos_ffi.rs")
                 .cpp_file("cpp/dock.mm")
                 .cpp_file("cpp/menubar.mm")
+                .cpp_file("cpp/window_chrome.mm")
         } else {
             builder
         };
@@ -219,9 +221,10 @@ fn main() {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");
-                // The Objective-C++ files (dock.mm, menubar.mm) keep their AppKit objects under ARC:
-                // without it, an object a getter returns (the menu bar's status item) is freed when
-                // the autorelease pool drains, and the next message to it crashes the app.
+                // The Objective-C++ files (dock.mm, menubar.mm, window_chrome.mm) keep their AppKit
+                // objects under ARC: without it, an object a getter returns (the menu bar's status
+                // item) is freed when the autorelease pool drains, and the next message to it
+                // crashes the app.
                 if target_os == "macos" {
                     cc.flag("-fobjc-arc");
                 }

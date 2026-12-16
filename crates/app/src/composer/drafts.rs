@@ -264,7 +264,7 @@ impl Worker {
                                     json!({"attachments": files.metadata, "inlineFiles": files.inline})
                                         .to_string(),
                                 ),
-                                QString::from(files.notices.join(" ")),
+                                QString::from(files.notices.join(". ")),
                             )
                         });
                     } else {

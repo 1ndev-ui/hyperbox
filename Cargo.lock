@@ -1725,6 +1725,7 @@ dependencies = [
  "velopack",
  "wiremock",
  "x11rb",
+ "zip",
 ]
 
 [[package]]

@@ -15,6 +15,8 @@ uuid = { version = "1", features = ["v4"] }
 url = "2"
 # The editor command in Settings › Advanced, split as a shell splits it (already in the tree).
 shlex = "2"
+# A folder attached to a draft goes as one .zip (already in the tree through Velopack).
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # Accent folding for the recipient suggestions (already in the tree through `url`).
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 hyperbox-avatars = { path = "../avatars" }

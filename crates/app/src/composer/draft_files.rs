@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub(super) fn position(id: &str) -> Result<i64> {
@@ -29,7 +29,62 @@ pub(super) struct Selection {
 
 enum Import {
     File(DraftAttachment, Option<String>),
-    Folder,
+    /// A folder, as one .zip of its files.
+    Folder(DraftAttachment),
+    /// A folder over the zip limits: nothing is attached.
+    FolderTooLarge,
+}
+
+/// What a folder may hold to go as a zip. Every provider's send limit (70 MB at most) is far
+/// below it; it only stops a dropped home folder from filling the memory.
+const ZIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
+const ZIP_MAX_FILES: usize = 10_000;
+
+/// The folder's files and subfolders, under the folder's own name, as a deflated zip. Links and
+/// special files are left out: a link could point anywhere on the computer. `None` when the
+/// folder holds more than the limits.
+fn zip_folder(dir: &Path, name: &str) -> std::io::Result<Option<Vec<u8>>> {
+    use zip::write::SimpleFileOptions;
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let (mut bytes, mut files) = (0u64, 0usize);
+    let mut pending = vec![(dir.to_path_buf(), name.to_owned())];
+    while let Some((folder, prefix)) = pending.pop() {
+        writer
+            .add_directory(format!("{prefix}/"), options)
+            .map_err(std::io::Error::other)?;
+        let mut entries = std::fs::read_dir(&folder)?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        // Subfolders after the files, in name order.
+        for entry in entries.iter().rev() {
+            let kind = entry.file_type()?;
+            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+            if kind.is_dir() {
+                pending.push((entry.path(), path));
+            } else if kind.is_file() {
+                files += 1;
+                bytes += entry.metadata()?.len();
+                if files > ZIP_MAX_FILES || bytes > ZIP_MAX_BYTES {
+                    return Ok(None);
+                }
+            }
+        }
+        for entry in &entries {
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+            writer
+                .start_file(path, options)
+                .map_err(std::io::Error::other)?;
+            std::io::copy(&mut File::open(entry.path())?, &mut writer)?;
+        }
+    }
+    Ok(Some(
+        writer.finish().map_err(std::io::Error::other)?.into_inner(),
+    ))
 }
 
 fn import(url: &str) -> std::io::Result<Import> {
@@ -39,7 +94,19 @@ fn import(url: &str) -> std::io::Result<Import> {
     let local = PathBuf::from(path.to_string());
     let metadata = std::fs::metadata(&local)?;
     if metadata.is_dir() {
-        return Ok(Import::Folder);
+        let folder = local
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Folder".into());
+        return Ok(match zip_folder(&local, &folder)? {
+            Some(data) => Import::Folder(DraftAttachment {
+                name: format!("{folder}.zip"),
+                mime_type: "application/zip".into(),
+                content_id: None,
+                data,
+            }),
+            None => Import::FolderTooLarge,
+        });
     }
     if !metadata.is_file() {
         return Err(std::io::Error::other("Choose a regular file."));
@@ -123,12 +190,26 @@ pub(super) async fn selection(
                     .await
                     .map_err(|_| Error::Storage("Could not read the attachment.".into()))?;
                 match result {
-                    Ok(Import::Folder) => {
+                    Ok(Import::FolderTooLarge) => {
                         selection.notices.push(format!(
-                            "Skipped folder {}.",
+                            "{} is too large to zip. Zip it yourself or share a link to it",
                             entry["name"].as_str().unwrap_or_default()
                         ));
                         continue;
+                    }
+                    Ok(Import::Folder(file)) => {
+                        selection.notices.push(format!(
+                            "Hyperbox attached {} as {}",
+                            entry["name"].as_str().unwrap_or_default(),
+                            file.name
+                        ));
+                        let meta = (
+                            file.name.clone(),
+                            file.mime_type.clone(),
+                            file.data.len() as u64,
+                        );
+                        selection.additions.push((pos, file));
+                        meta
                     }
                     Ok(Import::File(mut file, thumb)) => {
                         if let Some(url) = thumb {
@@ -215,5 +296,55 @@ impl qobject::Composer {
                 )
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_zips_its_files_and_subfolders_but_no_links() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("Trip photos");
+        std::fs::create_dir_all(dir.join("day 2")).unwrap();
+        std::fs::create_dir(dir.join("empty")).unwrap();
+        std::fs::write(dir.join("notes.txt"), "one").unwrap();
+        std::fs::write(dir.join("day 2/plan.txt"), "two").unwrap();
+        std::fs::write(home.path().join("secret.txt"), "no").unwrap();
+        std::os::unix::fs::symlink(home.path().join("secret.txt"), dir.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(home.path(), dir.join("home")).unwrap();
+
+        let data = zip_folder(&dir, "Trip photos").unwrap().unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+        let mut names: Vec<String> = (0..zip.len())
+            .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "Trip photos/",
+                "Trip photos/day 2/",
+                "Trip photos/day 2/plan.txt",
+                "Trip photos/empty/",
+                "Trip photos/notes.txt",
+            ]
+        );
+        let mut plan = String::new();
+        zip.by_name("Trip photos/day 2/plan.txt")
+            .unwrap()
+            .read_to_string(&mut plan)
+            .unwrap();
+        assert_eq!(plan, "two");
+    }
+
+    #[test]
+    fn a_folder_over_the_file_limit_is_not_zipped() {
+        let home = tempfile::tempdir().unwrap();
+        for i in 0..=ZIP_MAX_FILES {
+            File::create(home.path().join(i.to_string())).unwrap();
+        }
+        assert!(zip_folder(home.path(), "Many").unwrap().is_none());
     }
 }

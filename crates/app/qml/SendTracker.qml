@@ -261,6 +261,11 @@ Item {
     function detach(key) { change(recordFor(key), { detached: true }) }
     function markShown(key, shown) { change(recordFor(key), { shown }) }
     function markArchived(key) { change(recordFor(key), { archived: true }) }
+    // send-lane fold begin
+    // How the window shows the send after its countdown: "card" (its own card in the reader) or
+    // "pill".
+    function markPresented(key, presented) { change(recordFor(key), { presented }) }
+    // send-lane fold end
     // The send's pill, its Undo and its failures show in `slot` from now on.
     function moveSlot(key, slot) {
         change(recordFor(key), { slot })

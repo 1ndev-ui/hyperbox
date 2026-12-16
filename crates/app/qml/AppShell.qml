@@ -470,10 +470,27 @@ AppFrame {
     }
     // Over the reader, 24 px above its bottom (.hb-toast; artboards Offline and ImapFirstSync).
     // The update offer is about the whole app, not the open thread: it centres in the window.
-    Toast {
+    SendToast {
         id: toast
         parent: inverse ? T.Overlay.overlay : root.readerArea
     }
+    // send-lane fold begin
+    // The sends' motion over the window: the composer's fold into the pill and back, the
+    // countdown, and the path of each send to its card or its pill.
+    SendStage {
+        id: sendStage
+        flow: compose
+        tracker: compose.sends
+        pane: pane
+        stack: stack
+        list: list
+        inbox: inbox
+        reader: reader
+        toast: toast
+        thread: root.currentThread
+        readerShows: root.readerOnScreen
+    }
+    // send-lane fold end
     // The pane in the reader's place now: the bar and the toast sit over it.
     // In a compact window the list page holds them too (artboard MultiSelectNarrow).
     readonly property Item readerArea: compact && page === 1 ? list : compact && page === 0 ? navColumn
@@ -546,6 +563,7 @@ AppFrame {
         offline: MailService.status === "Offline"
         replyEditor: stack.replyEditor
         toast: toast
+        stage: sendStage
     }
     // The thread that Undo of Send and archive brings back: its row opens when it is in the list
     // again (not pendingThread: the row's insert moves the cursor, which clears that).

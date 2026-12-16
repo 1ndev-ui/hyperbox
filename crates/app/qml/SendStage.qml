@@ -158,9 +158,11 @@ Item {
 
     // After the launch: the card or the pill shows each new phase.
     function afterLaunch(r, p, target, shown) {
+        if (target === shown || target === "gone") return
+        // Edit on a failed send that its pill shows (a window has its form back from the flow).
+        if (target === "unfolding" && r.presented !== "card") return r.origin === "window" ? undefined : unfold(r, p)
         // until the parts are wired
         if (!cards || !pills) return
-        if (target === shown || target === "gone") return
         const card = r.presented === "card" ? cardOf(r) : null
         if (card) {
             if (target === "delivered") return partStep(p, "sentCard", target, () => cards.sentCard(r, card))
@@ -173,7 +175,6 @@ Item {
             if (banner) pane.stay()
             return partStep(p, "restate", target, () => cards.restate(r, card, banner && p.atEnd))
         }
-        if (target === "unfolding") return r.origin === "window" ? undefined : unfold(r, p)
         // A failure or a queue that no card shows waits until the app can show it.
         if ((target === "failed" || target === "queued") && r.slot === flow && !flow.canShowFailures) return
         pillStep(r, p, pillStepFor(target), target)
@@ -318,42 +319,33 @@ Item {
 
     // ---- The stage's own steps ----
 
-    // S1 (S1a with `sending`): the box or the sheet folds into the pill. The shell carries a still
-    // of it from where it is to the pill, opaque all the way; the answered card closes up behind
-    // it, and the reader keeps its end with a glide. With no box on screen (the person went to
-    // another thread before the ack), the pill comes with its own entrance.
+    // S1 (S1a with `sending`): the box or the sheet folds into the pill. The shell takes the
+    // box's place with a still of it; then, in one step, the composer lets the composition go, the
+    // answered card closes up behind it (the reader keeps its end with a glide) and the pill opens
+    // under the shell; once the pill has been drawn, the shell carries the still to it, opaque all
+    // the way. With no box on screen (the person went to another thread before the ack), the pill
+    // comes with its own entrance.
     function fold(r, p, sending) {
         const from = composerRect(r)
         const moves = from !== null && motion()
         // Another fold or unfold has the shell, or the toast is on its way out: this one waits.
         if (moves && (carried !== null || flow.toastClosing)) return wakeAt(Date.now() + 50)
-        if (moves) flow.showPill(r, true)
-        if (!moves || !pillShows(r)) {
+        if (!moves) {
             flow.leave(r)
             // until the parts are wired
-            if (!pills) {
-                if (!pillShows(r)) flow.showPill(r, from !== null)
-            } else if (from) {
-                pills.jump(r, toast, sending ? "sending" : "pending")
-            } else {
-                partStep(p, "enter", "", () => pills.enter(r, toast))
-                return
-            }
+            if (!pills) flow.showPill(r, from !== null)
+            else if (from) pills.jump(r, toast, sending ? "sending" : "pending")
+            else return partStep(p, "enter", "", () => pills.enter(r, toast))
             return folded(r.key, sending)
         }
         begin(p, sending ? "foldToSending" : "fold")
-        carried = { key: r.key, outbox: r.outbox, origin: r.origin, sending, card: from.card, went: false, held: false,
+        carried = { key: r.key, origin: r.origin, sending, card: from.card, waits: false, went: false, held: false,
                     go: foldGo, land: foldLand }
-        if (Theme.motionScale === 0) {
-            toast.contentItem.opacity = 0
-            show(stillA, from.rect)
-        } else {
-            toast.surfaceShown = false
-            cover(layerB, toast.contentLayer, null)
-            carry(from.rect, stillA, from.rect, "scaleWidth", Qt.point(0, 0.25), layerB, "center", Qt.point(0.18, 0.45))
-        }
+        if (Theme.motionScale === 0) show(stillA, from.rect)
+        else carry(from.rect, stillA, from.rect, "scaleWidth", Qt.point(0, 0.25), layerB, "center", Qt.point(0.18, 0.45))
         take(stillA, from.item, from.source, from.rect, true)
     }
+    // The still holds the box: the composer lets the composition go, and the pill opens.
     function foldGo() {
         const c = carried
         const r = tracker.recordFor(c.key)
@@ -371,11 +363,26 @@ Item {
         } else {
             dim(1, 0, reduced)
         }
+        flow.showPill(r, true)
+        // An error that shows keeps the slot: the pill comes after it, and the fold ends here.
+        if (!pillShows(r)) return c.land()
         if (reduced) {
+            toast.contentItem.opacity = 0
             fade(fadeOut, stillA, 1, 0)
             fade(fadeIn, toast.contentItem, 0, 1)
             return
         }
+        // The pill shows only through the shell until it lands.
+        toast.surfaceShown = false
+        cover(layerB, toast.contentLayer, null)
+        c.go = foldMove
+        c.waits = true
+        grabbing = layerB
+        layerB.scheduleUpdate()
+        grabWait.restart()
+    }
+    // The pill is drawn where it is: the shell goes there.
+    function foldMove() {
         const to = rectOf(toast.contentItem)
         shell.to = to
         shell.incomingSize = Qt.size(to.width, to.height)
@@ -401,10 +408,6 @@ Item {
         carried = null
         shell.visible = false
         hide(stillA)
-        if (flow.toastOutbox === c.outbox) toast.quietClose()
-        toast.surfaceShown = true
-        toast.contentItem.opacity = 1
-        uncover(layerB)
         const p = plays[String(c.key)]
         if (p) end(p)
         Qt.callLater(sync)
@@ -461,30 +464,55 @@ Item {
         r.slot.toast.glyph.flipBack(false)
     }
 
-    // S4: the pill opens back into the box or the sheet, with the text as sent. The composer has
-    // the composition at once, under a layer; the answered card's surface grows, the page shows the
-    // whole box with a glide, and the shell carries the pill there. The focus and the caret come
-    // in the frame it lands.
+    // S4: the pill opens back into the box or the sheet, with the text as sent. A still of the
+    // pill takes its place; then, in one step, the pill closes and the composer has the
+    // composition again under a layer, the answered card's surface grows and the page shows the
+    // whole box with a glide; once the composer has been drawn there, the shell carries the pill to
+    // it. The focus and the caret come in the frame it lands.
     function unfold(r, p) {
         const moves = pillShows(r) && motion()
         if (moves && carried !== null) return wakeAt(Date.now() + 50)
         if (!moves) return restoreNow(r, p, flow.restoreSend(r))
-        const answered = r.origin === "reply" && r.thread === thread ? stack?.cardOf(r.state.message) ?? null : null
+        begin(p, "unfold")
+        carried = { key: r.key, origin: "", host: null, waits: false, went: false, held: false, undim: false,
+                    go: unfoldGo, land: unfoldLand }
+        const from = onPixels(rectOf(toast.contentItem))
+        if (Theme.motionScale === 0) show(stillB, from)
+        else carry(from, stillB, from, "center", Qt.point(0, 0.2), layerA, "scaleWidth", Qt.point(0.35, 0.8))
+        const inPill = stage.mapToItem(toast.contentLayer, from.x, from.y)
+        take(stillB, toast.contentLayer, Qt.rect(inPill.x, inPill.y, from.width, from.height), from, false)
+    }
+    // The pill's still holds it: the composer takes the composition back in this step.
+    function unfoldGo() {
+        const c = carried
+        const r = tracker.recordFor(c.key)
+        c.went = true
+        const reduced = Theme.motionScale === 0
+        const answered = r && r.origin === "reply" && r.thread === thread ? stack?.cardOf(r.state.message) ?? null : null
         const before = answered?.height ?? 0
         if (answered) pane.stay()
         // A sheet that opens for it dims under the stage's scrim and takes its own as it lands.
         const undim = !flow.sheet.visible
         if (undim) flow.sheet.dim = false
-        const host = flow.restoreSend(r)
+        const host = r ? flow.restoreSend(r) : null
         if (undim && host !== flow.sheet) flow.sheet.dim = undefined
+        toast.quietClose()
         // Send and archive: the reply waits for its thread, which comes back with the page.
-        if (!host) return restoreNow(r, p, null)
-        begin(p, "unfold")
-        const reduced = Theme.motionScale === 0
-        const sheet = host === flow.sheet
-        carried = { key: r.key, origin: sheet ? "sheet" : "reply", host, went: false, held: false, undim: sheet && undim,
-                    go: unfoldGo, land: unfoldLand }
-        if (!sheet && answered && answered === hostCard()) {
+        if (!host) {
+            carried = null
+            shell.visible = false
+            hide(stillB)
+            const p = plays[String(c.key)]
+            if (p) {
+                end(p)
+                if (r) restoreNow(r, p, null)
+            }
+            return Qt.callLater(sync)
+        }
+        c.host = host
+        c.origin = host === flow.sheet ? "sheet" : "reply"
+        c.undim = c.origin === "sheet" && undim
+        if (c.origin === "reply" && answered && answered === hostCard()) {
             answered.unfoldReply(before, below(answered))
             // The page shows the whole box: it is there now, and glides there with the shell.
             const target = stack.replyRevealTarget()
@@ -495,29 +523,27 @@ Item {
                 if (!reduced) pane.glide(s, Theme.spring.shell.curve, Theme.spring.shell.duration * Theme.motionScale)
             }
         }
-        cover(layerA, sheet ? flow.sheet.contentItem : flow.replyEditor, null)
-        const from = rectOf(toast.contentItem)
-        if (reduced) show(stillB, from)
-        else carry(from, stillB, from, "center", Qt.point(0, 0.2), layerA, "scaleWidth", Qt.point(0.35, 0.8))
-        take(stillB, toast.contentLayer, Qt.rect(0, 0, toast.contentLayer.width, toast.contentLayer.height), from, false)
+        if (c.origin === "reply") {
+            c.held = true
+            holdReader(true)
+        }
+        if (c.undim) dim(0, 1, reduced)
+        cover(layerA, c.origin === "sheet" ? flow.sheet.contentItem : flow.replyEditor, null)
+        c.go = unfoldMove
+        c.waits = true
+        grabbing = layerA
+        layerA.scheduleUpdate()
+        grabWait.restart()
     }
-    function unfoldGo() {
+    // The composer is drawn where it is now: the shell goes there.
+    function unfoldMove() {
         const c = carried
-        const reduced = Theme.motionScale === 0
-        c.went = true
         const item = c.origin === "sheet" ? flow.sheet.contentItem : flow.replyEditor
         const whole = rectOf(item)
         // The shell lands on the part of the box that the reader shows.
         const to = c.origin === "sheet" ? whole : clip(whole, viewport())
         cover(layerA, item, Qt.rect(to.x - whole.x, to.y - whole.y, to.width, to.height))
-        toast.quietClose()
-        if (c.origin === "reply") {
-            c.held = true
-            holdReader(true)
-        } else if (c.undim) {
-            dim(0, 1, reduced)
-        }
-        if (reduced) {
+        if (Theme.motionScale === 0) {
             show(layerA, to)
             fade(fadeOut, stillB, 1, 0)
             fade(fadeIn, layerA, 0, 1)
@@ -593,21 +619,29 @@ Item {
         if (Theme.motionScale > 0) pane.glideNextClamp(Theme.spring.smooth.curve, Theme.spring.smooth.duration * Theme.motionScale)
     }
 
-    // S2: the pill of each slot counts down from its send's deadline, and holds while the quit
-    // question holds the sends (a hover holds it in the toast itself). The pill shows the window
-    // full while more than the window is left: the fold is part of the engine's window.
+    // S2: the pill of each slot counts down from its send's deadline, once a second of its time,
+    // and holds while the quit question holds the sends (a hover holds it in the toast itself).
+    // The pill shows the window full while more than the window is left: the fold is part of the
+    // engine's window.
     function countdown() {
         if (!tracker || !flow) return
+        let next = Infinity
         for (const slot of [flow].concat(flow.windowPool ?? [])) {
             const pill = slot.toast
             if (!pill?.visible || !pill.sendRecord) continue
             const r = tracker.recordOf(slot.toastOutbox)
             if (!r || r.undoMs <= 0 || r.undoing || tracker.target(r) !== "pending") continue
+            const left = tracker.leftMs(r)
             pill.countdownWindow = r.undoMs - flow.foldMs(r.origin)
-            pill.countdownLeft = tracker.leftMs(r)
+            pill.countdownLeft = left
             pill.held = tracker.quitHold
+            if (left > 0 && r.heldMs < 0) next = Math.min(next, left % 1000 || 1000)
         }
+        if (next === Infinity) return countdownTick.stop()
+        countdownTick.interval = next + 1
+        countdownTick.restart()
     }
+    Timer { id: countdownTick; onTriggered: stage.countdown() }
 
     // ---- Bookkeeping ----
 
@@ -683,6 +717,13 @@ Item {
         return Qt.rect(x, y, Math.max(0, right - x), Math.max(0, bottom - y))
     }
     function viewport() { return pane ? rectOf(pane.flickable) : Qt.rect(0, 0, width, height) }
+    // `rect` grown to whole device pixels of the window: a still taken there holds the window's
+    // pixels with no resampling, at a desktop scale too.
+    function onPixels(rect) {
+        const k = Window.window?.devicePixelRatio ?? 1
+        const x = Math.floor(rect.x * k) / k, y = Math.floor(rect.y * k) / k
+        return Qt.rect(x, y, Math.ceil((rect.x + rect.width) * k) / k - x, Math.ceil((rect.y + rect.height) * k) / k - y)
+    }
     function inView(item) {
         const r = rectOf(item), v = viewport()
         return r.y >= v.y && r.y + r.height <= v.y + v.height
@@ -694,13 +735,16 @@ Item {
         if (r.origin === "sheet") {
             const form = flow.sheet.contentItem
             if (!flow.sheet.visible || flow.sheetState?.key !== r.key || !form) return null
-            return { item: form, card: null, rect: rectOf(form), source: Qt.rect(0, 0, form.width, form.height) }
+            const rect = onPixels(rectOf(form))
+            const inForm = stage.mapToItem(form, rect.x, rect.y)
+            return { item: form, card: null, rect, source: Qt.rect(inForm.x, inForm.y, rect.width, rect.height) }
         }
         if (flow.replyState?.key !== r.key || r.thread !== thread || !readerShows) return null
         const card = hostCard()
         if (!card || !card.visible) return null
-        const rect = clip(rectOf(flow.replyEditor), viewport())
-        if (rect.width <= 0 || rect.height <= 0) return null
+        const shown = clip(rectOf(flow.replyEditor), viewport())
+        if (shown.width <= 0 || shown.height <= 0) return null
+        const rect = onPixels(shown)
         const inCard = stage.mapToItem(card, rect.x, rect.y)
         return { item: card, card, rect, source: Qt.rect(inCard.x, inCard.y, rect.width, rect.height) }
     }
@@ -733,6 +777,7 @@ Item {
         source.textureSize = Qt.size(Math.round(rect.width * ratio), Math.round(rect.height * ratio))
         source.mipmap = scaled
         source.live = false
+        carried.waits = true
         grabbing = source
         source.scheduleUpdate()
         grabWait.restart()
@@ -751,7 +796,11 @@ Item {
         // Out of the render thread's signal: the step moves in the next turn.
         Qt.callLater(stage.go)
     }
-    function go() { if (carried && !carried.went) carried.go() }
+    function go() {
+        if (!carried?.waits) return
+        carried.waits = false
+        carried.go()
+    }
     // A live layer of `item` (`inItem`: its part, null for all of it) that hides it: only the
     // shell shows it until the step lands.
     function cover(source, item, inItem) {
@@ -869,22 +918,14 @@ Item {
         animator.easing.bezierCurve = Theme.easing.linear
         animator.restart()
     }
-    // The fold or the unfold ends now. Before its go the composer lets the composition go (or the
-    // pill closes) with no motion; after it the shell lands at once.
+    // The fold or the unfold ends now: a step that waits for its still goes on with no wait (the
+    // composer lets the composition go, or has it back), and then lands at once.
     function endCarried() {
         const c = carried
         grabbing = null
         grabWait.stop()
-        if (!c.went) {
-            c.went = true
-            const r = tracker.recordFor(c.key)
-            if (c.go === foldGo && r && !r.detached) {
-                if (c.origin === "reply") pane.stay()
-                flow.leave(r)
-                c.card?.foldReply(below(c.card))
-            }
-            if (c.go === unfoldGo) toast.quietClose()
-        }
+        if (!c.went) c.go()
+        if (carried !== c) return
         shell.finish()
         fadeOut.stop()
         fadeIn.stop()
@@ -911,8 +952,16 @@ Item {
             stage.countdown()
             Qt.callLater(stage.sync)
         }
-        function onNowChanged() { stage.countdown() }
         function onQuitHoldChanged() { stage.countdown() }
+        // A send that left before its fold lets its composer go with no motion, in the next turn,
+        // and its slot says it is on its way.
+        function onReleased(record) {
+            if (record.mode !== "now" || record.origin === "window" || record.detached || record.phase !== "sent") return
+            Qt.callLater(() => {
+                stage.flow.leave(record)
+                stage.flow.showToast({ message: qsTr("Sending “%1”").arg(stage.flow.title(record.state)), icon: "send" }, null, record.slot)
+            })
+        }
     }
     Connections {
         target: stage.stack

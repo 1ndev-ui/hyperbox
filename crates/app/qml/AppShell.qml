@@ -226,7 +226,7 @@ AppFrame {
     ThreadListModel {
         id: inbox
         // The first rows arrive after the first sync: open the newest Thread.
-        onThreadCountChanged: if (!root.draftsView && !root.restoringMailbox && root.pendingThread < 0 && !searching && !root.searchReturn && list.currentIndex < 0 && threadCount > 0 && root.addedAccount === "") list.currentIndex = 0
+        onThreadCountChanged: if (!root.draftsView && !root.restoringMailbox && root.pendingThread < 0 && !searching && !root.searchReturn && list.currentIndex < 0 && threadCount > 0 && root.addedAccount === "" && root.viewing === null) list.currentIndex = 0
     }
 
     ThreadReader {
@@ -562,6 +562,94 @@ AppFrame {
         list.currentIndex = row
         list.listView.positionViewAtIndex(row, ListView.Contain)
     }
+    // send-lane rows begin
+    // The list follows your replies on their way: each thread shows as the store will list it once
+    // the reply's copy is in (ThreadListModel.setSending), and its row shows the send's status.
+    Connections {
+        target: compose.sends
+        function onListSendingChanged() { inbox.setSending(compose.sends.listSending) }
+        function onListPreviewWanted(outbox) { reader.previewOutbox(outbox) }
+    }
+    Connections {
+        target: inbox
+        function onSendingConverged(thread, messageId) { compose.sends.listConverged(thread, messageId) }
+    }
+    Connections {
+        target: reader
+        function onOutboxPreviewed(outbox, json) { compose.sends.listPreviewed(outbox, json) }
+    }
+    // While the window is not active, a row's sending spinner stops at the cap of the send light
+    // (16 laps of its 1800 ms sheen, as SendEdge) and shows a still glyph; an active window runs it
+    // again.
+    readonly property bool sendRowsActive: Window.active
+    property bool sendRowsStill: false
+    onSendRowsActiveChanged: if (sendRowsActive) sendRowsStill = false
+    Timer {
+        interval: 16 * 1800
+        running: !root.sendRowsActive && !root.sendRowsStill
+            && Object.values(compose.sends.rowStatus).some(s => s.status === "sending")
+        onTriggered: root.sendRowsStill = true
+    }
+    readonly property var sendRows: {
+        const rows = compose.sends.rowStatus
+        if (!sendRowsStill) return rows
+        const still = {}
+        for (const thread of Object.keys(rows)) still[thread] = Object.assign({}, rows[thread], { live: false })
+        return still
+    }
+    // View on the Sent pill: Sent of the send's account opens and syncs now (a person's refresh),
+    // and the send's copy is selected once its row is listed. Until then a skeleton row holds its
+    // place at the top of the list, 10 s at most.
+    property var viewing: null
+    function viewSent(record) {
+        go(record.account, "sent", "")
+        // The copy's row is the one to select, not the newest row.
+        pickFirst = false
+        viewing = { account: record.account, outbox: record.outbox }
+        viewSentEnd.restart()
+        MailService.retry()
+        viewSentListed()
+    }
+    function viewSentListed() {
+        if (!viewing) return
+        // The send's record may be gone: its outcome names the copy.
+        const outcome = JSON.parse(Composer.outboxDoneJson).find(o => o.id === viewing.outbox)
+        const row = outcome?.copy ? inbox.rowOf(outcome.copy.thread) : -1
+        if (row < 0) return
+        viewing = null
+        viewSentEnd.stop()
+        list.currentIndex = row
+        list.listView.positionViewAtIndex(row, ListView.Contain)
+    }
+    Timer {
+        id: viewSentEnd
+        interval: 10000
+        onTriggered: root.viewing = null
+    }
+    Connections {
+        target: inbox
+        enabled: root.viewing !== null
+        function onLoaded() { root.viewSentListed() }
+        function onRowsInserted() { Qt.callLater(root.viewSentListed) }
+    }
+    Connections {
+        target: Composer
+        enabled: root.viewing !== null
+        function onOutboxDoneJsonChanged() { root.viewSentListed() }
+    }
+    // Another mailbox or account, or a row the person opens, ends the wait.
+    Connections {
+        target: root
+        enabled: root.viewing !== null
+        function onMailboxChanged() { if (root.mailbox !== "sent") root.viewing = null }
+        function onScopeChanged() { if (root.scope !== root.viewing.account) root.viewing = null }
+    }
+    Connections {
+        target: list
+        enabled: root.viewing !== null
+        function onThreadOpened() { root.viewing = null }
+    }
+    // send-lane rows end
     // The box answers its own message: Reply all only when that message has more people.
     Binding {
         target: stack.replyEditor
@@ -1588,6 +1676,10 @@ AppFrame {
             ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action], false, false, "row_swipe")
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
+        // send-lane rows begin
+        sendRows: root.sendRows
+        pendingTop: root.viewing !== null
+        // send-lane rows end
         onRowRested: index => root.prepareThread(inbox.threadId(index))
         onRowActivated: index => {
             if (root.outboxView && root.compact) root.showPage(2)

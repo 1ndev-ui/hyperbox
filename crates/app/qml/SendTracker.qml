@@ -192,6 +192,11 @@ Item {
             messageId: "", reply: -1, sentDate: 0, deliveredAt: 0, archived: false,
             detached: false, phase: "submitting", shown: "submitting"
         }
+        // send-lane rows begin
+        // The server's copy, once the sync named it: copyId, copyThread, copyLoading (its body is
+        // not in yet).
+        Object.assign(r, { copyId: -1, copyThread: -1, copyLoading: false })
+        // send-lane rows end
         setRecords(records.concat([r]))
         return r
     }
@@ -339,6 +344,12 @@ Item {
             }
         }
         if (outcome?.how === "sent" && outcome.date && outcome.date !== r.sentDate) u.sentDate = outcome.date
+        // send-lane rows begin
+        const copy = outcome?.copy ?? null
+        if ((copy?.message ?? -1) !== r.copyId) u.copyId = copy?.message ?? -1
+        if ((copy?.thread ?? -1) !== r.copyThread) u.copyThread = copy?.thread ?? -1
+        if ((copy?.loading ?? false) !== r.copyLoading) u.copyLoading = copy?.loading ?? false
+        // send-lane rows end
         const seen = Object.keys(u).length ? Object.assign({}, r, u) : r
         const phase = ep(seen, row, outcome, account, at)
         if (phase === seen.phase) return seen
@@ -444,4 +455,135 @@ Item {
             tracker.plan()
         }
     }
+
+    // send-lane rows begin
+    // Your replies on their way in the list (ThreadListModel.setSending), from their launch: each
+    // one's thread shows as the store will list it once the reply's copy is in. An entry stays
+    // after its record went, until the list says that the store lists the thread so
+    // (listConverged), a day at most: the copy keeps the preview and files that left, so the row
+    // does not change when the sync brings it.
+    property string listSending: "[]"
+    // By Outbox id: { entry, at, known } (at: its launch, ms; known: the preview that left is in),
+    // kept past their records.
+    property var listKept: ({})
+    // By Outbox id: the preview and files of what left, from the reader's parse of the bytes the
+    // send built ({ snippet, files }); the parses asked for; the entries the list is done with.
+    property var listParts: ({})
+    property var listAsked: ({})
+    property var listDone: ({})
+    readonly property int listLife: 24 * 60 * 60 * 1000
+    // A launched reply waits this long at most for the preview that left (asked for at the ack,
+    // so it is in by then unless Undo send is off): its row moves once, with that preview.
+    readonly property int listWait: 400
+    // The reader is to parse what left (ThreadReader.previewOutbox).
+    signal listPreviewWanted(real outbox)
+
+    Connections {
+        target: tracker
+        function onRecordsChanged() { tracker.listSync() }
+        function onDoneChanged() { tracker.listSync() }
+    }
+    Timer {
+        id: listTimer
+        onTriggered: tracker.listSync()
+    }
+    // A reply of this account that launched: the list moves its thread.
+    function listed(r) {
+        return (r.reply >= 0 || r.replyTo >= 0) && r.thread >= 0 && r.launchedAt > 0 && !listDone[r.outbox]
+    }
+    // The preview and files of what `r` left with, from the reader's parse of the bytes the send
+    // built: the copy gets the same preview. Null until the parse is in.
+    function partsOf(r) {
+        const view = r.preview?.view ?? null
+        return listParts[r.outbox] ?? (view ? { snippet: view.snippet ?? "", files: (view.attachments ?? []).length > 0 } : null)
+    }
+    // What the list shows of the launched reply `r`. Its date is its launch until it left, then the
+    // Date it left with: a new try does not move its row.
+    function listEntry(r) {
+        const parts = partsOf(r)
+        const outcome = done.find(o => o.id === r.outbox) ?? null
+        return {
+            thread: r.thread, account: r.account,
+            date: r.phase === "sent" && r.sentDate > 0 ? r.sentDate : Math.floor(r.launchedAt / 1000),
+            snippet: parts?.snippet ?? "",
+            files: parts ? parts.files : (r.state.attachments ?? []).length > 0,
+            messageId: r.messageId || (outcome?.messageId ?? ""),
+            draftKey: r.draftId
+        }
+    }
+    function listSync() {
+        const at = Date.now()
+        const kept = Object.assign({}, listKept)
+        const asked = []
+        for (const r of records) {
+            if (r.outbox < 0 || r.mode !== "now" || !isReply(r.kind)) continue
+            // Taken back, refused, or its account went: the thread's row is the store's again.
+            if (r.phase === "undone" || r.phase === "refused") {
+                delete kept[r.outbox]
+                continue
+            }
+            if (!partsOf(r) && !listAsked[r.outbox]) asked.push(r.outbox)
+            if (listed(r)) kept[r.outbox] = { entry: listEntry(r), at: r.launchedAt, known: !!partsOf(r) }
+        }
+        let next = Infinity
+        const shown = []
+        for (const id of Object.keys(kept)) {
+            const outcome = done.find(o => o.id === Number(id))
+            // The list is done with it, it is a day old, or the sync put its copy in another
+            // thread: the thread's row is the store's again.
+            if (listDone[id] || at - kept[id].at >= listLife || outcome?.how === "undone"
+                    || (outcome?.copy && outcome.copy.thread !== kept[id].entry.thread)) {
+                delete kept[id]
+                continue
+            }
+            // The parse can come after the record went.
+            const parts = listParts[id]
+            if (parts && !kept[id].known)
+                kept[id] = { entry: Object.assign({}, kept[id].entry, parts), at: kept[id].at, known: true }
+            if (kept[id].known || at - kept[id].at >= listWait) shown.push(kept[id].entry)
+            else next = Math.min(next, kept[id].at + listWait)
+            next = Math.min(next, kept[id].at + listLife)
+        }
+        const live = new Set(records.map(r => String(r.outbox)))
+        const keep = map => {
+            const out = {}
+            for (const id of Object.keys(map)) if (kept[id] || live.has(id)) out[id] = map[id]
+            return Object.keys(out).length === Object.keys(map).length ? map : out
+        }
+        listParts = keep(listParts)
+        listDone = keep(listDone)
+        if (asked.length) {
+            const more = {}
+            for (const id of asked) more[id] = true
+            listAsked = Object.assign({}, keep(listAsked), more)
+        } else {
+            listAsked = keep(listAsked)
+        }
+        if (JSON.stringify(kept) !== JSON.stringify(listKept)) listKept = kept
+        const json = JSON.stringify(shown)
+        if (json !== listSending) listSending = json
+        if (next < Infinity) {
+            listTimer.interval = Math.max(1, next - at)
+            listTimer.restart()
+        } else {
+            listTimer.stop()
+        }
+        for (const id of asked) listPreviewWanted(id)
+    }
+    // The reader parsed what left: the list shows its preview.
+    function listPreviewed(outbox, json) {
+        const view = JSON.parse(json).view
+        if (!view || listParts[outbox]) return
+        const parts = { snippet: view.snippet ?? "", files: (view.attachments ?? []).length > 0 }
+        listParts = Object.assign({}, listParts, { [outbox]: parts })
+        listSync()
+    }
+    // The store lists `thread` as the send `messageId` shows it: its entry is no longer needed.
+    function listConverged(thread, messageId) {
+        const id = Object.keys(listKept).find(k => listKept[k].entry.thread === thread && listKept[k].entry.messageId === messageId)
+        if (id === undefined) return
+        listDone = Object.assign({}, listDone, { [id]: true })
+        listSync()
+    }
+    // send-lane rows end
 }

@@ -289,6 +289,15 @@ pub enum Event {
         account: AccountId,
         state: OutboxState,
     },
+    /// A sync page saved the server's copy of the Outbox Message `outbox` of this run: `message`
+    /// in `thread`, as [`OutboxOutcome::copy`] now names it. Sent again for each page that saves
+    /// the copy again.
+    SentCopy {
+        account: AccountId,
+        outbox: OutboxId,
+        message: MessageId,
+        thread: ThreadId,
+    },
     /// A user action did not reach the server. Either it was dropped: refused for good, its
     /// Message is gone, or Hyperbox could not find the Message for sure after an IMAP move;
     /// the local change stays until the server reports a change to that Message. Or the server
@@ -1130,11 +1139,14 @@ impl Engine {
             .inner
             .db
             .call(move |s| {
-                s.queue.add_from_editor(
+                let subject = new.draft.subject.clone();
+                let id = s.queue.add_from_editor(
                     new,
                     editor.as_ref().map(|(key, rev)| (key.as_str(), *rev)),
                     watch.as_ref(),
-                )
+                )?;
+                s.queue.outcomes.queued(id, &subject);
+                Ok(id)
             })
             .await?;
         // Before the event: a view that hears of the row can ask for its preview at once.
@@ -1327,7 +1339,15 @@ impl Engine {
         let now = self.inner.clock.now_ms();
         self.inner
             .db
-            .call(move |s| Ok((s.queue.outbox(now)?, s.queue.outcomes.list())))
+            .call(move |s| {
+                let db::State { store, queue } = s;
+                // A copy's body downloads after the sync saved the copy.
+                queue.outcomes.refresh_copies(|id| {
+                    let (thread, _, body) = store.message(id)?;
+                    Ok((thread, body.missing))
+                });
+                Ok((queue.outbox(now)?, queue.outcomes.list()))
+            })
             .await
     }
 

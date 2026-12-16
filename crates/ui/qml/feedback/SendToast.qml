@@ -187,11 +187,22 @@ Toast {
         z: 1
         // The light shows, or still fades out.
         property bool lit: false
+        // An edge goes dark inside its own update (a pill that closes fades it at once), so it goes
+        // on the next turn: not while that update still runs on it.
+        function release() {
+            if (item && item.dark)
+                lit = false
+        }
         active: control.edge !== "" || lit
         sourceComponent: SendEdge {
             mode: control.edge
             radius: Theme.radiusXl
-            onDarkChanged: edgeLoader.lit = !dark
+            onDarkChanged: {
+                if (dark)
+                    Qt.callLater(edgeLoader.release)
+                else
+                    edgeLoader.lit = true
+            }
             Component.onCompleted: edgeLoader.lit = !dark
         }
     }

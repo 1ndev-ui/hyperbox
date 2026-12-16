@@ -17,7 +17,8 @@ import "support"
 // - The track sits in the content layer, apart from the surface; quietOpen and quietClose have no
 //   motion, and quietOpen shows the card at full opacity after an exit; at motion scale 0 there is
 //   no track and no roll.
-// - `edge` makes a SendEdge over the whole pill, at its radius, until its light has gone.
+// - `edge` makes a SendEdge over the whole pill, at its radius, until its light has gone; a pill
+//   that closes while its rim is lit lets the edge go with no error.
 // - errorLine is one line, 40 px high, with no Dismiss and no width limit.
 // - With `sendRecord` false the same object is the plain Toast: its pixels in the plain, error and
 //   inverse tones equal Toast's, and it closes after duration-toast-life.
@@ -100,6 +101,13 @@ Item {
         width: 600
         height: 120
         SendToast { id: endedEarly; message: "Sending “Q4 offsite”"; icon: "send" }
+    }
+    // A failed pill that closes at once while its rim fades.
+    Item {
+        y: 600
+        width: 600
+        height: 100
+        SendToast { id: rimmed }
     }
 
     // The same toasts, a Toast and a plain SendToast side by side, for their pixels.
@@ -420,7 +428,25 @@ Item {
                   check(plain.timed && plain.lifetime === Theme.timing.durationToastLife, "a plain toast has a lifetime")
                   check(lived >= Theme.timing.durationToastLife - 50 && lived <= Theme.timing.durationToastLife + 600,
                         "it closed after duration-toast-life, after " + lived + " ms")
+                  rimmed.retext("Gmail rejected “Car for Friday”", "alert", "Open Outbox", "error")
+                  rimmed.errorLine = true
+                  rimmed.sendRecord = true
+                  rimmed.show()
               } },
+            { what: "a failed pill's rim lights", until: () => rimmed.opened,
+              then: () => {
+                  rimmed.edge = "failed"
+                  test.at.rimAt = Date.now()
+              } },
+            // Closed at once while its rim fades, the pill puts the light out inside the edge's own
+            // update: the edge goes after that update, with no error.
+            { what: "the pill closes at once as its rim fades", until: () => Date.now() - test.at.rimAt > 500,
+              then: () => {
+                  check(test.edgeOf(rimmed) !== null, "the failed rim is lit")
+                  rimmed.edge = ""
+                  rimmed.quietClose()
+              } },
+            { what: "then its edge goes", until: () => test.edgeOf(rimmed) === null },
         ]
     }
 }

@@ -1609,4 +1609,82 @@ mod tests {
         view.search = Some(Query::default());
         assert!(view.folders(&store).unwrap().is_empty());
     }
+
+    /// The Thread of a send can be far down the mailbox, outside the loaded page: the read finds
+    /// its row and its Messages, so the send brings it to the top. A Thread the view does not hold
+    /// gets no row and no read of its Messages; a fired reminder keeps its Thread as new as the
+    /// reminder, as in the page.
+    #[test]
+    fn a_far_thread_of_a_send_is_read_with_its_row() {
+        use hyperbox_core::contract::model::FolderRole;
+        use hyperbox_core::contract::source::RemoteFolder;
+        let mut store = hyperbox_store::SqliteStore::in_memory().unwrap();
+        let mut account = crate::service::gmail_api_account("omar@example.org", "Work", 1);
+        account.id = store.add_account(&account).unwrap();
+        let folder = |remote: &str, role| RemoteFolder {
+            remote_id: remote.into(),
+            name: remote.into(),
+            role: Some(role),
+        };
+        let folders = store
+            .set_folders(
+                account.id,
+                &[
+                    folder("INBOX", FolderRole::Inbox),
+                    folder("TRASH", FolderRole::Trash),
+                ],
+            )
+            .unwrap();
+        for n in 0..60 {
+            let raw = format!(
+                "From: Lina Haddad <lina@example.com>\r\nSubject: Thread {n}\r\n\
+                 Date: Mon, 09 Nov 2026 10:{:02}:00 +0000\r\nMessage-ID: <m{n}@example.com>\r\n\
+                 \r\nText {n}.\r\n",
+                n
+            );
+            let (mut meta, body) =
+                hyperbox_mime::parse(raw.as_bytes(), account.id, &format!("m{n}"), None).unwrap();
+            meta.folders = vec![folders[if n == 59 { 1 } else { 0 }].id];
+            meta.provider_thread = Some(format!("t{n}"));
+            store.upsert_message(&meta, &body).unwrap();
+        }
+        let query = Query::unified_inbox();
+        let page = store
+            .threads(
+                &query,
+                Page {
+                    before: None,
+                    limit: 50,
+                },
+            )
+            .unwrap();
+        let all = store
+            .threads(
+                &Query::default(),
+                Page {
+                    before: None,
+                    limit: 100,
+                },
+            )
+            .unwrap();
+        let id_of = |subject: &str| all.iter().find(|r| r.subject == subject).unwrap().id;
+        let (far, near, trashed) = (id_of("Thread 2"), id_of("Thread 40"), id_of("Thread 59"));
+        assert!(!page.iter().any(|r| r.id == far), "outside the page");
+        let pinned = HashMap::from([(far, i64::MAX / 2)]);
+        let read = read_sending(&store, &query, &[far, near, trashed], &page, &pinned).unwrap();
+
+        let (row, messages) = &read[&far];
+        let row = row.as_ref().expect("the far Thread is in the view");
+        assert_eq!(row.subject, "Thread 2");
+        assert_eq!(row.date, i64::MAX / 2, "as new as its fired reminder");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].message_id.as_deref(), Some("m2@example.com"));
+        let (row, _) = &read[&near];
+        assert!(
+            row.as_ref() == page.iter().find(|r| r.id == near),
+            "the page's row"
+        );
+        let (row, messages) = &read[&trashed];
+        assert!(row.is_none() && messages.is_empty(), "not in the view");
+    }
 }

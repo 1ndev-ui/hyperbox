@@ -416,7 +416,10 @@ pub(super) fn with_sending(
         let Some(store) = &thread.row else {
             continue;
         };
-        let mine: Vec<&Sending> = sends.iter().filter(|s| s.thread == id).collect();
+        // A send from another Account threads in its own Account, never here.
+        let mine: Vec<&Sending> = (sends.iter())
+            .filter(|s| s.thread == id && s.account == store.thread.account)
+            .collect();
         let row = if mine.is_empty() {
             store.clone()
         } else {
@@ -1011,6 +1014,16 @@ mod tests {
         )]);
         let (rows, came, _) = apply(vec![store_row.clone()], &[sent_at(4, 900)], &gone);
         assert_eq!((ids(&rows), came), (vec![3], vec![]), "not in the view");
+
+        let other = Sending {
+            account: AccountId(2),
+            ..sent_at(3, 900)
+        };
+        let (rows, _, converged) = apply(vec![store_row.clone()], &[other], &threads);
+        assert!(
+            rows == [store_row.clone()] && converged.is_empty(),
+            "another Account's send"
+        );
 
         let far = HashMap::from([(ThreadId(7), reading(row_with(7, 50, "Dalia")))]);
         let (rows, came, _) = with_sending(

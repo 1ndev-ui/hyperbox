@@ -105,9 +105,32 @@ pub fn is_mail_handler() -> Option<bool> {
     Some(chosen.eq_ignore_ascii_case(&mailto_class()))
 }
 
-/// The class another app registered as the `mailto:` choice, for Settings to name.
+/// The name of the app that opens `mailto:` links now ("Mail", "Outlook"), as Windows shows it,
+/// for Settings. The person's choice in Default apps holds only the app's class (a Store app's is
+/// `AppX` and a hash): Windows resolves the class to the app and its name.
 pub fn mail_handler_name() -> Option<String> {
-    registry::string(HKEY_CURRENT_USER, MAILTO_CHOICE, "ProgId")
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
+    };
+    let scheme: Vec<u16> = "mailto".encode_utf16().chain([0]).collect();
+    let mut name = [0u16; 260];
+    let mut len = name.len() as u32;
+    // SAFETY: a NUL-terminated scheme, and a buffer of the length given.
+    let status = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            scheme.as_ptr(),
+            std::ptr::null(),
+            name.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let name = String::from_utf16_lossy(&name[..(len as usize).saturating_sub(1)]);
+    (!name.is_empty()).then_some(name)
 }
 
 /// Whether Windows starts this profile at login.

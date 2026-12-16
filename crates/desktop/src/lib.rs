@@ -1,6 +1,6 @@
 //! The desktop, for the app: its appearance (the Desktop theme, docs/adr/0019), notifications,
 //! launches, the tray, what the system allows Hyperbox. Each operating system has its folder
-//! (`linux`, `macos`), and the shared names below come from the one this build runs on. No Qt.
+//! (`linux`, `macos`, `windows`), and the shared names below come from the one this build runs on. No Qt.
 
 pub mod launch;
 pub mod mailto;
@@ -15,6 +15,10 @@ use linux as platform;
 pub mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+use windows as platform;
 
 pub use platform::appearance::{read, watch, watched_files};
 pub(crate) use platform::system as system_impl;

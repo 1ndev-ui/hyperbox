@@ -4,11 +4,16 @@
 //! a log or an error text.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
+/// The connection to Hyperbox: a Unix socket, or on Windows a named pipe opened as a file.
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type Stream = std::fs::File;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use hyperbox_core::ipc::SocketPath;
 
 use crate::server::{BAD_KEY, HELLO, OFF, OK, SOCKET};
@@ -81,7 +86,7 @@ fn relay(home: &Path, key: &str, start: Command) -> Result<(), String> {
         .map_err(|e| format!("Hyperbox did not answer: {e}"))?;
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut to_hyperbox);
-        let _ = to_hyperbox.shutdown(std::net::Shutdown::Write);
+        end_input(&to_hyperbox);
     });
     let mut from_hyperbox = stream;
     let mut out = std::io::stdout().lock();
@@ -104,12 +109,43 @@ fn relay(home: &Path, key: &str, start: Command) -> Result<(), String> {
     }
 }
 
-fn connect(home: &Path, mut start: Command) -> Result<UnixStream, String> {
-    std::fs::create_dir_all(home).map_err(|e| format!("the profile's folder: {e}"))?;
+/// The agent closed its input: Hyperbox then ends the session.
+#[cfg(unix)]
+fn end_input(stream: &Stream) {
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+}
+
+/// A pipe cannot close one direction, and the agent that closed its input has left: the relay
+/// ends, and its end of the pipe with it.
+#[cfg(windows)]
+fn end_input(_: &Stream) {
+    std::process::exit(0);
+}
+
+#[cfg(unix)]
+fn open(home: &Path) -> Result<impl FnMut() -> Option<Stream>, String> {
     let endpoint =
         SocketPath::new(home, SOCKET).map_err(|e| format!("the profile's folder: {e}"))?;
-    let path = &endpoint.path;
-    if let Ok(stream) = UnixStream::connect(path) {
+    Ok(move || Stream::connect(&endpoint.path).ok())
+}
+
+/// The pipe opens as a file. A pipe whose instances are all in use opens on a later try.
+#[cfg(windows)]
+fn open(home: &Path) -> Result<impl FnMut() -> Option<Stream>, String> {
+    let name = hyperbox_core::ipc::pipe_name(home, SOCKET);
+    Ok(move || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&name)
+            .ok()
+    })
+}
+
+fn connect(home: &Path, mut start: Command) -> Result<Stream, String> {
+    std::fs::create_dir_all(home).map_err(|e| format!("the profile's folder: {e}"))?;
+    let mut open = open(home)?;
+    if let Some(stream) = open() {
         return Ok(stream);
     }
     start
@@ -120,7 +156,7 @@ fn connect(home: &Path, mut start: Command) -> Result<UnixStream, String> {
         .map_err(|e| format!("Hyperbox is not running, and it did not start: {e}"))?;
     let deadline = Instant::now() + START_WAIT;
     loop {
-        if let Ok(stream) = UnixStream::connect(path) {
+        if let Some(stream) = open() {
             return Ok(stream);
         }
         if Instant::now() > deadline {

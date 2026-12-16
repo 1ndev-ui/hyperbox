@@ -11,6 +11,7 @@
 //! pipeline sets the same variables at build time.
 
 use std::fmt;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -148,12 +149,16 @@ impl OAuthClient {
         if !meta.is_file() {
             return Err(unreadable("it is not a file".into()));
         }
-        let mode = meta.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
-            return Err(ClientError::Exposed {
-                file: file.to_owned(),
-                mode,
-            });
+        // Windows has no mode: a file in the person's profile is private by its access list.
+        #[cfg(unix)]
+        {
+            let mode = meta.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                return Err(ClientError::Exposed {
+                    file: file.to_owned(),
+                    mode,
+                });
+            }
         }
         let text = std::fs::read_to_string(file).map_err(|e| unreadable(e.kind().to_string()))?;
         let pairs = parse_env(&text);

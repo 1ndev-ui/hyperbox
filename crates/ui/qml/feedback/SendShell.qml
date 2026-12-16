@@ -49,8 +49,9 @@ ShaderEffect {
     // The motion's time, 0 to 1; it runs linear, and the surface's way follows the spring.
     property real t: 0
     readonly property bool running: run.running
-    // The last motion has ended (and said so once).
+    // The last motion has ended (and said so once), and when it started (Date.now()).
     property bool ended: true
+    property real startedAt: 0
 
     // The end came: the motion ran out, or finish() or a hide cut it short.
     signal finished()
@@ -71,26 +72,31 @@ ShaderEffect {
     // the animator's t until its end).
     function rectNow() {
         const x = run.running ? Math.min(1, (Date.now() - startedAt) / run.duration) : t
-        const p = springAt(x)
+        const p = wayAt(x)
         return Qt.rect(from.x + (to.x - from.x) * p, from.y + (to.y - from.y) * p,
                        from.width + (to.width - from.width) * p, from.height + (to.height - from.height) * p)
     }
     // The spring's way at time x (0 to 1), as the shader computes it.
-    function springAt(x) {
+    function wayAt(x) {
         if (x >= 1) return 1
         const w = omega * Math.max(x, 0)
         if (zeta >= 0.9999) return 1 - Math.exp(-w) * (1 + w)
         const damped = Math.sqrt(1 - zeta * zeta)
         return 1 - Math.exp(-zeta * w) * (Math.cos(damped * w) + zeta / damped * Math.sin(damped * w))
     }
-    property real startedAt: 0
-    // The end now: a hidden shell has nothing to show.
+    // The end now. A hidden shell has nothing to show, and in a hidden window, which does not
+    // draw, its animator would wait.
     function finish() {
         if (!run.running) return
         run.stop()
         end()
     }
     onVisibleChanged: if (!visible) finish()
+    Connections {
+        target: root.Window.window
+        enabled: run.running
+        function onVisibleChanged() { if (!root.Window.window.visible) root.finish() }
+    }
     // Once per motion: stopping an animator reports its end too.
     function end() {
         if (ended) return

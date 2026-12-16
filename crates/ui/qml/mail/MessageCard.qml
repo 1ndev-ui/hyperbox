@@ -503,6 +503,7 @@ T.Control {
 
     // Sending: your own message's edge light, and the reply slot's fold into the send pill and
     // back, where the layout changes at once and only the card's surface moves.
+
     // Your own message on its way: SendEdge's mode ('' | sending | queued | still | failed |
     // sent). Its light is made from a change to a mode until it has gone, so a send that leaves
     // while the card shows plays its seal.

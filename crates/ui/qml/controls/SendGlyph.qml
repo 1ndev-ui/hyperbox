@@ -2,10 +2,10 @@ import QtQuick
 import Hyperbox.Ui
 
 // The send plane or the check of Icons.paths, drawn by a shader so that it can draw itself in,
-// turn round and fly off on the render thread (send.html): a Shape whose dash moves strokes again
-// on the CPU on every frame, and a mirror (xScale) has no animator. At rest the check is the Icon
-// of the same size, stroke and color, pixel for pixel; the plane differs from it in a few edge
-// pixels only (sendglyph.frag).
+// turn round and fly off on the render thread: a Shape whose dash moves strokes again on the CPU
+// on every frame, and a mirror (xScale) has no animator. At rest the check is the Icon of the
+// same size, stroke and color, pixel for pixel; the plane differs from it in a few edge pixels
+// only (sendglyph.frag).
 //     SendGlyph { name: "check"; color: Theme.success }
 //     glyph.draw(80); glyph.pop(120)   // the Sent check
 // Its parts move inside a fixed box, so a layout that places it never fights an animator. At

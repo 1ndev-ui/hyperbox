@@ -6,7 +6,8 @@ import "support"
 
 // A SendShell draws a Surface exactly at its end (t = 1), with the card and the popover look in
 // every theme, and its outgoing content exactly as it was at its start (t = 0): the real items
-// take its place with no seam. Its way follows the spring, and it lasts the spring's duration.
+// take its place with no seam. Its way follows the spring, and it lasts the spring's duration;
+// finish(), a hide or a hidden window end it at once, once.
 // tst_SendShellScaled runs it at a desktop scale of 1.6, where the offscreen window draws only its
 // bottom left 800 x 500 px: every part the test reads sits there, on multiples of 5 px (whole
 // device pixels at 1.6).
@@ -51,7 +52,7 @@ Item {
         if (d < -2.5 || d > 2.5) return false
         return dpr !== 1 || (qx > 0 && qy > 0)
     }
-    function springAt(spring, t) {
+    function wayOf(spring, t) {
         if (t >= 1) return 1
         const w = 2 * Math.PI / spring.response * spring.duration / 1000 * t, z = spring.damping
         if (z >= 0.9999) return 1 - Math.exp(-w) * (1 + w)
@@ -176,7 +177,7 @@ Item {
             { what: "at t = 0.3 the surface is where the spring is",
               then: () => {
                   const img = result.grabImage(test)
-                  const p = test.springAt(Theme.spring.shell, 0.3)
+                  const p = test.wayOf(Theme.spring.shell, 0.3)
                   const left = 50 + 500 * p
                   let found = -1
                   const row = Math.round(350 * test.dpr)
@@ -214,6 +215,14 @@ Item {
                   stage.visible = false
                   test.check(test.finishedCount === 1 && test.shell.t === 1 && !test.shell.running, "a hidden shell ends at t = 1")
                   stage.visible = true
+                  test.finishedCount = 0
+                  test.shell.start()
+              } },
+            { what: "a shell in a window that hides ends at once", layout: false,
+              then: () => {
+                  test.Window.window.hide()
+                  test.check(test.finishedCount === 1 && test.shell.t === 1 && !test.shell.running, "a shell in a hidden window ends at t = 1")
+                  test.Window.window.show()
               } },
             { what: "references end", until: () => !late.running },
         ]

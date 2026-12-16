@@ -3,9 +3,8 @@ import Hyperbox.Ui
 
 // The seconds of a countdown, "7s": tabular figures in a box at least 2.2ch wide, so the words
 // beside it keep their place. Each new second rolls in from 5 px below over 180 ms (curve 0, 0,
-// 0, 1) and the one before goes at once (send.html); a count that goes up, a new countdown, comes
-// in still, and nothing rolls at motion scale 0. Screen readers skip it: its host says the time
-// once.
+// 0, 1) and the one before goes at once; a count that goes up (a new countdown) comes in still,
+// and nothing rolls at motion scale 0. Screen readers skip it: its host says the time once.
 //     CountdownSeconds { value: toast.secondsLeft }
 Item {
     id: root

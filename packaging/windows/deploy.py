@@ -16,10 +16,23 @@ import sys
 from pathlib import Path
 
 # Plugin folders that the app loads: the Windows platform, images (jpeg, gif, webp, svg icons),
-# QtMultimedia's backend, the system style for dialogs.
-PLUGINS = ["platforms", "imageformats", "iconengines", "multimedia", "styles"]
+# and QtMultimedia's backend.
+PLUGINS = ["platforms", "imageformats", "iconengines", "multimedia"]
 # QML modules the app imports (`import QtQuick`, `QtCore`, `QtMultimedia`, `Qt.labs.platform`, …).
 QML = ["QML", "Qt", "QtCore", "QtMultimedia", "QtQml", "QtQuick"]
+# Parts of those that the app never loads (paths in the Qt folder). Only the Fusion controls
+# style (crates/app/src/platform/windows.rs) and Basic, which it builds on. QtMultimedia plays
+# media through Windows Media Foundation (the common formats), not FFmpeg's 60 MB of DLLs.
+SKIP = [
+    "qml/QtQuick/Controls/FluentWinUI3",
+    "qml/QtQuick/Controls/Imagine",
+    "qml/QtQuick/Controls/Material",
+    "qml/QtQuick/Controls/Universal",
+    "qml/QtQuick/Controls/Windows",
+    "qml/QtQuick/Controls/Native",
+    "qml/QtQuick/NativeStyle",
+    "plugins/multimedia/ffmpegmediaplugin.dll",
+]
 # DLLs that Qt loads at run time with no import: the software OpenGL fallback and the shader
 # compiler of the Direct3D backend.
 EXTRA = ["opengl32sw.dll", "d3dcompiler_47.dll"]
@@ -46,9 +59,12 @@ def is_debug_twin(path: Path) -> bool:
     return path.stem.endswith("d") and path.with_name(path.stem[:-1] + path.suffix).exists()
 
 
-def copy_tree(src: Path, dst: Path) -> None:
+def copy_tree(qt: Path, src: Path, dst: Path) -> None:
+    skip = [qt / s for s in SKIP]
     for item in src.rglob("*"):
         if item.is_dir() or item.suffix == ".pdb" or is_debug_twin(item):
+            continue
+        if any(item == s or s in item.parents for s in skip):
             continue
         target = dst / item.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -62,9 +78,9 @@ def main() -> None:
     out.mkdir(parents=True)
     shutil.copy2(exe, out / exe.name)
     for folder in PLUGINS:
-        copy_tree(qt / "plugins" / folder, out / "plugins" / folder)
+        copy_tree(qt, qt / "plugins" / folder, out / "plugins" / folder)
     for module in QML:
-        copy_tree(qt / "qml" / module, out / "qml" / module)
+        copy_tree(qt, qt / "qml" / module, out / "qml" / module)
     for name in EXTRA:
         shutil.copy2(qt / "bin" / name, out / name)
     (out / "qt.conf").write_text(QT_CONF)

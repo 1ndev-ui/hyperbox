@@ -65,7 +65,12 @@ pub fn startup() {
     let Some(manager) = manager else {
         return;
     };
-    VelopackApp::build().run();
+    let app = VelopackApp::build();
+    // Velopack has the hook only on Windows, where an uninstall runs it.
+    #[cfg(windows)]
+    let app = app.on_before_uninstall_fast_callback(|_| crate::platform::current().uninstall());
+    let mut app = app;
+    app.run();
     let _ = MANAGER.set(manager);
 }
 

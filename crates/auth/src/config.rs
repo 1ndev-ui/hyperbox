@@ -380,7 +380,10 @@ mod tests {
         fn client_file(&self, text: &str, mode: u32) -> PathBuf {
             let file = self.file();
             std::fs::write(&file, text).unwrap();
+            #[cfg(unix)]
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            #[cfg(windows)]
+            let _ = mode;
             file
         }
 
@@ -416,14 +419,18 @@ mod tests {
         let client = OAuthClient::load(&GOOGLE, vars(&env), &dir.file()).unwrap();
         assert_eq!(client.id, "env-id");
         assert_eq!(client.secret.as_deref(), Some("env-secret"));
-        // An empty variable is no client id: the file counts.
-        let client = OAuthClient::load(&GOOGLE, vars(&[(CLIENT_ID_VAR, " ")]), &dir.file());
-        assert!(
-            matches!(client, Err(ClientError::Exposed { .. })),
-            "{client:?}"
-        );
+        // An empty variable is no client id: the file counts (a mode check, Unix only).
+        #[cfg(unix)]
+        {
+            let client = OAuthClient::load(&GOOGLE, vars(&[(CLIENT_ID_VAR, " ")]), &dir.file());
+            assert!(
+                matches!(client, Err(ClientError::Exposed { .. })),
+                "{client:?}"
+            );
+        }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_others_can_read_is_refused() {
         let dir = TempDir::new("exposed");
@@ -523,6 +530,7 @@ mod tests {
              HYPERBOX_GOOGLE_CLIENT_SECRET=not-for-microsoft\n",
         )
         .unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
         let client = OAuthClient::load(&MICROSOFT, vars(&[]), &file).unwrap();
         assert_eq!(client.id, "00000000-0000-0000-0000-000000000001");

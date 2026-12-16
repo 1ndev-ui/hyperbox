@@ -8,9 +8,13 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qqmlapplicationengine.h");
+        type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
         include!("quit.h");
         /// Qt's own quit: what `Qt.quit()` does.
         pub fn hyperbox_app_qt_quit();
+        /// Ends the event loop when a component of `engine` fails to load (`quit.cpp`).
+        pub fn hyperbox_app_exit_on_failed_load(engine: Pin<&mut QQmlApplicationEngine>);
     }
 
     extern "RustQt" {

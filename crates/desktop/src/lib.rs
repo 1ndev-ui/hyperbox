@@ -6,6 +6,7 @@ pub mod launch;
 pub mod mailto;
 pub mod notifications;
 pub mod system;
+pub mod tray_glyphs;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -17,8 +18,9 @@ pub mod macos;
 use macos as platform;
 #[cfg(windows)]
 pub mod windows;
+// `self::`: the `windows` crate (WinRT, for toasts) has the same name.
 #[cfg(windows)]
-use windows as platform;
+use self::windows as platform;
 
 pub use platform::appearance::{read, watch, watched_files};
 pub(crate) use platform::system as system_impl;

@@ -190,14 +190,18 @@ mod tests {
         // A client file written by hand, readable by others, is replaced.
         fs::create_dir_all(&home).unwrap();
         fs::write(home.join("google.env"), "HYPERBOX_GOOGLE_CLIENT_ID=old\n").unwrap();
+        #[cfg(unix)]
         fs::set_permissions(home.join("google.env"), fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(own_google_project(&home), None);
 
         let client = read_google_client(DESKTOP.as_bytes()).unwrap();
         save_google_client(&client, &home).unwrap();
         let file = home.join("google.env");
-        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert!(!home.join("google.env.hyperbox-tmp").exists());
 
         let loaded = OAuthClient::load(&GOOGLE, |_| None, &file).unwrap();

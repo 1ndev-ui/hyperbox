@@ -259,7 +259,7 @@ Intel Macs: the matrix takes a second entry (`arch: x86_64`, a `macos-15-intel` 
 
 ## Windows
 
-The Windows release builds on Linux (docs/adr/0028); no Windows machine is necessary. `packaging/windows/build.sh` makes, in `dist/windows/`:
+The Windows release builds on Linux (docs/adr/0028); no Windows machine is necessary. The release workflow's `build-windows` job runs it on an `ubuntu-latest` runner (Qt for Linux for the tools, `packaging/windows/cross-setup.sh` for Qt for Windows, cached between runs). `packaging/windows/build.sh` makes, in `dist/windows/`:
 
 - `Hyperbox-<version>-windows-x86_64-Setup.exe`: the installer. It installs for the person only (`%LocalAppData%\Hyperbox`, no administrator), installs the Microsoft C++ runtime when the PC lacks it, and adds a Start menu and a desktop shortcut.
 - The portable zip, the full package and `releases.windows-x86_64.json`: the app's own updates (Velopack), as on Linux and macOS. The channel is `windows-x86_64`.
@@ -267,12 +267,12 @@ The Windows release builds on Linux (docs/adr/0028); no Windows machine is neces
 
 **On a Linux machine by hand** (agent-env has it all): `clang`, `lld` and LLVM's tools (`apt install clang lld llvm`), `7z`, Rust from rustup, the .NET 10 SDK and `dotnet tool install -g vpk --version 1.3.39-g8d2844f`, then once `packaging/windows/cross-setup.sh ~/Qt/6.12.0/gcc_64` (the Linux Qt of the same version; it makes `~/qt-win`: Qt for Windows, `qmake-cross`, `env.sh`), then `HYPERBOX_VERSION=0.0.1-dev packaging/windows/build.sh`. A debug build for a quick look: `source ~/qt-win/env.sh && cargo xwin build --target x86_64-pc-windows-msvc -p hyperbox --bin hyperbox`, then `packaging/windows/deploy.py target/x86_64-pc-windows-msvc/debug/hyperbox.exe ~/qt-win/msvc2022_64 <folder>`, and copy the folder to the PC.
 
-**Signing**: none yet. SmartScreen warns before the first start ("Windows protected your PC", More info, Run anyway) until the installer is signed (Azure Trusted Signing: `vpk [win] pack --azureTrustedSignFile`).
+**Signing**: the `release` environment holds the certificate as `WINDOWS_CERTIFICATE_PFX` (a base64 PKCS #12) and `WINDOWS_CERTIFICATE_PASSWORD`; vpk signs every file and `Setup.exe` with it (`packaging/windows/sign.sh`, osslsigncode, with a timestamp). Without them the release is unsigned and the job warns. Now it is Hyperbox's self-signed certificate (2026-12-16; the key is also on agent-env in `/root/.config/hyperbox-signing`): every file carries a signature, but no PC trusts its root, so SmartScreen still warns before the first start ("Windows protected your PC", More info, Run anyway). A trusted certificate (SignPath Foundation, or Certum's open-source certificate) replaces the two secrets.
 
 **The oldest Windows**: Windows 10 1903 (64-bit), for the system's ICU.
 
 ## Not in this release
 
 - A screen for updates (Settings › About, "Restart to update"): no artboard yet. The AppImage updates without asking.
-- Windows in the release workflow: `packaging/windows/build.sh` runs by hand.
+- A trusted Windows signing certificate.
 - Intel Macs.

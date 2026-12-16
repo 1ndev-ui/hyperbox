@@ -399,26 +399,30 @@ ThreadRowLayout {
                 slide.stop()
                 settle()
                 stopFade()
+                row.shownStatus = row.status
             }
 
-            // The status crossfade: the shown status fades out over 120 ms, then the new one in
-            // over 200 ms.
+            // The status crossfade: the shown status fades out over 120 ms, then `toStatus` fades
+            // in over 200 ms.
+            property string toStatus: ""
             function crossfade() {
+                toStatus = row.status
                 if (statusSlot.item === null) return swap()
                 fadeOut.target = statusSlot.item
                 fadeOut.restart()
             }
             function swap() {
-                row.shownStatus = row.status
+                row.shownStatus = toStatus
                 if (statusSlot.item === null) return
                 fadeIn.target = statusSlot.item
                 fadeIn.restart()
             }
+            // A crossfade that runs ends at once, on the status it went to.
             function stopFade() {
                 if (!fadeOut.running && !fadeIn.running) return
                 fadeOut.stop()
                 fadeIn.stop()
-                row.shownStatus = row.status
+                row.shownStatus = toStatus
                 if (statusSlot.item !== null) statusSlot.item.opacity = 1
             }
 

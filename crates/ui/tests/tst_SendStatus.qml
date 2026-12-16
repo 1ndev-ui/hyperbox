@@ -212,11 +212,11 @@ Item {
                   check(parts.some(a => a instanceof XAnimator && a.to === 12) && parts.some(a => a instanceof YAnimator && a.to === -9)
                         && parts.some(a => a instanceof RotationAnimator && a.to === -6), "up and to the right, turned 6 degrees")
                   const rising = test.running(shown)
-                  const rise = rising.find(a => a instanceof ParallelAnimation)
-                  const riseParts = rise ? test.leaves(rise) : []
+                  const riseParts = rising.filter(a => a.target === shown || a.target === shown.children[0])
                   check(riseParts.length === 2 && riseParts.every(a => a.duration === 340 && test.sameCurve(a.easing.bezierCurve, Motion.delayed([0, 0, 0, 1, 1, 1], 140, 340))),
                         "the words rise and fade in over 200 ms after 140 ms")
-                  check(riseParts.some(a => a instanceof YAnimator && a.from === 3 && a.to === 0), "they rise 3 px")
+                  check(riseParts.some(a => a instanceof YAnimator && a.from === 3 && a.to === 0)
+                        && riseParts.some(a => a instanceof OpacityAnimator && a.from === 0 && a.to === 1), "they rise 3 px and fade in")
                   const pop = rising.find(a => a instanceof ScaleAnimator)
                   check(pop && pop.from === 0.6 && pop.to === 1 && pop.duration === 140 + 60 + 590
                         && test.sameCurve(pop.easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 200, 790)),
@@ -257,9 +257,9 @@ Item {
                   check(test.status.Accessible.name === "Not sent" && !test.status.Accessible.ignored, "named Not sent")
                   check(test.status.implicitWidth === test.face(true).implicitWidth, "the width is at its end at once")
                   const all = test.allLeaves(test.running(test.status))
-                  check(all.length > 0 && all.every(a => test.isAnimator(a) && a.duration === 200),
-                        "only 200 ms animators run: " + all.map(a => a.duration))
-                  check(all.filter(a => a instanceof OpacityAnimator).length === 2, "the old words fade out as the new fade in")
+                  check(all.length === 2 && all.every(a => a instanceof OpacityAnimator && a.duration === 200),
+                        "only the two 200 ms fades run: " + all.map(a => a + " " + a.duration))
+                  check(all.some(a => a.to === 0) && all.some(a => a.to === 1), "the old words fade out as the new fade in")
                   check(test.named(test.face(true), "alert") !== null, "the alert shows")
               } },
             { what: "the crossfade ends", until: () => test.running(test.status).length === 0, then: () => {

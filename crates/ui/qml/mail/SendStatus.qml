@@ -134,8 +134,10 @@ Item {
         function enter(after) {
             delay = reduced ? 0 : after * Theme.motionScale
             if (status === "") return
-            riseIn.restart()
-            if (status === "sent" && !reduced) {
+            fadeIn.restart()
+            if (reduced) return
+            rise.restart()
+            if (status === "sent") {
                 check.draw(delay)
                 check.pop(delay + 60 * Theme.motionScale)
             }
@@ -154,7 +156,8 @@ Item {
         // Every motion at its end, at once: the next change starts from rest, and a face that left
         // is empty.
         function finish() {
-            riseIn.stop()
+            fadeIn.stop()
+            rise.stop()
             fadeOut.stop()
             planeOut.stop()
             check.finish()
@@ -240,31 +243,32 @@ Item {
             }
         }
 
-        ParallelAnimation {
-            id: riseIn
-            OpacityAnimator {
-                target: face
-                from: 0
-                to: 1
-                duration: face.reduced ? 200 : face.delay + 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: face.reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], face.delay, face.delay + 200 * Theme.motionScale)
-            }
-            YAnimator {
-                target: lift
-                from: face.reduced ? 0 : 3
-                to: 0
-                duration: face.reduced ? 200 : face.delay + 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: face.reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], face.delay, face.delay + 200 * Theme.motionScale)
-            }
-        }
         // The motions' values live on the face, an item: Qt 6.12.0's collector can drop what QML
         // declares on an animation.
+        readonly property int enterTime: reduced ? 200 : delay + 200 * Theme.motionScale
+        readonly property var enterCurve: reduced ? Theme.easing.linear : Motion.delayed([0, 0, 0, 1, 1, 1], delay, enterTime)
         readonly property int fadeWait: planeLeaves ? 40 * Theme.motionScale : 0
         readonly property int leaveTime: 220 * Theme.motionScale
         readonly property var leaveCurve: [0.3, 0, 0.8, 0.15, 1, 1]
         readonly property var bobCurve: [0.42, 0, 0.58, 1, 1, 1]
+        OpacityAnimator {
+            id: fadeIn
+            target: face
+            from: 0
+            to: 1
+            duration: face.enterTime
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: face.enterCurve
+        }
+        YAnimator {
+            id: rise
+            target: lift
+            from: 3
+            to: 0
+            duration: face.enterTime
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: face.enterCurve
+        }
         OpacityAnimator {
             id: fadeOut
             target: face

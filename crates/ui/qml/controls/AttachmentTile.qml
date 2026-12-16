@@ -352,7 +352,7 @@ T.Control {
                 Layout.fillWidth: true
                 style: Theme.text.row
                 elide: Text.ElideMiddle
-                text: root.name
+                text: Format.fileName(root.name)
             }
             Label {
                 visible: root.phase !== "failed"

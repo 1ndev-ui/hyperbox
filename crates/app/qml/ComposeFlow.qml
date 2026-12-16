@@ -1283,6 +1283,7 @@ Item {
         readonly property alias sendCheck: sendCheck
         readonly property alias fileViewer: fileViewer
         readonly property alias filePicker: filePicker
+        readonly property alias folderPicker: folderPicker
         readonly property alias shareTimes: shareTimesLoader
         readonly property alias plainAsk: plainAskLoader
         // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
@@ -1315,6 +1316,12 @@ Item {
             fileMode: Desktop.FileDialog.OpenFiles
             onAccepted: flow.addFiles(draftId, selectedFiles)
         }
+        Desktop.FolderDialog {
+            id: folderPicker
+            property string draftId
+            title: qsTr("Attach a folder")
+            onAccepted: flow.addFiles(draftId, [selectedFolder], "toolbar")
+        }
         // The draft's More menu (booking.md H-3, H-4): booking's links and times, or "Set up
         // booking…" while it is off; then "Send later…". It and Share times are made on first use
         // and kept: a popup makes its content when it is made, and most drafts never open them.
@@ -1332,6 +1339,8 @@ Item {
                 onEditorRequested: if (flow.bookingEditor) textEditor.requestIn(flow.bookingEditor)
                 onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
                 onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
+                canAttach: flow.bookingEditor?.canAttach ?? false
+                onAttachFolderRequested: flow.chooseFolder(flow.stateOf(flow.bookingEditor))
                 onMessage: text => flow.notify(text)
                 onSetupRequested: flow.bookingSetupRequested(String(flow.stateOf(flow.bookingEditor)?.recipients?.[0]?.name ?? "").split(" ")[0])
             }
@@ -1422,6 +1431,12 @@ Item {
         picker.draftId = state.draftId
         picker.open()
     }
+    function chooseFolder(state) {
+        if (!state) return
+        const picker = popupsOf(hostWhere(s => s.draftId === state.draftId)).folderPicker
+        picker.draftId = state.draftId
+        picker.open()
+    }
     // Clipboard files: images the text takes go in it at the caret, the others are attached.
     function pasteFiles(state) {
         if (!state) return false
@@ -1497,7 +1512,10 @@ Item {
         const files = state?.attachments ?? []
         // The images in the text are parts of the mail too.
         const parts = files.concat(state?.inlineFiles ?? [])
-        if (files.some(f => f.state === "unreadable")) return qsTr("Remove or replace the unreadable file to send.")
+        const unreadable = files.find(f => f.state === "unreadable")
+        // A folder over the zip limits carries why; its name says which chip to remove.
+        if (unreadable?.reason) return qsTr("Remove %1 to send.").arg(unreadable.name)
+        if (unreadable) return qsTr("Remove or replace the unreadable file to send.")
         if (parts.some(f => f.state === "adding")) return qsTr("Adding files…")
         const sender = state ? account(state.account) : null
         if (!sender || !parts.length) return ""
@@ -1754,6 +1772,17 @@ Item {
             else if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
             else flow.notify(qsTr("Hyperbox could not show the quoted text. Try again"), flow.slotOf(host))
         }
+        function onDraftFileProgress(id, fileId, name, progress) {
+            const host = flow.hostWhere(s => s.draftId === id)
+            const state = host ? flow.stateOf(host) : null
+            const files = state?.attachments ?? []
+            const at = files.findIndex(f => f.fileId === fileId && f.state === "adding")
+            if (at < 0) return
+            flow.hydrating = true
+            flow.setState(host, Object.assign({}, state, {attachments: files.map((f, i) => i !== at ? f
+                : Object.assign({}, f, {name, progress, zipping: true}))}))
+            flow.hydrating = false
+        }
         function onDraftFilesSaved(id, version, json, notice) {
             if (version !== flow.versions[id]) return
             const saved = JSON.parse(json)
@@ -1765,7 +1794,8 @@ Item {
             if (flow.closedReply?.draftId === id)
                 flow.closedReply = Object.assign({}, flow.closedReply, files)
             flow.hydrating = false
-            if (notice) flow.showToast({message: notice}, null, flow.slotOf(host))
+            if (saved.warning) flow.notify(saved.warning, flow.slotOf(host))
+            else if (notice) flow.showToast({message: notice}, null, flow.slotOf(host))
         }
         function onDraftSaved(id, version) {
             if (version !== flow.versions[id]) return

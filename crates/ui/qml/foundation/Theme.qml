@@ -196,7 +196,7 @@ QtObject {
     readonly property int controlMd: 32
     readonly property int rowCompact: 34
     readonly property int rowComfortable: 56
-    readonly property int railWidth: 52
+    readonly property int railWidth: 76
     readonly property int sidebarWidth: 240
     readonly property int listWidth: 420
     readonly property int listWidthMin: 372
@@ -204,7 +204,7 @@ QtObject {
     readonly property int readerWidthMin: 600
     readonly property int readerColumnMax: 820
     readonly property int widthCompact: 360
-    readonly property int widthMedium: 892
+    readonly property int widthMedium: 916
     readonly property int listWidthTight: 320
     readonly property int readerWidthTight: 520
     readonly property int widthExpanded: 1212

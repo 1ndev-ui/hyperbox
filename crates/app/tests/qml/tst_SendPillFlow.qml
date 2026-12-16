@@ -7,9 +7,9 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A new message on the pill path, with no network at its send: the
-// countdown pill, then "Queued “x” until you are back online" with Undo and a dim light (S13). A
+// countdown pill, then "Queued “x” until you are back online" with Undo and a dim light. A
 // hover holds it while the network comes back (a person's refresh); it then says "Sending “x”"
-// (S8) and "Sent “x”" with View (S10), and View opens Sent. Screen readers hear each sentence
+// in place, then "Sent “x”" with View, and View opens Sent. Screen readers hear each sentence
 // once. A new message never shows in the thread list. A compose window that sends with its own
 // pill shows Sent, and the window goes 1.2 s later.
 Item {
@@ -89,7 +89,7 @@ Item {
                   check(toast.message === "Sending “Pill flow”" && toast.action === "Undo", "the countdown pill: " + toast.message)
                   check(test.record().presented !== "card", "a new message has no card")
               } },
-            { what: "S13: queued until the network is back", until: () => toast.message.startsWith("Queued") && !test.stage.pills.busy,
+            { what: "queued until the network is back", until: () => toast.message.startsWith("Queued") && !test.stage.pills.busy,
               then: () => {
                   check(toast.message === "Queued “Pill flow” until you are back online" && toast.icon === "clock", "the queued sentence: " + toast.message)
                   check(toast.action === "Undo" && toast.kbd === "Z" && !toast.error, "Undo, with Z")
@@ -100,9 +100,9 @@ Item {
                   toast.forceState = "hover"
                   MailService.retry()
               } },
-            { what: "S8: it says Sending, in place", until: () => toast.message === "Sending “Pill flow”" && toast.visible,
+            { what: "it says Sending, in place", until: () => toast.message === "Sending “Pill flow”" && toast.visible,
               then: () => check(!toast.counting && toast.action === "", "no Undo and no seconds once it left the window") },
-            { what: "S10: Sent with View", until: () => toast.message === "Sent “Pill flow”" && !test.stage.pills.busy, then: () => {
+            { what: "Sent with View", until: () => toast.message === "Sent “Pill flow”" && !test.stage.pills.busy, then: () => {
                 check(toast.action === "View" && toast.icon === "check" && toast.glyph.name === "check", "the check and View")
                 const said = s => test.heard.filter(t => t === s).length
                 check(said("Sending “Pill flow”") === 1 && said("Sent “Pill flow”") === 1 && test.heard.filter(t => t.startsWith("Queued")).length === 1,
@@ -125,7 +125,7 @@ Item {
                 test.win.requestActivate()
             } },
             { what: "the window is active", until: () => test.win.active, then: () => test.key(Qt.Key_Return, Qt.ControlModifier) },
-            { what: "S15: the window's own pill", until: () => test.win.toast.visible && test.win.toast.counting, then: () => {
+            { what: "the window's own pill", until: () => test.win.toast.visible && test.win.toast.counting, then: () => {
                 check(test.win.toast.message === "Sending “Window flow”" && !test.win.form.enabled, "the countdown in the window, its form waits")
                 check(!toast.visible, "the main window shows no pill for it")
             } },

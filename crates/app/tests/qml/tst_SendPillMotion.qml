@@ -7,12 +7,12 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. SendPillMotion, the send pill's motions, on a real SendToast with
 // fake sends and the flow's side of a slot (as ComposeFlow has it):
-// - enter: the countdown pill comes in on the snappy spring (S15);
+// - enter: the countdown pill comes in on the snappy spring;
 // - retext: a new sentence through one shell on the quick spring, with the pill's own surface and
-//   words under it and the rim's light after it (S8); the same words start only the light;
+//   words under it and the rim's light after it; the same words start only the light;
 // - sentPill: the seal and "Sent “x”" with its drawn check, then out in place after 2.4 s, which
-//   a hover holds (S10); failPill: the error tone, Open Outbox and the failed rim, with an error
-//   toast's life (S12); queuedPill: Undo and a dim light (S13);
+//   a hover holds; failPill: the error tone, Open Outbox and the failed rim, with an error
+//   toast's life; queuedPill: Undo and a dim light;
 // - leave (160 ms, a 200 ms fade when removed), jump (no motion, no landed) and finish();
 // - another toast that takes the slot ends a step; reduced motion is a 200 ms cross-fade;
 // - a compose window's part keeps its error pill, ends the window's send 1.2 s after Sent, and
@@ -25,6 +25,8 @@ Item {
     width: 1000
     height: 640
     readonly property bool busy: driver.busy
+    // The host's own limit: the pills stay their time (2.4 s, 4 s), and a hover holds one.
+    readonly property int timeout: 60000
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -205,6 +207,17 @@ Item {
         return out
     }
     function near(a, b) { return Math.abs(a - b) < 1e-6 }
+    function sameCurve(a, b) { return a.length === b.length && Array.from(a).every((v, i) => test.near(v, b[i])) }
+    // The part's entrance (to opacity 1) or exit (to 0): its opacity and Y animators.
+    function pairOf(part, opacity) {
+        for (const object of part.data) {
+            const all = object.animations
+            if (all?.length === 2 && String(all[0]).startsWith("QQuickOpacityAnimator") && String(all[1]).startsWith("QQuickYAnimator")
+                && all[0].to === opacity)
+                return all
+        }
+        return []
+    }
 
     StepDriver {
         id: driver
@@ -221,10 +234,15 @@ Item {
                 check(pill.visible && pill.contentItem.opacity === 0 && pill.contentItem.y === 8, "it starts clear, 8 px down")
                 check(motion.busy, "the part is busy while the pill comes in")
             } },
-            { what: "S15: in on the snappy spring", until: () => test.landedSince().length > 0 && test.timed("enter"), then: () => {
+            { what: "in on the snappy spring", until: () => test.landedSince().length > 0 && test.timed("enter"), then: () => {
                 check(test.onTime("enter"), `it lands with the snappy spring: ${test.early.enter} ${test.late.enter}`)
                 check(JSON.stringify(test.landedSince()) === '["1 enter"]', "one landing: " + test.landedSince())
                 check(pill.contentItem.opacity === 1 && pill.contentItem.y === 0, "at rest")
+                const [fade, rise] = test.pairOf(motion, 1)
+                const snappy = Theme.spring.snappy
+                check(fade?.duration === snappy.duration && rise?.duration === snappy.duration && rise?.from === 8 && rise?.to === 0
+                      && test.sameCurve(fade.easing.bezierCurve, snappy.curve) && test.sameCurve(rise.easing.bezierCurve, snappy.curve),
+                      "opacity and 8 px up, both on the snappy spring")
                 check(test.spoken - test.spoken0 === 1, "heard once: " + (test.spoken - test.spoken0))
                 check(test.moving(motion).length === 0, "nothing runs after the landing: " + test.moving(motion))
                 test.mark()
@@ -232,7 +250,7 @@ Item {
                 motion.retext(test.send, pill, "sending")
                 check(test.shellOf(motion).visible && !pill.surfaceShown, "the shell covers the pill while its words are taken")
             } },
-            { what: "S8: the shell carries the pill to its new width", layout: false,
+            { what: "the shell carries the pill to its new width", layout: false,
               until: () => pill.message === "Sending “Car for Friday”" && test.shellOf(motion).to.width !== test.shellOf(motion).from.width, then: () => {
                 const shell = test.shellOf(motion)
                 const d = Motion.springAt("quick", 0.9), span = Theme.spring.quick.duration
@@ -265,7 +283,7 @@ Item {
                                { name: "sentOut", ms: 2400 + 160, running: () => pill.visible }]
                 motion.sentPill(test.send, pill)
             } },
-            { what: "S10: the seal and the check", layout: false, until: () => pill.message === "Sent “Car for Friday”", then: () => {
+            { what: "Sent: the seal and the check", layout: false, until: () => pill.message === "Sent “Car for Friday”", then: () => {
                 check(test.seals(motion).length === 2 && test.seals(motion).every(s => s.visible && s.running), "the seal follows the shell's way")
                 check(pill.glyph.name === "check" && pill.glyph.moving, "the check draws")
                 check(pill.action === "View" && pill.edge === "", "View, and the light gave way to the seal")
@@ -282,9 +300,11 @@ Item {
                 check(!motion.busy, "the part is done")
                 test.mark()
                 test.reference("failIn", Theme.spring.snappy.duration, () => motion.busy)
+                // The pointer holds the error pill's own life while the test reads it.
+                pill.forceState = "hover"
                 motion.failPill(test.send, pill)
             } },
-            { what: "S12: a closed pill comes in with the error", until: () => test.landedSince().length > 0 && test.timed("failIn"), then: () => {
+            { what: "not sent: a closed pill comes in with the error", until: () => test.landedSince().length > 0 && test.timed("failIn"), then: () => {
                 check(test.onTime("failIn"), `in on the snappy spring: ${test.early.failIn} ${test.late.failIn}`)
                 check(pill.error && pill.errorLine && pill.message === "Gmail rejected “Car for Friday”" && pill.action === "Open Outbox",
                       "the 40 px error tone with Open Outbox")
@@ -292,6 +312,7 @@ Item {
                 check(pill.timed && pill.escDismisses && pill.closeOnAction, "an error toast's life: 10 s, held by a hover, and Esc closes it")
                 check(test.spoken - test.spoken0 === 1 && pill.contentItem.Accessible.role === Accessible.AlertMessage, "heard once, as an alert")
                 check(test.shellOf(motion).outgoing.sourceItem === null, "the textures let the pill go after a frame")
+                pill.forceState = ""
                 test.mark()
                 test.reference("leave", 160, () => motion.busy)
                 motion.leave(test.send, pill, false)
@@ -300,10 +321,15 @@ Item {
                 check(test.onTime("leave"), `160 ms: ${test.early.leave} ${test.late.leave}`)
                 check(!pill.visible && JSON.stringify(test.landedSince()) === '["1 leave"]', "closed, one landing")
                 check(pill.edge === "", "the rim's light went with the pill")
+                const [fade, drop] = test.pairOf(motion, 0)
+                const out = [0.3, 0, 1, 1, 1, 1]
+                check(fade?.duration === 160 && drop?.duration === 160 && drop?.to === 4
+                      && test.sameCurve(fade.easing.bezierCurve, out) && test.sameCurve(drop.easing.bezierCurve, out),
+                      "opacity and 4 px down over 160 ms on (0.3, 0, 1, 1)")
                 test.mark()
                 motion.queuedPill(test.send, pill)
             } },
-            { what: "S13: queued, with Undo and a dim light", until: () => test.landedSince().length > 0, then: () => {
+            { what: "queued, with Undo and a dim light", until: () => test.landedSince().length > 0, then: () => {
                 check(pill.message === "Queued “Car for Friday” until you are back online" && pill.icon === "clock" && pill.action === "Undo"
                       && pill.kbd === "Z" && !pill.error, "the clock, Undo and Z")
                 check(pill.edge === "queued" && pill.sendRecord && !pill.timed, "a dim light; the part holds its time")
@@ -314,6 +340,8 @@ Item {
             { what: "a send taken back fades in 200 ms", until: () => test.landedSince().length > 0 && test.timed("removed"), then: () => {
                 check(test.onTime("removed"), `200 ms: ${test.early.removed} ${test.late.removed}`)
                 check(!pill.visible, "closed")
+                const [fade, drop] = test.pairOf(motion, 0)
+                check(fade?.duration === 200 && drop?.to === 0 && test.sameCurve(fade.easing.bezierCurve, Theme.easing.linear), "a plain 200 ms fade")
                 test.mark()
                 // The pointer is on the pill as it comes.
                 pill.forceState = "hover"

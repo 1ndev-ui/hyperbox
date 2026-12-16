@@ -6,7 +6,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. A compose window sends with its own pill (S15), and every send of
+// Run by crates/app/tests/qml.rs. A compose window sends with its own pill, and every send of
 // this demo is refused: the pill comes in with the countdown while the form waits, and its Undo
 // gives the form back in the same window. The refusal keeps its error pill in the window ("Gmail
 // rejected “x”", Edit, no lifetime); Edit closes it at once and gives the form back there. Closing
@@ -78,7 +78,7 @@ Item {
                 test.win.requestActivate()
             } },
             { what: "the window is active", until: () => test.win.active, then: () => test.key(Qt.Key_Return, Qt.ControlModifier) },
-            { what: "S15: the window's pill counts down", until: () => test.win.toast.visible && test.win.toast.counting && !test.win.pills.busy,
+            { what: "the window's pill counts down", until: () => test.win.toast.visible && test.win.toast.counting && !test.win.pills.busy,
               then: () => {
                   check(test.win.toast.message === "Sending “Window reject”" && test.win.toast.action === "Undo", "the countdown with Undo")
                   check(!test.win.form.enabled && !toast.visible, "the form waits; the main window shows nothing")
@@ -90,7 +90,7 @@ Item {
                   test.win.requestActivate()
               } },
             { what: "the window is active again", until: () => test.win.active, then: () => test.key(Qt.Key_Return, Qt.ControlModifier) },
-            { what: "S12: the refusal keeps its error pill in the window", until: () => test.win.toast.visible && test.win.toast.error && !test.win.pills.busy,
+            { what: "the refusal keeps its error pill in the window", until: () => test.win.toast.visible && test.win.toast.error && !test.win.pills.busy,
               then: () => {
                   const pill = test.win.toast
                   check(pill.message === "Gmail rejected “Window reject”" && pill.action === "Edit" && pill.errorLine, "the 40 px error tone with Edit: " + pill.message)

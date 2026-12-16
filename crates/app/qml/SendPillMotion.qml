@@ -2,11 +2,11 @@ import QtQuick
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The send pill in motion (send.html, v13): it says in place what happens to a send (S8), says
-// Sent with its drawn check (S10), not sent (S12) or queued (S13), comes in (S15) and leaves. One
-// moves the main window's pill (SendStage.pills); each compose window has its own (`windowMode`),
-// whose Sent and queued pills end that window's send. The flow writes what a pill says
-// (`pillContent`, `retextSlot`), and SendStage picks the step.
+// The send pill in motion (artboards SendStates): it says in place what happens to a send, says
+// Sent with its drawn check, not sent or queued, comes in and leaves. One moves the main window's
+// pill (SendStage.pills); each compose window has its own (`windowMode`), whose Sent and queued
+// pills end that window's send. The flow writes what a pill says (`pillContent`, `retextSlot`),
+// and SendStage picks the step.
 // A new sentence goes through one shell (SendShell) over the pill: the pill keeps its center and
 // height while its width moves on the quick spring, the old words fade out over d - 100 … d and
 // the new ones in over d - 80 … d + 80 (d: the quick spring at 90 %). The pill's own surface and
@@ -76,8 +76,8 @@ Item {
         return layer ? Qt.size(layer.width, layer.height) : Qt.size(0, 0)
     }
 
-    // S15, and S1 with no box on screen: the countdown pill comes in, opacity and 8 px up on the
-    // snappy spring.
+    // The countdown pill comes in, opacity and 8 px up on the snappy spring: a compose window's,
+    // or the main window's when the composer is no longer on screen to fold into it.
     function enter(record, toast) {
         const s = begin(record, toast, "enter", "pending")
         call(() => flow.showPill(record, true))
@@ -85,15 +85,15 @@ Item {
         if (!shows(s)) return landSoon(s)
         comeIn(s)
     }
-    // S8: the pill says `target` (sending, queued or failed). The same words start only the
-    // light (Undo send off, at the claim).
+    // The pill says `target` (sending, queued or failed). The same words start only the light
+    // (Undo send off: the pill already says Sending when the send leaves).
     function retext(record, toast, target) { say(record, toast, "retext", target) }
-    // S10: the seal plays while "Sent “x”" comes with View and its check; the pill stays
+    // Sent: the seal plays while "Sent “x”" comes with View and its check; the pill stays
     // `sentLife`, then leaves where it is (in a compose window, the window's send ends).
     function sentPill(record, toast) { say(record, toast, "sentPill", "delivered") }
-    // S12: the error tone, the provider's refusal and the failed rim.
+    // Not sent: the error tone, the provider's refusal and the failed rim.
     function failPill(record, toast) { say(record, toast, "failPill", "failed") }
-    // S13: queued, with the clock, Undo and a dim light, for `queuedLife`.
+    // Queued: the clock, Undo and a dim light, for `queuedLife`.
     function queuedPill(record, toast) { say(record, toast, "queuedPill", "queued") }
     // The pill leaves where it is: 160 ms out; a send taken back fades in 200 ms (`removed`).
     function leave(record, toast, removed) {

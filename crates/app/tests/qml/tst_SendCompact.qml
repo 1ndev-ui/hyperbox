@@ -84,7 +84,7 @@ Item {
               } },
             { what: "back on the list, the pill goes with the page", until: () => shell.page === 1 && toast.parent === shell.listPane,
               then: () => check(toast.visible && toast.counting, "it keeps counting on the list page") },
-            { what: "S12: the refusal shows as the error pill", until: () => toast.visible && toast.error && !compose.stage.pills.busy,
+            { what: "the refusal shows as the error pill", until: () => toast.visible && toast.error && !compose.stage.pills.busy,
               then: () => {
                   check(toast.message === "Gmail rejected “" + test.subject + "”", "the provider's refusal: " + toast.message)
                   check(toast.action === "Open Outbox" && toast.errorLine && toast.edge === "failed", "Open Outbox, one line, the failed rim")

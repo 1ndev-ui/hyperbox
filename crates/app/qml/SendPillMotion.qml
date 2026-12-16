@@ -109,6 +109,7 @@ Item {
         const showsIt = toast.visible && slot.toastOutbox === record.outbox
         if (target === "pending") {
             call(() => flow.showPill(record, true))
+            if (toast.visible && slot.toastOutbox === record.outbox) setEdge(toast, "")
         } else if (["sending", "queued", "failed", "delivered"].includes(target)) {
             const content = flow.pillContent(record, target)
             if (!(showsIt && same(toast, content))) call(() => flow.retextSlot(slot, record, content))
@@ -132,7 +133,7 @@ Item {
         }
         if (phase === "out" && shows(s)) {
             call(() => s.toast.quietClose())
-        } else if (phase !== "out" && phase !== "done") {
+        } else if (phase !== "out" && phase !== "done" && shows(s)) {
             if (s.target === "delivered") s.toast.glyph.finish()
             settle(s)
         }

@@ -204,12 +204,19 @@ fn load(name: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
     Ok(Some(secret))
 }
 
+/// One operation at a time: a split secret's parts and its named credential change together,
+/// and two saves (or a save and a read) of one secret must not mix their parts.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| Error::Storage(format!("the Credential Manager call did not finish: {e}")))?
+    tokio::task::spawn_blocking(move || {
+        let _only = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        work()
+    })
+    .await
+    .map_err(|e| Error::Storage(format!("the Credential Manager call did not finish: {e}")))?
 }
 
 impl Secrets for Credentials {

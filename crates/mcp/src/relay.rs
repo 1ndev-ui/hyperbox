@@ -165,9 +165,9 @@ fn forward(stream: Stream) -> Result<(), String> {
                 if out.write_all(&line).and_then(|()| out.flush()).is_err() {
                     return Ok(());
                 }
-                let answered = answers(&line);
-                let left = pending.fetch_sub(answered, Ordering::AcqRel) - answered;
-                if closed.load(Ordering::Acquire) && left <= 0 {
+                pending.fetch_sub(answers(&line), Ordering::AcqRel);
+                // The count after the input closed: a request can come in between.
+                if closed.load(Ordering::Acquire) && pending.load(Ordering::Acquire) <= 0 {
                     return Ok(());
                 }
             }

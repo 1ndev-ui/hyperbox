@@ -10,7 +10,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_INBOUND, ReadFile};
 use windows_sys::Win32::System::Pipes::{
@@ -30,10 +31,13 @@ pub struct Instance {
     // Keep the lock until the process ends, with the mail service and its SQLite connections.
     _lock: File,
     pipe: Pipe,
+    /// The thread that reads the pipe, from `watch` on.
+    reader: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+    stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
-/// The pipe instance that waits for the next launch.
-struct Pipe(HANDLE);
+/// The pipe instance that waits for the next launch, and whether it is closed.
+struct Pipe(HANDLE, std::sync::atomic::AtomicBool);
 
 // SAFETY: a pipe handle can be used from any thread; only the launcher thread reads it.
 unsafe impl Send for Pipe {}
@@ -56,7 +60,12 @@ impl Instance {
             match lock.try_lock() {
                 Ok(()) => {
                     let pipe = Pipe::create(&name)?;
-                    return Ok(Some(Self { _lock: lock, pipe }));
+                    return Ok(Some(Self {
+                        _lock: lock,
+                        pipe,
+                        reader: Default::default(),
+                        stopped: Default::default(),
+                    }));
                 }
                 Err(fs::TryLockError::Error(e)) => return Err(e),
                 Err(fs::TryLockError::WouldBlock) => {}
@@ -66,7 +75,8 @@ impl Instance {
                 // The owner is making its pipe, exiting, or reading an earlier launch. Retry
                 // the lock as well as the send, so a start can take over after a cut one.
                 Err(e)
-                    if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ResourceBusy)
+                    if (e.kind() == ErrorKind::NotFound
+                        || e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32))
                         && Instant::now() < deadline =>
                 {
                     std::thread::sleep(Duration::from_millis(10));
@@ -81,15 +91,30 @@ impl Instance {
     pub fn watch(&self, engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {
         ffi::hyperbox_app_watch_launcher(engine, -1);
         let pipe = self.pipe.0 as usize;
-        std::thread::Builder::new()
+        let stopped = std::sync::Arc::clone(&self.stopped);
+        let reader = std::thread::Builder::new()
             .name("launcher".into())
-            .spawn(move || serve(pipe as HANDLE))
+            .spawn(move || serve(pipe as HANDLE, &stopped))
             .ok();
+        *self.reader.lock().unwrap_or_else(|e| e.into_inner()) = reader;
     }
 
-    /// The pipe goes with the process; a launch that comes after the windows closed waits until
-    /// the process ends, then starts a new owner.
-    pub fn stop_accepting(&self) {}
+    /// Takes no more launches once the windows closed: the reader stops (its wait for a client
+    /// is cancelled) and the pipe closes, so a later start finds no pipe, waits for the lock and
+    /// becomes the owner when this process ends.
+    pub fn stop_accepting(&self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::IO::CancelSynchronousIo;
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::Release);
+        let reader = self.reader.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(reader) = reader {
+            // SAFETY: the thread lives until joined below; a cancel of no I/O does nothing.
+            unsafe { CancelSynchronousIo(reader.as_raw_handle()) };
+            let _ = reader.join();
+        }
+        self.pipe.close();
+    }
 }
 
 impl Pipe {
@@ -113,14 +138,23 @@ impl Pipe {
         if handle == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self(handle))
+        Ok(Self(handle, Default::default()))
+    }
+}
+
+impl Pipe {
+    /// Closes the pipe once; a second call does nothing.
+    fn close(&self) {
+        if !self.1.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            // SAFETY: the handle is this instance's own, closed once.
+            unsafe { CloseHandle(self.0) };
+        }
     }
 }
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        // SAFETY: the handle is this instance's own, closed once.
-        unsafe { CloseHandle(self.0) };
+        self.close();
     }
 }
 
@@ -135,8 +169,8 @@ fn send(name: &str, payload: &[u8]) -> io::Result<()> {
     })
 }
 
-/// Reads one launch after another until the process ends.
-fn serve(pipe: HANDLE) {
+/// Reads one launch after another until the process ends or the owner stops taking them.
+fn serve(pipe: HANDLE, stopped: &std::sync::atomic::AtomicBool) {
     let mut buffer = vec![0u8; MAX_PAYLOAD];
     loop {
         // SAFETY: waits for a client on the pipe this instance made. A client that connected
@@ -148,6 +182,9 @@ fn serve(pipe: HANDLE) {
                 unsafe { GetLastError() },
                 ERROR_PIPE_CONNECTED | ERROR_NO_DATA
             );
+        if stopped.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         if !connected {
             log::warn!("the launcher pipe stopped: {}", io::Error::last_os_error());
             return;

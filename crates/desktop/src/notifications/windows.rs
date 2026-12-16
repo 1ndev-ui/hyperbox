@@ -186,7 +186,7 @@ impl Notifier for System {
     }
 
     async fn close(&mut self, id: &NoticeId) -> Result<()> {
-        if self.shown.remove(&id.number()).is_none() {
+        if id.service() != SERVICE || self.shown.remove(&id.number()).is_none() {
             return Ok(());
         }
         ToastNotificationManager::History()

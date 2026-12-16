@@ -17,6 +17,16 @@ T.Control {
     property string email: qsTr("to you")
     property string time
     property string exactTime
+    // ---- Send status: your own message on its way (SendStatus in the time slot) ----
+    // "" shows the time as every card does; sending | retrying | queued | failed | sent | time show
+    // SendStatus in its place, made only for such a card.
+    property string sendStatus: ""
+    // The Date that left, in Unix seconds: the time status shows it as every card shows its time
+    // (`time` and `exactTime` when it is 0).
+    property real sendTime: 0
+    // The status's plane holds still: the light's loop is capped, or a shell carries the card.
+    property bool sendCapped: false
+    // ---- end of send status ----
     property bool collapsed: false
     // Closed, keep the body: the one that the last open made, or one the host prepares before a
     // click (the host keeps a few: each HTML page is a Chromium renderer).
@@ -715,6 +725,7 @@ T.Control {
                 }
                 MailTimestamp {
                     id: headerTime
+                    visible: root.sendStatus === ""
                     // The compact card's click target sits above its header.
                     hoveredThroughCard: root.collapsed && compactHit.containsMouse
                         && contains(mapFromItem(compactHit, compactHit.mouseX, compactHit.mouseY))
@@ -724,6 +735,24 @@ T.Control {
                     font.features: { "tnum": 1 }
                     text: root.time
                 }
+                // ---- Send status: in the time's place ----
+                Loader {
+                    objectName: "sendStatusSlot"
+                    active: root.sendStatus !== ""
+                    visible: active
+                    // Its exact width, as the time's Label asks: a layout rounds an implicit width up.
+                    Layout.preferredWidth: implicitWidth
+                    sourceComponent: SendStatus {
+                        objectName: "sendStatus"
+                        status: root.sendStatus
+                        time: root.sendTime > 0 ? Format.displayTime(root.sendTime) : root.time
+                        exactTime: root.sendTime > 0 ? Format.exactTime(root.sendTime) : root.exactTime
+                        capped: root.sendCapped
+                        hoveredThroughCard: root.collapsed && compactHit.containsMouse
+                            && contains(mapFromItem(compactHit, compactHit.mouseX, compactHit.mouseY))
+                    }
+                }
+                // ---- end of send status ----
             }
             IconButton {
                 id: disclosure

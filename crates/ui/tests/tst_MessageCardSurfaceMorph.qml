@@ -9,19 +9,26 @@ import "support"
 // first frame, its focus ring goes at once, and only its surface moves, on the smooth spring,
 // behind content already at its end, so the reader moves only through its glide. Below other
 // content (a reply in the middle of a thread) the card's height closes on the smooth spring
-// instead. Reduced motion has no motion.
+// instead. A window that resizes across width-medium and down to a phone's width during a fold
+// and an unfold, with the card's light on, ends both in place (the crash of a ShaderEffectSource
+// in a resize, tst_PreviewResize). Reduced motion has no motion.
 Item {
     id: test
     readonly property bool busy: driver.busy
     property real withBox: 0
     property real folded: 0
+    // Widths that cross width-medium both ways and reach a phone's width.
+    readonly property var widths: [880, 900, 600, 380, 1000, 420, 892, 891, 1440, 380, 1280]
+    function resizes(what) {
+        return widths.map(w => ({ what: what + ": the window is " + w + " px wide", then: () => test.Window.window.width = w }))
+    }
 
     Rectangle { anchors.fill: parent; color: Theme.canvas }
     MessageCard {
         id: card
         x: 40
         y: 40
-        width: 560
+        width: Math.min(560, test.width - 80)
         height: implicitHeight
         from: "Lina Haddad"
         email: "to you, Omar, Sara"
@@ -164,6 +171,26 @@ Item {
               } },
             { what: "the height opens to the box", layout: false, until: () => card.replySpace === card.replyTarget,
               then: () => {
+                  card.edge = "sending"
+                  card.reply = null
+                  card.foldReply()
+              } },
+            ...test.resizes("a fold"),
+            { what: "the fold ends in place", until: () => !card.surfaceMoving,
+              then: () => {
+                  test.check(test.surface.visible && test.shell === null && card.height === card.finalHeight
+                             && card.replySpace === 0, "the card ends folded, on its own Surface")
+                  card.reply = box
+                  card.unfoldReply(card.height)
+              } },
+            ...test.resizes("an unfold"),
+            { what: "the unfold ends in place", until: () => !card.surfaceMoving,
+              then: () => {
+                  test.check(test.surface.visible && test.shell === null && card.height === card.finalHeight
+                             && card.replySpace === card.replyTarget, "the card ends with its box, on its own Surface")
+                  card.edge = ""
+              } },
+            { what: "reduced motion", then: () => {
                   // Reduced motion: no motion at all; the stage crossfades the box.
                   Theme.motionScale = 0
                   card.reply = null

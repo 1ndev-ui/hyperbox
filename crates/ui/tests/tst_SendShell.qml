@@ -6,7 +6,8 @@ import "support"
 
 // A SendShell draws a Surface exactly at its end (t = 1), with the card and the popover look in
 // every theme, and its outgoing content exactly as it was at its start (t = 0): the real items
-// take its place with no seam. Its way follows the spring, and it lasts the spring's duration.
+// take its place with no seam. Its way follows the spring, and it lasts the spring's duration;
+// finish(), a hide or a hidden window end it at once, once.
 // tst_SendShellScaled runs it at a desktop scale of 1.6, where the offscreen window draws only its
 // bottom left 800 x 500 px: every part the test reads sits there, on multiples of 5 px (whole
 // device pixels at 1.6).
@@ -214,6 +215,14 @@ Item {
                   stage.visible = false
                   test.check(test.finishedCount === 1 && test.shell.t === 1 && !test.shell.running, "a hidden shell ends at t = 1")
                   stage.visible = true
+                  test.finishedCount = 0
+                  test.shell.start()
+              } },
+            { what: "a shell in a window that hides ends at once", layout: false,
+              then: () => {
+                  test.Window.window.hide()
+                  test.check(test.finishedCount === 1 && test.shell.t === 1 && !test.shell.running, "a shell in a hidden window ends at t = 1")
+                  test.Window.window.show()
               } },
             { what: "references end", until: () => !late.running },
         ]

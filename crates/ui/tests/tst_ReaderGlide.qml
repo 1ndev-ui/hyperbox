@@ -8,7 +8,7 @@ import "support"
 // A send step makes the reader's page shorter at its end (the answered card folds): the scroll
 // position clamps, and the page glides from where it was on the step's curve, on the render
 // thread, so nothing jumps. A page that did not clamp does not move, the arm lasts one layout,
-// a glide takes over from a running one, and a pinch stops it.
+// a glide takes over from a running one, and a pinch or a window that hides stops it.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -119,6 +119,14 @@ Item {
                   pane.beginPinch(Qt.point(200, 200))
                   test.check(!test.glideMotion.running && test.frame.y === 0, "a pinch stops the glide")
                   pane.endPinch(true)
+                  pane.glide(-100, Theme.spring.smooth.curve, 2000)
+              } },
+            { what: "a window that hides stops the glide", layout: false,
+              then: () => {
+                  test.check(test.glideMotion.running, "the glide runs")
+                  test.Window.window.hide()
+                  test.check(!test.glideMotion.running && test.frame.y === 0, "a hidden window ends the glide at its place")
+                  test.Window.window.show()
               } },
         ]
     }

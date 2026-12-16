@@ -84,13 +84,19 @@ ShaderEffect {
         return 1 - Math.exp(-zeta * w) * (Math.cos(damped * w) + zeta / damped * Math.sin(damped * w))
     }
     property real startedAt: 0
-    // The end now: a hidden shell has nothing to show.
+    // The end now. A hidden shell has nothing to show, and in a hidden window, which does not
+    // draw, its animator would wait.
     function finish() {
         if (!run.running) return
         run.stop()
         end()
     }
     onVisibleChanged: if (!visible) finish()
+    Connections {
+        target: root.Window.window
+        enabled: run.running
+        function onVisibleChanged() { if (!root.Window.window.visible) root.finish() }
+    }
     // Once per motion: stopping an animator reports its end too.
     function end() {
         if (ended) return

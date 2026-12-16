@@ -30,6 +30,8 @@ const MAX_PAYLOAD: usize = 64 * 1024;
 pub struct Instance {
     // Keep the lock until the process ends, with the mail service and its SQLite connections.
     _lock: File,
+    /// The pipe's name: `stop_accepting` connects to it to wake the reader.
+    name: String,
     pipe: Pipe,
     /// The thread that reads the pipe, from `watch` on.
     reader: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -62,6 +64,7 @@ impl Instance {
                     let pipe = Pipe::create(&name)?;
                     return Ok(Some(Self {
                         _lock: lock,
+                        name,
                         pipe,
                         reader: Default::default(),
                         stopped: Default::default(),
@@ -99,9 +102,9 @@ impl Instance {
         *self.reader.lock().unwrap_or_else(|e| e.into_inner()) = reader;
     }
 
-    /// Takes no more launches once the windows closed: the reader stops (its wait for a client
-    /// is cancelled) and the pipe closes, so a later start finds no pipe, waits for the lock and
-    /// becomes the owner when this process ends.
+    /// Takes no more launches once the windows closed: the reader stops and the pipe closes, so
+    /// a later start finds no pipe, waits for the lock and becomes the owner when this process
+    /// ends.
     pub fn stop_accepting(&self) {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::IO::CancelSynchronousIo;
@@ -109,9 +112,21 @@ impl Instance {
             .store(true, std::sync::atomic::Ordering::Release);
         let reader = self.reader.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(reader) = reader {
-            // SAFETY: the thread lives until joined below; a cancel of no I/O does nothing.
-            unsafe { CancelSynchronousIo(reader.as_raw_handle()) };
-            let _ = reader.join();
+            // A cancel ends only a wait that has started, and the reader may be between two
+            // (showing a launch): until it ends, cancel again and connect to the pipe, which ends
+            // a wait that starts later. The reader then sees `stopped` and returns.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !reader.is_finished() && Instant::now() < deadline {
+                // SAFETY: the thread lives until joined below; a cancel of no I/O does nothing.
+                unsafe { CancelSynchronousIo(reader.as_raw_handle()) };
+                let _ = File::options().write(true).open(&self.name);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if reader.is_finished() {
+                let _ = reader.join();
+            } else {
+                log::warn!("the launcher thread did not stop; the pipe closes without it");
+            }
         }
         self.pipe.close();
     }

@@ -12,7 +12,8 @@ import "../../../ui/tests/support"
 // rejected “x”", Edit, no lifetime); Edit closes it at once and gives the form back there. Closing
 // a window that shows its error gives the failure to the main window. Closing a window during the
 // countdown moves its pill (the time left and Undo) to the main window, and that Undo opens the
-// composition in a window again.
+// composition in a window again. A window closed as it sends, before the app has the message,
+// keeps no draft and shows no pill: the pill comes in the main window.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -142,7 +143,37 @@ Item {
                   test.win.closeRequested()
               } },
             { what: "the window closes with its draft", until: () => !test.win.visible, then: () => toast.dismiss() },
-            { what: "nothing shows", until: () => !toast.visible },
+            { what: "nothing shows", until: () => !toast.visible, then: () => test.newWindow("Window closed before its ack") },
+            { what: "a third sheet opens", until: () => sheet.opened, then: () => {
+                sheet.subject = test.pendingSubject
+                sheet.bodyEditor.insert(0, "Closed as it sends.")
+                compose.popOut(compose.sheet)
+            } },
+            { what: "a third window", until: () => test.windowOf("Window closed before its ack") !== null, then: () => {
+                test.win = test.windowOf("Window closed before its ack")
+                test.win.requestActivate()
+            } },
+            { what: "it sends, and closes before the app has the message", until: () => test.win.active, then: () => {
+                test.click(test.control(test.win.form.sendButton, "Send"))
+                check(test.win.form.inert, "the form waits for the app")
+                test.win.closeRequested()
+                check(!test.win.visible && !toast.visible, "the window goes, and says no Draft saved")
+            } },
+            { what: "its pill counts down in the main window", until: () => toast.visible && toast.counting && !compose.stage.pills.busy,
+              then: () => {
+                  check(toast.message === "Sending “Window closed before its ack”" && toast.action === "Undo", "the countdown with Undo: " + toast.message)
+                  check(!test.win.visible && !test.win.toast.visible, "nothing in the window that closed")
+                  test.click(test.control(toast.contentItem, "Undo"))
+              } },
+            { what: "Undo opens it in a window again", until: () => test.windowOf("Window closed before its ack") !== null && test.outbox.every(m => m.subject !== "Window closed before its ack"),
+              then: () => {
+                  test.win = test.windowOf("Window closed before its ack")
+                  check(test.text().startsWith("Closed as it sends."), "with its text")
+                  check(!test.win.toast.visible, "its window shows no old pill")
+                  test.win.closeRequested()
+              } },
+            { what: "the third window closes with its draft", until: () => !test.win.visible, then: () => toast.dismiss() },
+            { what: "nothing shows at the end", until: () => !toast.visible },
         ]
     }
 }

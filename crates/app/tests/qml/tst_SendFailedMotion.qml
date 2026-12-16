@@ -11,7 +11,8 @@ import "../../../ui/tests/support"
 // an unknown recipient), with motion on: the card comes, then shows Not sent with the failed edge
 // and the tinted note with Try again and Edit; the reader keeps its end while the note takes its
 // place. Edit (the real button) fades the card out in 200 ms while the box opens again in the
-// card it answers, with its text; then the card goes.
+// card it answers, with its text; then the card goes. A resize during that fade gives the
+// composition back once: what the person typed in the box meanwhile stays.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -73,6 +74,8 @@ Item {
     property var sent: null
     property Item card: null
     property real editAt: 0
+    property real editKey: -1
+    property string typed
 
     StepDriver {
         id: driver
@@ -115,7 +118,39 @@ Item {
               } },
             { what: "the box is back with its text, and the card goes",
               until: () => compose.replying && reply.editor.getText(0, reply.editor.length) === "Thursday works for me." && test.cardOf(test.sent) === null,
-              then: () => test.check(!test.cards.busy, "no step runs") },
+              then: () => {
+                  test.check(!test.cards.busy, "no step runs")
+                  reply.editor.forceActiveFocus()
+                  test.key(Qt.Key_Return, Qt.ControlModifier)
+              } },
+            // A window that changes size during Edit's fade ends it: the box keeps what the
+            // person typed in it meanwhile.
+            { what: "sent again; Send now", until: () => test.newest()?.key !== test.sent.key && test.newest()?.shown === "pending" && toast.opened,
+              then: () => {
+                  test.sent = test.newest()
+                  Composer.retry(test.sent.outbox)
+              } },
+            { what: "refused again", timeout: 8000,
+              until: () => test.cardOf(test.sent)?.status === "failed" && !test.cards.busy && test.log.includes("restate@" + test.sent.key),
+              then: () => {
+                  // A slow fade (800 ms), so a loaded machine's steps catch it.
+                  Theme.motionScale = 4
+                  test.click(test.control(test.cardOf(test.sent), "Edit"))
+              } },
+            { what: "the fade runs, the box is back", layout: false,
+              until: () => compose.stage.plays[String(test.sent.key)]?.step === "failedEdit" && compose.replying, then: () => {
+                  test.editKey = compose.replyState.key
+                  reply.editor.insert(reply.editor.length, " Also 10.")
+                  test.typed = reply.editor.getText(0, reply.editor.length)
+                  test.Window.window.width = 1270
+              } },
+            { what: "the box keeps its text", until: () => compose.stage.idle && test.cardOf(test.sent) === null && compose.replying, then: () => {
+                  test.check(test.typed.endsWith("Also 10.") && reply.editor.getText(0, reply.editor.length) === test.typed,
+                             "what was typed stays, got " + reply.editor.getText(0, reply.editor.length))
+                  test.check(compose.replyState.key === test.editKey, "the composition came back once")
+                  test.Window.window.width = 1280
+                  Theme.motionScale = 1
+              } },
         ]
     }
 }

@@ -13,8 +13,9 @@ import "../../../ui/tests/support"
 // the form from its rect to the pill on the shell spring (references at 0.9 and 1.1 of each, on
 // the wall clock of both threads). Undo opens the pill back into the sheet (S3, S4): the composer
 // has it back after the press and the row's fade (470 ms), the sheet's own dim comes as the shell
-// lands, and the body has the focus with the caret at its end. With Undo send off it folds into
-// "Sending", with no Undo and no countdown (S1a).
+// lands at its full strength in the frame the stage's goes, and the body has the focus with the
+// caret at its end. With Undo send off it folds into "Sending", with no Undo and no countdown
+// (S1a). Send later, which no pill carries, closes the sheet with its own exit motion.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -35,6 +36,34 @@ Item {
     property real startedAt: 0
     // At the landing the late reference still ran; the early one has ended by the next step.
     property bool lateRan: false
+    // The sheet's own dim in the first frame after an unfold lands (the stage's scrim is gone
+    // then), -1 for none.
+    property real dimAtLanding: -2
+    property bool unfoldLanded: false
+    Connections {
+        target: test.stage
+        function onCarriedChanged() { if (test.stage.carried === null && test.sheet.visible) test.unfoldLanded = true }
+    }
+    Connections {
+        target: test.Window.window
+        enabled: test.unfoldLanded
+        function onFrameSwapped() {
+            test.unfoldLanded = false
+            const dimmer = test.stage.parent.children.find(c => c.instant !== undefined && c.visible) ?? null
+            test.dimAtLanding = dimmer ? dimmer.opacity : -1
+        }
+    }
+    // When a Send later's sheet let its composition go, and when it closed.
+    property real leftAt: 0
+    property real closedAt: 0
+    Connections {
+        target: test.compose
+        function onSheetStateChanged() { if (test.compose.sheetState === null) test.leftAt = Date.now() }
+    }
+    Connections {
+        target: test.sheet
+        function onClosed() { test.closedAt = Date.now() }
+    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -139,6 +168,7 @@ Item {
             { what: "the sheet is back", until: () => test.stage.idle && test.sends.records.length === 0, then: () => {
                 test.check(!early.running && test.lateRan, "the unfold lands between 0.9 and 1.1 of 670 ms")
                 test.check(sheet.opened && sheet.dim && !test.scrim.visible, "the sheet's own dim took over")
+                test.check(test.dimAtLanding === 1, "at its full strength in the landing's frame, got " + test.dimAtLanding)
                 test.check(!test.toast.visible, "the pill closed")
                 test.check(sheet.bodyEditor.activeFocus && sheet.bodyEditor.cursorPosition === sheet.bodyEditor.length,
                            "the focus and the caret at the end of the text")
@@ -158,7 +188,20 @@ Item {
                 composeFile.setValue("undoSend", 10)
                 test.toast.close()
             } },
-            { what: "closed", until: () => !test.toast.visible },
+            { what: "closed", until: () => !test.toast.visible, then: () => compose.newMessageTo("lina@example.com") },
+            { what: "a sheet for later", until: () => sheet.opened, then: () => {
+                sheet.subject = "Sheet for later"
+                sheet.bodyEditor.forceActiveFocus()
+                test.type("Tomorrow.")
+                test.closedAt = 0
+                test.leftAt = 0
+                compose.send(compose.sheetFields(), { at: new Date(Date.now() + 24 * 3600 * 1000), via: "button" })
+            } },
+            { what: "it closes with its exit motion", until: () => test.closedAt > 0 && test.leftAt > 0 && test.toast.visible, then: () => {
+                test.check(test.closedAt - test.leftAt >= 60, "the sheet fades out, got " + (test.closedAt - test.leftAt) + " ms")
+                test.toast.close()
+            } },
+            { what: "nothing is left", until: () => !test.toast.visible },
         ]
     }
 }

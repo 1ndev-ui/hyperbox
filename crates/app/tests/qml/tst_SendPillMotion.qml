@@ -11,15 +11,16 @@ import "../../../ui/tests/support"
 // - retext: a new sentence through one shell on the quick spring, with the pill's own surface and
 //   words under it and the rim's light after it; the same words start only the light;
 // - sentPill: the seal and "Sent “x”" with its drawn check, then out in place after 2.4 s, which
-//   a hover holds; failPill: the error tone, Open Outbox and the failed rim, with an error
-//   toast's life; queuedPill: Undo and a dim light;
+//   a hover holds, also when its motion lands late; failPill: the error tone, Open Outbox and the
+//   failed rim, with an error toast's life; queuedPill: Undo and a dim light;
 // - leave (160 ms, a 200 ms fade when removed), jump (no motion, no landed) and finish();
 // - another toast that takes the slot ends a step; reduced motion is a 200 ms cross-fade;
 // - a compose window's part keeps its error pill, ends the window's send 1.2 s after Sent, and
 //   ends its own step when the window resizes.
-// Each step lands once, screen readers hear each new sentence once, and nothing of the part runs
-// after it lands. Motions are timed against reference animators of 0.9 and 1.1 of them (the env
-// line puts both threads on the wall clock).
+// Each step lands once, screen readers hear each new sentence once, nothing of the part runs after
+// it lands, and the part shows only while it draws (a pill that comes in or leaves moves its own
+// card). A motion still runs at 0.9 of its time and has ended by 1.1 of it plus the stalls of the
+// test's software renderer (the env line puts both threads on the wall clock).
 Item {
     id: test
     width: 1000
@@ -141,6 +142,7 @@ Item {
 
     property var landings: []
     property real resizedAt: 0
+    property real lateAt: 0
     property int spoken: 0
     property string lastSpoken
     // The landings and words before a step.
@@ -152,21 +154,53 @@ Item {
     }
     function landedSince() { return landings.slice(landed0) }
 
-    // References for the timing, 0.9 and 1.1 of a motion and 40 ms off at least (a frame of a busy
-    // machine can take 30 ms). Each notes, as it ends, whether the motion still ran. A step that
-    // starts when the pill takes its new words starts its references then (`timing`, a list).
+    // References for the timing: a motion still runs at 0.9 of its time (40 ms off at least, a
+    // frame of a busy machine can take 30 ms), noted by a reference animator as it ends, and it has
+    // ended by 1.1 of its time plus twice the longest stall of the frames and the GUI thread since
+    // it started: a software renderer builds a shader for each new state of a texture for seconds
+    // (each Sent, each pill that leaves), and the GUI thread waits for it. A step that starts when
+    // the pill takes its new words starts its references then (`timing`, a list).
     Item { id: anchor }
     property var early: ({})
+    // By name: "<took> ms of <limit>" once the motion has ended.
     property var late: ({})
+    property var started: ({})
+    property var limits: ({})
+    property var stalls: ({})
+    property var watched: ({})
+    property real lastPoll: 0
     property var timing: null
     function reference(name, ms, running) {
         const margin = Math.max(0.1 * ms, 40)
-        for (const [duration, notes] of [[ms - margin, test.early], [ms + margin, test.late]]) {
-            const ref = Qt.createQmlObject(`import QtQuick; OpacityAnimator { from: 1; to: 1; duration: ${Math.round(duration)} }`, test)
-            ref.target = anchor
-            ref.finished.connect(() => notes[name] = running())
-            ref.start()
+        const ref = Qt.createQmlObject(`import QtQuick; OpacityAnimator { from: 1; to: 1; duration: ${Math.round(ms - margin)} }`, test)
+        ref.target = anchor
+        ref.finished.connect(() => test.early[name] = running())
+        delete test.late[name]
+        test.started[name] = Date.now()
+        test.limits[name] = ms + margin
+        test.stalls[name] = 0
+        test.watched = Object.assign({}, test.watched, { [name]: running })
+        test.lastPoll = Date.now()
+        ref.start()
+    }
+    // Each frame and each tick: the stalls, and the motions that ended.
+    function poll() {
+        const now = Date.now()
+        const watching = Object.assign({}, watched)
+        for (const name of Object.keys(watching)) {
+            stalls[name] = Math.max(stalls[name], now - lastPoll)
+            if (watching[name]()) continue
+            late[name] = (now - started[name]) + " ms of " + Math.round(limits[name]) + " + 2 × " + stalls[name]
+            delete watching[name]
         }
+        lastPoll = now
+        if (Object.keys(watching).length !== Object.keys(watched).length) watched = watching
+    }
+    Timer { interval: 5; repeat: true; running: Object.keys(test.watched).length > 0; onTriggered: test.poll() }
+    Connections {
+        target: test.Window.window
+        enabled: Object.keys(test.watched).length > 0
+        function onFrameSwapped() { test.poll() }
     }
     function startTiming() {
         const all = timing ?? []
@@ -175,7 +209,9 @@ Item {
             reference(t.name, t.ms, t.running)
     }
     function timed(name) { return early[name] !== undefined && late[name] !== undefined }
-    function onTime(name) { return early[name] === true && late[name] === false }
+    function onTime(name) {
+        return early[name] === true && parseFloat(late[name]) <= limits[name] + 2 * stalls[name]
+    }
 
     function find(item, pred) {
         if (pred(item)) return item
@@ -233,6 +269,7 @@ Item {
                 motion.enter(test.send, pill)
                 check(pill.visible && pill.contentItem.opacity === 0 && pill.contentItem.y === 8, "it starts clear, 8 px down")
                 check(motion.busy, "the part is busy while the pill comes in")
+                check(!motion.visible, "the pill moves its own card: the part draws nothing and stays hidden")
             } },
             { what: "in on the snappy spring", until: () => test.landedSince().length > 0 && test.timed("enter"), then: () => {
                 check(test.onTime("enter"), `it lands with the snappy spring: ${test.early.enter} ${test.late.enter}`)
@@ -255,6 +292,7 @@ Item {
                 const shell = test.shellOf(motion)
                 const d = Motion.springAt("quick", 0.9), span = Theme.spring.quick.duration
                 check(shell.visible && shell.running && !pill.surfaceShown, "the shell runs over the pill's hidden surface")
+                check(motion.visible, "the part shows while its shell draws")
                 check(shell.spring === Theme.spring.quick && shell.outgoingPlace === "topLeft" && shell.incomingPlace === "topLeft",
                       "the quick spring, the words at the top left")
                 check(test.near(shell.outgoingWindow.x, (d - 100) / span) && test.near(shell.outgoingWindow.y, d / span)
@@ -316,6 +354,7 @@ Item {
                 test.mark()
                 test.reference("leave", 160, () => motion.busy)
                 motion.leave(test.send, pill, false)
+                check(motion.busy && !motion.visible, "a pill that leaves moves its own card: the part stays hidden")
             } },
             { what: "it leaves in 160 ms", until: () => test.landedSince().length > 0 && test.timed("leave"), then: () => {
                 check(test.onTime("leave"), `160 ms: ${test.early.leave} ${test.late.leave}`)
@@ -402,6 +441,22 @@ Item {
                 Theme.motionScale = 1
                 motion.jump(test.send, pill, "removed")
                 check(!pill.visible, "jump to removed closes the pill")
+                motion.jump(test.send, pill, "sending")
+            } },
+            // A Sent that lands late (the GUI thread stalls while its shell runs) still shows its
+            // time after it lands.
+            { what: "Sending, for a late Sent", until: () => pill.opened && !motion.busy, then: () => {
+                test.mark()
+                motion.sentPill(test.send, pill)
+            } },
+            { what: "a long stall while Sent comes", layout: false, until: () => pill.message.startsWith("Sent"), then: () => {
+                const end = Date.now() + 1500
+                while (Date.now() < end) {}
+            } },
+            { what: "it lands late", until: () => test.landedSince().length > 0, then: () => test.lateAt = Date.now() },
+            { what: "it stays its time after the landing", timeout: 4000, until: () => !pill.visible, then: () => {
+                const shown = Date.now() - test.lateAt, owed = motion.sentLife - Theme.spring.quick.duration
+                check(shown >= 0.9 * owed, `the Sent pill shows its time after a late landing: ${shown} ms of ${owed}`)
                 win.visible = true
             } },
             { what: "the compose window shows", until: () => win.visible && win.width === 520, then: () => {

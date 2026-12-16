@@ -12,7 +12,8 @@ import "../../../ui/tests/support"
 // 0.9 and 1.1 of it, on the wall clock of both threads); the answered card's slot goes at once and
 // the page stays put; the reader waits for the fold; the pill counts down from the setting. A
 // refused send never folds and keeps its text. Send and archive takes the thread away only once
-// the pill shows.
+// the pill shows, or as the pill comes in when the person went to another thread before the fold;
+// taken back while it folds, it leaves the thread in the Inbox.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -224,6 +225,31 @@ Item {
                 test.key_(Qt.Key_Z)
             } },
             { what: "Undo brings the thread and its reply back", until: () => compose.replying && test.sends.records.length === 0
+                && shell.currentThread === test.thread, then: () => {
+                test.check(reply.editor.content().text.startsWith("Folded reply."), "the reply's text")
+                test.key = compose.replyState.key
+                reply.editor.forceActiveFocus()
+                test.key_(Qt.Key_Return, Qt.ControlModifier | Qt.AltModifier)
+            } },
+            // Taken back while it folds: the thread stays in the Inbox.
+            { what: "Z while it folds", until: () => test.stage.carried?.went === true && test.sendShell.running, layout: false,
+              then: () => test.key_(Qt.Key_Z) },
+            { what: "the box is back, and its thread stayed", timeout: 6000,
+              until: () => test.stage.idle && test.sends.records.length === 0 && (compose.replying || compose.sheet.visible), then: () => {
+                  test.check(shell.threads.rowOf(test.thread) >= 0, "the thread is still in the Inbox")
+                  test.check(compose.replying && shell.currentThread === test.thread, "the reply is back in its thread")
+                  test.key = compose.replyState.key
+                  reply.editor.forceActiveFocus()
+                  test.key_(Qt.Key_Return, Qt.ControlModifier | Qt.AltModifier)
+                  // Away before it folds: its pill comes in by itself.
+                  test.key_(Qt.Key_J)
+              } },
+            { what: "the thread goes as the pill comes in", timeout: 6000, until: () => shell.threads.rowOf(test.thread) < 0 && test.toast.visible,
+              then: () => {
+                  test.check(test.record()?.archived === true, "archived")
+                  test.key_(Qt.Key_Z)
+              } },
+            { what: "Undo brings it back once more", until: () => compose.replying && test.sends.records.length === 0
                 && shell.currentThread === test.thread, then: () => {
                 test.check(reply.editor.content().text.startsWith("Folded reply."), "the reply's text")
                 reply.discardClicked()

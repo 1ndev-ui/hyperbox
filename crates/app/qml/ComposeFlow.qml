@@ -1641,11 +1641,19 @@ Item {
         toast.action = options.action ?? ""
         toast.kbd = options.kbd ?? ""
         toast.countdown = options.countdown ?? false
+        // The one-line error is a failed pill's own.
+        toast.errorLine = false
         // A pill has no lifetime and stays for its send: its countdown runs from the send's
         // deadline (the stage keeps it so), over the window the person chose. Only a SendToast
-        // can be a pill; a plain Toast shows the words.
+        // can be a pill; a plain Toast shows the words. Another toast in its place takes neither
+        // the rim's light (the pill lights it again as it shows again) nor the quit question's
+        // hold of a countdown.
         if (toast.sendRecord !== undefined) {
             toast.sendRecord = !!pill
+            if (!pill) {
+                toast.edge = ""
+                toast.held = false
+            }
             if (pill && toast.countdown) toast.countdownWindow = pill.undoMs - foldMs(pill.origin)
             if (pill) toast.countdownLeft = toast.countdown ? sends.leftMs(pill) : -1
         }
@@ -1705,12 +1713,13 @@ Item {
                   via => flow.undo(r.outbox, slot, via ?? "toast"), slot)
     }
     // The composer lets the composition go once it is in the Outbox. The sheet leaves with no
-    // motion of its own: the stage carries it into the pill.
+    // motion of its own when the stage carries it into the pill; a Send later goes with its own.
     function leave(r) {
         sends.detach(r.key)
         if (sheetState?.key === r.key) {
             sheetState = null
-            sheet.leaveQuietly()
+            if (r.mode === "now" && stage) sheet.leaveQuietly()
+            else sheet.close()
         }
         if (replyState?.key === r.key) {
             replyState = null
@@ -1814,6 +1823,8 @@ Item {
         slot.toastDismiss = null
         toast.countdown = false
         toast.countdownLeft = -1
+        // Only a countdown waits for the quit question.
+        toast.held = false
         toast.errorLine = content.tone === "error"
         // The tone first: an error's lifetime starts with the pill's own (sendRecord false).
         toast.tone = content.tone
@@ -2185,7 +2196,9 @@ Item {
         function onRefused(key, text) {
             const r = flow.sends.refused(key, text)
             if (r) flow.resume(r)
-            flow.notify(text, r?.slot ?? flow.slotOf(flow.hostWhere(s => s.key === key)))
+            // A compose window that closed before the ack says nothing more: the main window does.
+            const slot = r?.slot ?? flow.slotOf(flow.hostWhere(s => s.key === key))
+            flow.notify(text, slot !== flow && !slot.visible ? flow : slot)
             // The quit question counted this send. With nothing left to send, it asks nothing,
             // and a quit from the system gets its answer.
             if (flow.quitDialog.visible && !flow.quitDialog.busy && flow.outbox.length + flow.sends.unackedWaiting === 0)
@@ -2599,6 +2612,13 @@ Item {
             return
         }
         if (!win.state) return
+        // Its send waits for the app: no draft stays. Its pill (the countdown, Undo) comes in the
+        // main window when that window shows, as for a window that closes during its countdown.
+        if (sends.submitting(win.state.key)) {
+            if (mainShows()) sends.moveSlot(win.state.key, flow)
+            releaseWindow(win)
+            return
+        }
         commitCompleteInputs(win.form.recipientEditor)
         const state = fieldsOf(win, false)
         win.writer.flush()

@@ -12,7 +12,7 @@ import "../../../ui/tests/support"
 // page glide on the smooth spring, the unfold's pill out by 0.2 and box in over 0.35 to 0.8, the
 // sheet's scrim on the smooth spring, the waits of the press (270 ms), of Undo (350 ms) and of the
 // row's fade (120 ms). At reduced motion every step is a 200 ms linear crossfade and no shell is
-// made to show. Its references are half and twice its time: a frame of the test's software
+// made to show; the sheet's stills draw over the stage's scrim. Its references are half and twice its time: a frame of the test's software
 // renderer can take longer than a tenth of 200 ms.
 Item {
     id: test
@@ -52,6 +52,11 @@ Item {
         return null
     }
     function same(a, b) { return a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-9) }
+    // `a` draws under `b`, two children of one item.
+    function under(a, b) {
+        const kids = Array.from(a.parent.children)
+        return a.parent === b.parent && (a.z < b.z || (a.z === b.z && kids.indexOf(a) < kids.indexOf(b)))
+    }
     function point(p, x, y) { return Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9 }
     function threadOpen() { return shell.thread?.subject === test.subject && compose.message >= 0 }
     function pending() {
@@ -166,6 +171,9 @@ Item {
             { what: "its scrim fades linear", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 const fade = test.part("sendScrimFade")
                 test.check(fade.duration === 200 && test.same(fade.easing.bezierCurve, Theme.easing.linear), "200 ms, linear")
+                const scrim = test.named(test.stage, "sendScrim")
+                test.check(["sendStillA", "sendStillB", "sendLayerA", "sendLayerB"].every(n => test.under(scrim, test.named(test.stage, n))),
+                           "the crossfade's stills show the form over the scrim, undimmed")
             } },
             { what: "the sheet's pill", until: () => test.pending(), then: () => {
                 Theme.motionScale = 1

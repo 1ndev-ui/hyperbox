@@ -607,7 +607,7 @@ AppFrame {
     }
     // While the window is not active, a row's sending spinner stops at the cap of the send light
     // (16 laps of its 1800 ms sheen, as SendEdge) and shows a still glyph; an active window runs it
-    // again.
+    // again. At reduced motion the glyph is still from the start.
     readonly property bool sendRowsActive: Window.active
     property bool sendRowsStill: false
     onSendRowsActiveChanged: if (sendRowsActive) sendRowsStill = false
@@ -619,7 +619,7 @@ AppFrame {
     }
     readonly property var sendRows: {
         const rows = compose.sends.rowStatus
-        if (!sendRowsStill) return rows
+        if (!sendRowsStill && Theme.motionScale > 0) return rows
         const still = {}
         for (const thread of Object.keys(rows)) still[thread] = Object.assign({}, rows[thread], { live: false })
         return still

@@ -8,9 +8,9 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A reply that waits for the network, in the list, with the demo
 // engine: every send fails with no network until a person refreshes. At its launch the row moves
-// to the top with the time it left and shows it is queued; each new try while offline (each with
-// its own Date) and the try that works leave the row where it is, with that time; once it left,
-// its time is the Date that left.
+// to the top with the time it left (on the demo's clock) and shows it is queued; each new try
+// while offline (each with its own Date) and the try that works leave the row where it is, with
+// that time; once it left, its time is the Date that left.
 Item {
     id: test
     width: 1280
@@ -94,6 +94,7 @@ Item {
                   test.launched = test.row().model.date
                   test.launchedMs = Date.now()
                   check(test.launched === entry.date, "the date it left, got " + test.launched)
+                  check(entry.date === Math.floor(Format.now / 1000), "the launch on the clock the list shows (the demo's), got " + entry.date)
                   check(test.row().time === Format.displayTime(entry.date), "its time, got " + test.row().time)
                   check(test.row().count === test.before + 1, "one message more")
                   check(test.outbox().length === 1, "it waits in the Outbox")

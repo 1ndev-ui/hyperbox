@@ -43,10 +43,11 @@ Item {
     enabled: false
     // Above the toasts: the shell takes the pill's place.
     z: 1
-    // Only while a step plays: a visible child of the overlay under the pointer keeps the swipes
-    // and Ctrl+wheel from the items under it, as an open popup does. A veil hides its card
-    // through hideSource, which needs no visible veil.
-    visible: busy
+    // Only while it draws or takes a still: a visible child of the overlay under the pointer keeps
+    // the swipes and Ctrl+wheel from the items under it, as an open popup does. The steps that
+    // move the card itself (a fade, the lift) and the waits draw nothing here. A veil hides its
+    // card through hideSource, which needs no visible veil.
+    visible: run.shellStep !== null || run.readies.length > 0 || run.boxShown
 
     // Veils a card just inserted (stack.outgoingCardAdded) until a step shows it. Its edge light
     // sits over the card, outside the veils: it stays empty until then.
@@ -55,6 +56,23 @@ Item {
         const veil = takeVeil(card)
         veil.pins = { edge: "" }
         card.pinned = veil.pins
+    }
+    // A veiled card that no step will show (its send took the pill's way): it shows its record at
+    // once. No step, no `landed`.
+    function reveal(card) {
+        const veil = card ? veilOf(card) : null
+        if (!veil) return
+        if (card.pinned === veil.pins) card.pinned = ({})
+        unveil(card)
+    }
+    // A card that no step brings in (a compose window's reply) fades in over 200 ms where it is,
+    // with no step of its send; in a hidden window it is there at once.
+    function appear(card) {
+        if (!card || veilOf(card) || !shown()) return
+        card.opacity = 0
+        const m = fadeMaker.createObject(run, { target: card, from: 0, to: 1, duration: Theme.motionScale > 0 ? Math.round(200 * Theme.motionScale) : 200 })
+        m.finished.connect(() => m.destroy())
+        m.start()
     }
 
     // The countdown ended: the pill's plane leaves and its track fades; lands at 200 ms. The card
@@ -79,7 +97,8 @@ Item {
         const s = begin(record, "rise", card)
         s.toast = toast
         s.atEnd = atEnd
-        s.pillMessage = toast?.message
+        s.slot = record?.slot ?? null
+        s.outbox = record?.outbox
         if (!s.card) return later(s, () => closePill(s))
         if (!shown()) return later(s, () => jump(s))
         if (!moving() || !shellFree() || !toast?.visible || !toast.contentLayer || !sized(card)) return crossfadeIn(s)
@@ -210,9 +229,10 @@ Item {
         const s = {
             key, name, card: card ?? null, toast: null, go: null, atEnd: false, ended: false,
             motions: [], holding: false, pins: null, handoff: false, fading: false, launched: false,
-            // The rises: the stills' rects, the glide to the page's new end, the pill and the go.
+            // The rises: the stills' rects, the glide to the page's new end, the pill (its slot
+            // and send), the go and the card that the box leaves.
             from: null, part: null, glide: 0, glided: false, scrolled: false, went: false,
-            pillMessage: null, pillClosed: false,
+            slot: null, outbox: undefined, pillClosed: false, answered: null,
             // restate: the page's height before, as last measured, and the layouts since.
             height: 0, measured: 0, quiet: 0, frames: 0
         }
@@ -242,7 +262,7 @@ Item {
             shellLoader.item.visible = false
         }
         if (leaving.owner === s) release(leaving)
-        boxView.visible = false
+        run.boxShown = false
         const card = alive(s)
         if (card) {
             card.opacity = s.fading ? 0 : 1
@@ -361,13 +381,14 @@ Item {
         shellLoader.item.start()
     }
     // The pill took the card's place: it closes with no motion, unless another toast took the
-    // slot meanwhile; that one shows as it is.
+    // slot meanwhile (the countdown of the next reply to the thread says the same words); that
+    // one shows as it is.
     function closePill(s) {
         const toast = s.toast
         if (!toast || s.pillClosed) return
         s.pillClosed = true
         if (leaving.owner === s) release(leaving)
-        if (toast.visible && toast.message === s.pillMessage) toast.quietClose()
+        if (toast.visible && s.slot?.toastOutbox === s.outbox) toast.quietClose()
         toast.surfaceShown = true
     }
 
@@ -396,18 +417,29 @@ Item {
             f.contentY += glide
             s.scrolled = true
         }
-        shellLoader.item.to = card.card.mapToItem(reader, 0, 0, card.card.width, card.card.height)
+        shellLoader.item.to = landing(card, s.answered)
         if (glide > 0.5) {
             s.glided = true
             pane.glide(glide, Theme.spring.shell.curve, duration(Theme.spring.shell))
         }
         shellLoader.item.start()
     }
-    // The composer lets the composition go, once.
+    // Where `card` lands, in the reader layer: below the card the box left, whose height closes
+    // on its own spring (shorter than the shell's) as the shell flies. The page keeps its end, or
+    // its place where the page stays long enough.
+    function landing(card, answered) {
+        const to = card.card.mapToItem(reader, 0, 0, card.card.width, card.card.height)
+        const shrink = answered?.finalHeight !== undefined ? Math.max(0, answered.height - answered.finalHeight) : 0
+        if (shrink < 0.5) return to
+        const f = pane.flickable
+        const end = Math.max(f.originY, f.originY + f.contentHeight - shrink - f.height)
+        return Qt.rect(to.x, to.y - shrink + Math.max(0, f.contentY - end), to.width, to.height)
+    }
+    // The composer lets the composition go, once; `go()` gives the card that the box leaves.
     function letGo(s) {
         if (s.went || !s.go) return
         s.went = true
-        s.go()
+        s.answered = s.go() ?? null
     }
 
     // The shell landed: the card shows in its place in the same GUI step; the light comes later.
@@ -459,7 +491,7 @@ Item {
         boxView.width = s.from.width
         boxView.height = s.from.height
         boxView.opacity = 1
-        boxView.visible = true
+        run.boxShown = true
         leaving.hideSource = true
         letGo(s)
         if (s.atEnd) afterLayout(s, () => {
@@ -717,6 +749,8 @@ Item {
         // Cards whose message left during their entrance, with the pins the Sent moment takes.
         property var handoffs: []
         property var shellStep: null
+        // The box's still shows where the box was (a reduced direct rise).
+        property bool boxShown: false
         property var readies: []
         property var layoutWaits: []
         property var frameWaits: []
@@ -769,7 +803,7 @@ Item {
     ShaderEffect {
         id: boxView
         parent: reader
-        visible: false
+        visible: run.boxShown
         property Item source: leaving
     }
 

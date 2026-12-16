@@ -9,7 +9,8 @@ import "../../../ui/tests/support"
 // unknown ids change nothing; an Undo that fails comes back with or without an undo on its way;
 // an Account that goes takes its sends; offline, a send seen leaving is a probe for 400 ms and no
 // try; past the window a send is overdue, or waits for a sign-in or a blocked submission, with no
-// event; with Undo send off nothing counts down; Retrying only after a try; the Via names of Undo;
+// event; with Undo send off nothing counts down, also before the ack's row is listed; Retrying only
+// after a try; the Via names of Undo;
 // holds go to the engine only while a send counts down, the quit's too; the quit and the sidebar
 // count a send whose row came before its ack once; a sync phase of an Account changes no output;
 // the countdown's tick changes no record; the row status and the outgoing card change with each
@@ -157,6 +158,14 @@ Item {
                 test.check(test.phase(off, 7) === "waiting" && off.t.target(off.t.recordFor(7)) === "sending",
                            "with Undo send off nothing counts down, got " + test.phase(off, 7))
                 test.check(off.t.undoable === null, "nothing for Z to take back")
+                // Its ack can come before its row is listed: it is on its way from the ack.
+                const early = test.tracker()
+                early.t.begin(test.message(9), {}, "sheet", null, 0)
+                early.t.acked(9, 15, Date.now())
+                early.t.sync()
+                const acked = early.t.recordFor(9)
+                test.check(early.t.target(acked) === "sending" && acked.launchedAt > 0 && early.t.undoable === null,
+                           "with Undo send off a send leaves from its ack, before its row is listed, got " + early.t.target(acked))
                 const busy = test.tracker({ accountStates: [{ id: 1, state: "busy", blocked: {} }] })
                 busy.t.begin(test.message(8), {}, "sheet", null, 0)
                 busy.t.acked(8, 14, -1)

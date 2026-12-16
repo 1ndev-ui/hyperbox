@@ -9,7 +9,8 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. Undo on a reply's pill (SendStage, S3 and S4), with the real
 // Undo button: the pill stays, Undo gives, the track fills again, the plane turns round and the
-// seconds fade. After the press and the row's fade (470 ms) the box is back in its card under the
+// seconds fade; the list row keeps its clock through the press (350 ms), then fades to the draft.
+// After the press and the row's fade (470 ms) the box is back in its card under the
 // shell, which carries the pill there on the shell spring (references at 0.9 and 1.1); it lands
 // with the focus and the caret at the end of the text, the pill closed and the row's Draft back;
 // on the way the reader never shows the draft as a line or a card.
@@ -43,6 +44,14 @@ Item {
     property bool draftShown: false
     readonly property bool draftShows: compose.replyLine !== null || shell.messages.some(m => m.draft === true)
     onDraftShowsChanged: if (test.watching && test.draftShows) test.draftShown = true
+    // When the list row first showed something other than the clock after the Undo, by frame.
+    property real rowLeftAt: 0
+    Connections {
+        target: test.Window.window
+        function onFrameSwapped() {
+            if (test.watching && test.rowLeftAt === 0 && test.row()?.status !== "countdown") test.rowLeftAt = Date.now()
+        }
+    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -127,6 +136,8 @@ Item {
             { what: "the box is back under the shell", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.check(Date.now() - test.pressedAt >= test.stage.undoPressTime + test.stage.rowFadeTime,
                            "after the press and the row's fade, got " + (Date.now() - test.pressedAt))
+                test.check(test.rowLeftAt - test.pressedAt >= test.stage.undoPressTime - 20,
+                           "the row keeps its clock through the press, got " + (test.rowLeftAt - test.pressedAt) + " ms")
                 test.check(compose.replying && reply.editor.content().text.startsWith("Undo me."), "the composer has the text as sent")
                 test.check(test.layerA.hideSource && test.layerA.sourceItem === reply, "only the shell shows the box until it lands")
                 test.check(test.stage.reader.hold, "the reader waits for the unfold")

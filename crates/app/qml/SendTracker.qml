@@ -1,4 +1,5 @@
 import QtQuick
+import Hyperbox.Ui
 
 // The sends of this run, one record each (docs/adr/0028). ComposeFlow makes a record at Send,
 // Send later too, and hands it the engine's answers. Each record's phase comes from the engine's
@@ -140,10 +141,12 @@ Item {
         // The loop sends due mail between the pages of a sync: a healthy send can wait a moment.
         return r.undoMs > 0 ? "overdue" : "waiting"
     }
-    // What shows for a record's phase.
+    // What shows for a record's phase. With Undo send off a send leaves the Outbox at once: from
+    // its ack it is on its way, also before its row is listed.
     function target(r) {
         switch (r.phase) {
-        case "submitting": case "pending": case "overdue": return "pending"
+        case "submitting": return r.outbox >= 0 && r.undoMs <= 0 ? "sending" : "pending"
+        case "pending": case "overdue": return "pending"
         case "waiting": case "sending": case "retrying": return "sending"
         case "queued": return "queued"
         case "auth": case "blocked": case "failed": return "failed"
@@ -558,11 +561,14 @@ Item {
         if ((copy?.loading ?? false) !== r.copyLoading) u.copyLoading = copy?.loading ?? false
         const seen = Object.keys(u).length ? Object.assign({}, r, u) : r
         const phase = ep(seen, row, outcome, account, at)
-        if (phase === seen.phase) return seen
+        // It launches as its target leaves the countdown: with Undo send off at its ack, before
+        // its row is listed.
+        const launches = !seen.launchedAt && ["sending", "queued", "failed", "delivered"].includes(target(Object.assign({}, seen, { phase })))
+        if (phase === seen.phase && !launches) return seen
         const next = Object.assign({}, seen, { phase })
         // The look the message had before it left: its card keeps it until its Sent moment.
-        if (phase === "sent") next.lastLook = statusOf(seen)
-        if (!next.launchedAt && ["sending", "queued", "failed", "delivered"].includes(target(next))) next.launchedAt = at
+        if (phase === "sent" && seen.phase !== "sent") next.lastLook = statusOf(seen)
+        if (launches) next.launchedAt = at
         return next
     }
     // A countdown waits while its pill is held, or while the quit question shows. The engine
@@ -614,16 +620,18 @@ Item {
         askPreviews()
     }
     // A reply's thread shows the strongest status of its sends: not sent, sending, queued, then
-    // the countdown that ends first.
+    // the countdown that ends first. A countdown taken back keeps its clock, with the seconds it
+    // showed, until the stage fades it out after Undo's press (shown "unfolding").
     function rowsOf(live) {
         const rank = { notSent: 4, sending: 3, queued: 2, countdown: 1 }
         const names = { pending: "countdown", sending: "sending", queued: "queued", failed: "notSent" }
         const out = {}
         for (const r of live) {
-            const status = names[target(r)]
+            const back = target(r) === "unfolding" && r.shown === "pending"
+            const status = back ? "countdown" : names[target(r)]
             if (!status || !isReply(r.kind) || r.thread < 0 || r.phase === "submitting") continue
             const item = status !== "countdown" ? { status }
-                : { status, seconds: r.phase === "pending" ? secondsLeft(r) : null }
+                : { status, seconds: r.phase === "pending" ? secondsLeft(r) : back ? rowStatus[r.thread]?.seconds ?? null : null }
             const old = out[r.thread]
             const sooner = old?.status === "countdown" && status === "countdown" && (item.seconds ?? 0) < (old.seconds ?? 0)
             if (!old || rank[status] > rank[old.status] || sooner) out[r.thread] = item
@@ -711,13 +719,14 @@ Item {
         return listParts[r.outbox] ?? (view ? { snippet: view.snippet ?? "", files: (view.attachments ?? []).length > 0 } : null)
     }
     // What the list shows of the launched reply `r`. Its date is its launch until it left, then the
-    // Date it left with: a new try does not move its row.
+    // Date it left with: a new try does not move its row. The launch is on the clock the list
+    // shows (the demo's own, as the engine dates the demo's mail).
     function listEntry(r) {
         const parts = partsOf(r)
         const outcome = done.find(o => o.id === r.outbox) ?? null
         return {
             thread: r.thread, account: r.account,
-            date: r.phase === "sent" && r.sentDate > 0 ? r.sentDate : Math.floor(r.launchedAt / 1000),
+            date: r.phase === "sent" && r.sentDate > 0 ? r.sentDate : Math.floor((Format.now ?? r.launchedAt) / 1000),
             snippet: parts?.snippet ?? "",
             files: parts ? parts.files : (r.state.attachments ?? []).length > 0,
             messageId: r.messageId || (outcome?.messageId ?? ""),

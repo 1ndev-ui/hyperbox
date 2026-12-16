@@ -15,8 +15,9 @@ import "../../../ui/tests/support"
 // faded. The rise holds the still's status until the landing and the edge 372 ms more; a message
 // that left during the rise keeps its status for the Sent moment, and one that failed keeps its
 // look until restate brings the note with the glide to the page's new end. finish() puts each
-// step at its end at once, and a card destroyed during a step lands it with no warning. Reduced
-// motion makes no shell and crossfades in 200 ms.
+// step at its end at once, and a card destroyed during a step lands it with no warning. The part
+// shows only while its shell draws (a fade or the lift of the card itself draws nothing of it), and
+// a rise closes only its own send's pill. Reduced motion makes no shell and crossfades in 200 ms.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -116,6 +117,11 @@ Item {
     SendToast {
         id: toast
         parent: pane
+    }
+    // The pill's slot, as ComposeFlow has it: the Outbox Message its toast is about.
+    Item {
+        id: slot
+        property real toastOutbox: -1
     }
 
     App.SendCardMotion {
@@ -367,6 +373,7 @@ Item {
                   const m = test.motionsOf(motion, "a")
                   const fade = m.find(x => x instanceof OpacityAnimator), slide = m.find(x => x instanceof YAnimator)
                   check(motion.busy, "a step runs")
+                  check(!motion.visible, "the part draws nothing for a fade of the card itself: it stays hidden")
                   check(!test.veiled(motion, a) && a.opacity === 0, "the card shows at opacity 0 in the same step")
                   check(fade?.duration === 200 && fade.from === 0 && fade.to === 1 && fade.target === a, "the OutgoingCard fades in over 200 ms")
                   check(slide?.duration === Theme.spring.snappy.duration && slide.from === 4 && slide.to === 0 && slide.target === a.card
@@ -413,6 +420,7 @@ Item {
                   motion.sentCard(a.record, a)
                   check(a.status === "sent" && a.edge === "sent", "the status says Sent and the light seals, got " + a.status + ", " + a.edge)
                   check(test.holds["a"] === 1, "the reader holds for the seal and the lift")
+                  check(motion.busy && !motion.visible, "the Sent moment draws nothing of the part: it stays hidden")
                   const m = test.motionsOf(motion, "a")
                   const lift = m.find(x => x instanceof SequentialAnimation)
                   const up = Math.round(0.3 * Theme.spring.bouncy.duration)
@@ -553,6 +561,7 @@ Item {
               } },
             { what: "the shell carries the pill to the card", until: () => test.shellOf(motion)?.running === true, layout: false, then: () => {
                   const g = test.cardOf("g"), shell = test.shellOf(motion)
+                  check(motion.visible, "the part shows while its shell draws")
                   check(!toast.surfaceShown, "the pill's surface is the shell's now")
                   check(shell.fromRadius === Theme.radiusXl && shell.toRadius === Theme.radiusLg, "radius 16 to 12")
                   check(shell.fromLevel === Theme.shadow.popover && shell.toLevel === Theme.shadow.card
@@ -575,6 +584,27 @@ Item {
                   check(test.cardOf("g").edge === "sending", "the light comes")
                   test.remove("g")
               } },
+
+            // A rise whose pill another send takes on the way (the countdown of the next reply to
+            // the thread, in the same words): that pill stays.
+            { what: "a send's pill, at the reader's end", then: () => {
+                  test.toEnd()
+                  test.showPill("Re: Q4 offsite: which day?")
+                  slot.toastOutbox = 31
+                  test.insert("p", motion)
+              } },
+            { what: "it rises", until: () => toast.opened, then: () => {
+                  const p = test.cardOf("p")
+                  motion.rise(Object.assign({}, p.record, { outbox: 31, slot: slot }), p, toast, true)
+              } },
+            { what: "the next send takes the pill while the shell runs", until: () => test.shellOf(motion)?.running === true, layout: false,
+              then: () => slot.toastOutbox = 32 },
+            { what: "the rise lands; the next send's pill stays", until: () => test.landings("rise@p") === 1, then: () => {
+                  check(toast.visible && toast.surfaceShown, "the next send's pill shows")
+                  test.remove("p")
+                  toast.close()
+              } },
+            { what: "that pill closes", until: () => !toast.visible },
 
             // A message that left during the rise: its status waits for the Sent moment
             { what: "the pill again", then: () => {

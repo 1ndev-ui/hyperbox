@@ -38,14 +38,17 @@ Item {
     anchors.fill: parent
     enabled: false
     z: 1
-    // Only while a step plays: a visible child of the overlay under the pointer keeps the swipes
-    // and Ctrl+wheel from the items under it, as an open popup does.
-    visible: busy
+    // Only while its shell or its cross-fade draws over the pill: a visible child of the overlay
+    // under the pointer keeps the swipes and Ctrl+wheel from the items under it, as an open popup
+    // does. A pill that comes in or leaves moves its own card.
+    visible: busy && drawing
+    property bool drawing: false
 
     // The step that runs, or null: { key, outbox, name, target, record, slot, toast, content,
-    // phase, since, from, fromSize, shelled, external }. phase: grab (the old words are being
-    // taken), move, out (the pill leaves), done (it lands in the next turn). `since`: the new words
-    // showed. `shelled`: the new words come through the shell, else through the fade.
+    // phase, since, span, from, fromSize, shelled, external }. phase: grab (the old words are
+    // being taken), move, out (the pill leaves), done (it lands in the next turn). `since`: the new
+    // words showed, and `span`: the time of the motion that brings them. `shelled`: the new words
+    // come through the shell, else through the fade.
     property var current: null
     // The pill's time after its sentence: { record, slot, toast }, the ms it has left and since
     // when it runs. Kept on this item (QTBUG-152364).
@@ -150,7 +153,7 @@ Item {
         finish()
         stopHold()
         const s = { key: record.key, outbox: record.outbox, name, target, record, slot: record.slot, toast,
-                    content: null, phase: "move", since: Date.now(), from: Qt.rect(0, 0, 0, 0),
+                    content: null, phase: "move", since: Date.now(), span: 0, from: Qt.rect(0, 0, 0, 0),
                     fromSize: Qt.size(0, 0), shelled: motion, external: true }
         current = s
         return s
@@ -188,6 +191,7 @@ Item {
     // covers the pill from this frame on (or, at reduced motion, over the pill's own hidden words).
     function grab(s) {
         s.phase = "grab"
+        drawing = true
         const layer = s.toast.contentLayer
         s.from = pill
         s.fromSize = Qt.size(layer.width, layer.height)
@@ -231,6 +235,7 @@ Item {
         after.hideSource = true
         s.phase = "move"
         s.since = Date.now()
+        s.span = s.shelled ? Theme.spring.quick.duration * Theme.motionScale : 200
         if (s.shelled) {
             const span = Theme.spring.quick.duration
             shell.to = Qt.binding(() => root.pill)
@@ -272,6 +277,7 @@ Item {
         arrivalFade.target = card
         arrivalRise.target = card
         arrivalFade.duration = arrivalRise.duration = motion ? spring.duration * Theme.motionScale : 200
+        s.span = arrivalFade.duration
         arrivalFade.easing.bezierCurve = arrivalRise.easing.bezierCurve = motion ? spring.curve : Theme.easing.linear
         arrivalRise.from = motion ? 8 : 0
         card.opacity = 0
@@ -338,6 +344,7 @@ Item {
         for (const look of [shell, sealRing, sealHalo])
             look.visible = false
         words.visible = false
+        drawing = false
     }
     function rest(card) {
         card.opacity = 1
@@ -364,11 +371,13 @@ Item {
         }])
     }
 
-    // After a sentence: the rim's light for it, and how long the pill stays.
+    // After a sentence: the rim's light for it, and how long the pill stays: its life from the
+    // sentence, of which the motion that brought it counts its own time at most. A motion that
+    // ended late (a frame that took long) takes nothing from the time the pill shows.
     function settle(s) {
         setEdge(s.toast, { sending: "sending", queued: "queued", failed: "failed" }[s.target] ?? "")
         const life = s.target === "delivered" ? sentLife : s.target === "queued" ? queuedLife : 0
-        if (life > 0) hold(s, life - (Date.now() - s.since))
+        if (life > 0) hold(s, life - Math.min(Date.now() - s.since, s.span ?? 0))
     }
     function setEdge(toast, mode) {
         toast.edge = mode
@@ -424,8 +433,11 @@ Item {
     }
     Connections {
         target: root.litToast
+        // A pill that its slot showed again as the toast closed (one that another toast covered)
+        // keeps the light it took then.
         function onClosed() {
             const toast = root.litToast
+            if (toast.visible) return
             root.litToast = null
             toast.edge = ""
         }

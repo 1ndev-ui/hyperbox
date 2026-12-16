@@ -98,7 +98,11 @@ Item {
         for (const key of Object.keys(plays)) {
             const p = plays[key]
             p.jump = true
-            if (p.step) ending(p)
+            const step = p.step
+            if (step) ending(p)
+            // A pill's entrance cut short has shown the send as it would have landed: the send's
+            // composer let it go, and it does not come in again.
+            if (step === "enter") entered(p.key)
         }
         cards.finish()
         pills.finish()
@@ -115,7 +119,7 @@ Item {
         const id = String(key)
         if (!plays[id])
             plays[id] = { key, step: "", shown: "", pressAt: 0, undoAt: 0, undoneAt: 0, reversed: false, jump: false,
-                          card: null, atEnd: false, launchAt: 0, showing: "", waitsRestore: false, host: null }
+                          card: null, atEnd: false, launchAt: 0, showing: "", waitsRestore: false, host: null, restored: false }
         return plays[id]
     }
     // What the window shows of `r`: what the stage set last, until the tracker has it.
@@ -130,7 +134,7 @@ Item {
             if (jump(r, p, target, shown)) return
         }
         if (shown === "submitting") submitted(r, p, target)
-        else if (shown === "pending") counting(r, p, target)
+        else if (shown === "pending" || shown === "unfolding") counting(r, p, target)
         else if (shown !== "removed") afterLaunch(r, p, target, shown)
     }
 
@@ -152,11 +156,15 @@ Item {
             if (r.undoing && r.undoing !== "delete" && !p.undoAt) undoPress(r, p)
             return
         }
-        // A window has its form back from the flow, in the window.
+        // A window has its form back from the flow, in the window. The list row keeps its clock
+        // through the press (SendTracker.rowsOf), then fades to the draft, then the composer has
+        // the composition back.
         if (target === "unfolding" && r.origin !== "window") {
             if (!p.undoAt) undoPress(r, p)
-            const at = Math.max(p.undoAt + undoPressTime, p.undoneAt) + rowFadeTime
-            if (Date.now() < at) return wakeAt(at)
+            const fade = Math.max(p.undoAt + undoPressTime, p.undoneAt)
+            if (Date.now() < fade) return wakeAt(fade)
+            if (shownOf(r) !== "unfolding") mark(r.key, "unfolding")
+            if (Date.now() < fade + rowFadeTime) return wakeAt(fade + rowFadeTime)
             return unfold(r, p)
         }
         if (target === "removed") return pillStep(r, p, "leave", target)
@@ -171,8 +179,11 @@ Item {
         const card = r.presented === "card" ? cardOf(r) : null
         // Edit on a failed card: the composition is back in its box, which opens in the card it
         // answers (the flow's own motion) while the card fades out. With no card on screen (Edit
-        // in the Outbox) it is back at once.
+        // in the Outbox) it is back at once. A fade that finish() cut short has given it back
+        // already: a second restore would take the box from the person.
         if (target === "unfolding") {
+            if (p.restored) return restoreNow(r, p, p.host)
+            p.restored = true
             p.host = flow.restoreSend(r)
             if (!card) return restoreNow(r, p, p.host)
             return partStep(p, "failedEdit", target, () => cards.failedEdit(r, card))
@@ -189,6 +200,9 @@ Item {
             }
             const banner = (target === "failed") !== (shown === "failed")
             if (banner) pane.stay()
+            // A failure or a queue that the person may not see in the card (scrolled away, or
+            // another window in front) shows in the pill too.
+            if (news(target) && (!onScreen(card) || !Window.window?.active)) newsPill(r, target)
             return partStep(p, "restate", target, () => cards.restate(r, card, banner && p.atEnd))
         }
         // A failure or a queue that no card shows waits until the app can show it.
@@ -199,9 +213,10 @@ Item {
     // ---- The path: the card in the reader, or the pill ----
 
     // A same-account reply in the thread on screen, in a reader that shows: it has its own card.
+    // Its row or its preview names the message it answers (SendTracker.hasCard).
     function cardPath(r) {
-        return r.origin !== "window" && tracker.isReply(r.kind) && r.reply >= 0 && !r.options.archive && r.thread === thread
-            && readerShows && !!Window.window?.visible
+        return r.origin !== "window" && tracker.isReply(r.kind) && (r.reply >= 0 || (r.preview?.thread ?? -1) >= 0)
+            && !r.options.archive && r.thread === thread && readerShows && !!Window.window?.visible
     }
     // `r`'s outgoing card while it lives. A card goes with its thread, and the wrapper of a destroyed
     // item is no null: it reads every property as undefined.
@@ -238,10 +253,10 @@ Item {
             p.launchAt = Date.now()
             if (pillShows(r) && motion() && !p.reversed) return partStep(p, "launch", "", () => cards.launch(r, toast))
         }
-        if (!cardPath(r)) return pillStep(r, p, pillStepFor(target), target)
+        if (!cardPath(r)) return launchPill(r, p, target)
         const card = cardOf(r)
         if ((!card || !card.pageReady) && Date.now() < p.launchAt + pageWait) return wakeAt(p.launchAt + pageWait)
-        if (!card) return pillStep(r, p, pillStepFor(target), target)
+        if (!card) return launchPill(r, p, target)
         present(r, "card")
         const next = tracker.pillFor(flow)
         const owns = !next || next.key === r.key
@@ -257,6 +272,13 @@ Item {
             else pills.leave(r, toast, false)
         }
         arrive(r, p, card, target)
+    }
+    // The pill carries the launch: a card that waited to rise shows its send at once, and a
+    // failure or a queue waits until the app can show it.
+    function launchPill(r, p, target) {
+        if (p.card) cards.reveal(p.card)
+        if (news(target) && !flow.canShowFailures) return
+        pillStep(r, p, pillStepFor(target), target)
     }
     function arrive(r, p, card, target) {
         launched(r)
@@ -291,8 +313,8 @@ Item {
         const parts = partsOf(r)
         const shows = slot.toast.visible && slot.toastOutbox === r.outbox
         if (!name || !parts || !(shows || (news(target) && !slot.toast.visible)) || !motionIn(slot)) {
-            pillEnd(r, target)
-            return mark(r.key, target)
+            if (pillEnd(r, target)) mark(r.key, target)
+            return
         }
         const slotToast = slot.toast
         if (name === "retext") launched(r)
@@ -302,6 +324,12 @@ Item {
     }
     // What the person must see of a send even when its pill has closed.
     function news(target) { return target === "failed" || target === "queued" }
+    // A card's failure or queue in the app's pill too, at once; the send stays with its card. Not
+    // over another toast: the card says it.
+    function newsPill(r, target) {
+        if (!flow.canShowFailures || (toast.visible && flow.toastOutbox !== r.outbox)) return
+        pills.jump(r, toast, target)
+    }
     // A compose window that closed during its send hands a failure or a queue to the app's slot,
     // which shows it once it can. True when it did.
     function handsOver(r, target) {
@@ -314,16 +342,20 @@ Item {
     function motionIn(slot) { return slot === flow ? motion() : !!slot.visible }
     // `r`'s pill as `target` leaves it, at once, in a window that shows: the pill that shows the
     // send, or news that comes after it closed. While another toast holds the slot, news shows
-    // when that toast closes (ComposeFlow.toastClosedIn).
+    // when that toast closes (ComposeFlow.toastClosedIn). False while the main window hides:
+    // nothing showed, and the send's phase shows when the window shows again (finish()). A
+    // compose window that closed shows nothing again.
     function pillEnd(r, target) {
         const slot = r.slot
-        if (!(slot === flow ? Window.window?.visible : slot.visible)) return
+        if (slot === flow && !Window.window?.visible) return false
+        if (slot !== flow && !slot.visible) return true
         const toast = slot.toast
         if (toast.visible && slot.toastOutbox !== r.outbox) {
             if (news(target)) slot.pillCovered = true
         } else if (toast.visible || news(target)) {
             partsOf(r)?.jump(r, toast, target)
         }
+        return true
     }
     function partStep(p, name, target, start) {
         p.showing = target
@@ -337,7 +369,7 @@ Item {
         end(p)
         const r = tracker.records.find(x => String(x.key) === String(key)) ?? null
         if (r && name !== "launch") {
-            if (name === "enter") mark(r.key, tracker.target(r) === "pending" ? "pending" : "launched")
+            if (name === "enter") entered(r.key)
             else if (name === "failedEdit") restoreNow(r, p, p.host)
             else if (name === "leave" || name === "removeCard") mark(r.key, "removed")
             // An entrance shows the card on its way: a message that left or failed before it
@@ -348,26 +380,35 @@ Item {
         }
         soon()
     }
+    // The pill came in: it counts down, or its send is already on its way.
+    function entered(key) {
+        const r = tracker.recordFor(key)
+        if (r) mark(r.key, tracker.target(r) === "pending" ? "pending" : "launched")
+    }
     // A card's insert (rule 2), in the same GUI step: at the launch the page holds its place,
-    // keeps whether it was at its end, and the card waits under its veil for the step that shows
-    // it. On a later visit the card shows its send's phase; a pill that still carries the send
-    // leaves for it.
+    // keeps whether it was at its end, and a card that its send rises into waits under its veil
+    // for the step that shows it. A card that no step brings (a compose window's reply, a
+    // launch that its pill carries) comes with a plain fade. On a later visit the card shows its
+    // send's phase; a pill that still carries the send leaves for it.
     function cardAdded(outbox, card) {
         const r = tracker?.recordOf(outbox) ?? null
         if (!r) return
         const p = play(r.key)
         p.card = card
         const shown = shownOf(r)
+        const launching = shown === "submitting" || shown === "pending"
         // The card's own steps show it from here: an end state that a finish() left for the next
         // sync would skip them, and the veil or the entrance's look would stay.
-        if (shown === "submitting" || shown === "pending") {
+        if (launching && cardPath(r)) {
             p.jump = false
             pane.stay()
             p.atEnd = pane.flickable.atYEnd
             cards.adopt(r, card)
             return
         }
-        if (r.presented !== "pill" || p.step) return
+        if (launching) return cards.appear(card)
+        // A compose window's pill keeps its send.
+        if (r.origin === "window" || r.presented !== "pill" || p.step) return
         if (!pillShows(r)) {
             // No pill carries it now: the card shows it at its phase, and its next steps play
             // there (its Sent moment, its note).
@@ -384,10 +425,12 @@ Item {
         if (shown === "submitting" || target === shown || ["pending", "unfolding"].includes(target)) return false
         if (cardPath(r) && cardOf(r)) {
             present(r, "card")
+            // The pill that still showed its countdown (the window hid during it) gives way.
+            if (pillShows(r)) pills.jump(r, toast, "gone")
         } else {
             present(r, "pill")
             if (handsOver(r, target)) return true
-            pillEnd(r, target)
+            if (!pillEnd(r, target)) return true
         }
         mark(r.key, target)
         return true
@@ -408,7 +451,11 @@ Item {
         if (moves && (carried !== null || flow.toastClosing)) return wakeAt(Date.now() + 50)
         if (!moves) {
             flow.leave(r)
-            if (!from) return partStep(p, "enter", "", () => pills.enter(r, toast))
+            if (!from) {
+                // No fold to cut short: Send and archive takes the thread away now.
+                archive(r)
+                return partStep(p, "enter", "", () => pills.enter(r, toast))
+            }
             pills.jump(r, toast, sending ? "sending" : "pending")
             return folded(r.key, sending)
         }
@@ -500,16 +547,20 @@ Item {
         }
         countdown()
     }
+    // A send taken back during its fold keeps its thread.
     function archive(r) {
-        if (!r.options.archive || r.archived) return
+        if (!r.options.archive || r.archived || r.undoing || tracker.target(r) === "unfolding") return
         later(() => { if (tracker.recordFor(r.key)) tracker.markArchived(r.key) })
         flow.archiveRequested(r.thread)
     }
-    // S15's start: a window does not fold; its pill comes at the ack.
+    // S15's start: a window does not fold; its pill comes at the ack. A window that closed before
+    // the ack shows nothing: the flow moved its send to the main window's pill when that window
+    // showed (ComposeFlow.closeWindow), else the send goes on with none.
     function windowPill(r, p, target) {
         flow.leave(r)
         present(r, "pill")
         archive(r)
+        if (r.slot !== flow && !r.slot.visible) return mark(r.key, target === "pending" ? "pending" : "launched")
         const parts = partsOf(r)
         if (motion()) return partStep(p, "enter", "", () => parts.enter(r, r.slot.toast))
         parts.jump(r, r.slot.toast, target === "pending" ? "pending" : "sending")
@@ -631,7 +682,13 @@ Item {
         hide(layerA)
         uncover(layerA)
         if (c.held) holdReader(false)
-        if (c.undim) flow.sheet.dim = undefined
+        // The sheet's own dim takes the scrim's place in this frame, at its full strength: its
+        // fade in would show the window undimmed for a moment.
+        if (c.undim) {
+            flow.sheet.quiet = true
+            flow.sheet.dim = undefined
+            flow.sheet.quiet = false
+        }
         scrim.visible = false
         const p = plays[String(c.key)]
         if (p) end(p)
@@ -679,14 +736,16 @@ Item {
         const bottom = card.mapToItem(stack, 0, card.height).y
         return bottom < stack.height - 1
     }
-    // S1b's go: the reply box leaves the answered card with the card's own fold.
+    // S1b's go: the reply box leaves the answered card with the card's own fold. The card it left,
+    // or null.
     function leaveAnswered(r) {
         const card = hostCard()
         pane.stay()
         flow.leave(r)
-        if (!card) return
+        if (!card) return null
         card.foldReply(below(card))
         if (Theme.motionScale > 0) pane.glideNextClamp(Theme.spring.smooth.curve, Theme.spring.smooth.duration * Theme.motionScale)
+        return card
     }
 
     // S2: the pill of each slot counts down from its send's deadline, once a second of its time,
@@ -700,7 +759,11 @@ Item {
             const pill = slot.toast
             if (!pill?.visible || !pill.sendRecord) continue
             const r = tracker.recordOf(slot.toastOutbox)
-            if (!r || r.undoMs <= 0 || r.undoing || tracker.target(r) !== "pending") continue
+            // Only a countdown waits for the quit question: a send that left it holds nothing.
+            if (!r || r.undoMs <= 0 || r.undoing || tracker.target(r) !== "pending") {
+                pill.held = false
+                continue
+            }
             const left = tracker.leftMs(r)
             pill.countdownWindow = r.undoMs - flow.foldMs(r.origin)
             pill.countdownLeft = left
@@ -797,6 +860,11 @@ Item {
     function inView(item) {
         const r = rectOf(item), v = viewport()
         return r.y >= v.y && r.y + r.height <= v.y + v.height
+    }
+    // Some of `item` shows in the reader.
+    function onScreen(item) {
+        const r = rectOf(item), v = viewport()
+        return r.y < v.y + v.height && r.y + r.height > v.y
     }
     // Where `r`'s composition shows now: the part of the reply box that the reader shows (a still
     // of its card there holds the card's surface too), or the sheet's form. Null when it does not
@@ -923,11 +991,13 @@ Item {
     ShaderEffectSource { id: layerA; objectName: "sendLayerA"; visible: false }
     ShaderEffectSource { id: layerB; objectName: "sendLayerB"; visible: false }
 
-    // The sheet's dim while the shell carries the sheet: its own goes and comes at once.
+    // The sheet's dim while the shell carries the sheet: its own goes and comes at once. Under
+    // the stills too: at reduced motion they show the form, undimmed, as the shell would.
     Rectangle {
         id: scrim
         objectName: "sendScrim"
         anchors.fill: parent
+        z: -1
         color: Theme.scrim
         visible: false
     }
@@ -1062,7 +1132,8 @@ Item {
     }
 
     // What ends every motion at once (rule 8): the window's size, ratio, theme or motion, a hidden
-    // window, another thread or page, a hand scroll during a rise, a modal popup.
+    // window, another thread or page, a hand scroll during a rise, a modal popup. A window that
+    // shows again shows each send as it is now: what came while it hid shows no motion.
     readonly property real windowWidth: Window.window?.width ?? 0
     readonly property real windowHeight: Window.window?.height ?? 0
     readonly property real ratio: Window.window?.devicePixelRatio ?? 1
@@ -1070,7 +1141,7 @@ Item {
     onWindowWidthChanged: finish()
     onWindowHeightChanged: finish()
     onRatioChanged: finish()
-    onShowsChanged: if (!shows) finish()
+    onShowsChanged: finish()
     onThreadChanged: finish()
     onReaderShowsChanged: finish()
     Connections {

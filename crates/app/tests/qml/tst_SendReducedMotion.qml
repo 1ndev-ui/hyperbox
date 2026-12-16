@@ -1,4 +1,5 @@
 // env: QSG_USE_SIMPLE_ANIMATION_DRIVER=1
+// env: HYPERBOX_DEMO_STATE=send-slow
 import QtCore
 import QtQuick
 import QtTest
@@ -8,7 +9,9 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. At reduced motion a send moves nothing: no SendShell shows in the
 // window, and the card comes with 200 ms crossfades. A reply's pill gives way to its card,
-// which fades in over 200 ms; with Undo send off the box crossfades into the card in 200 ms.
+// which fades in over 200 ms, and its list row shows a still send icon while it is on its way (the
+// server takes each send 3 s here); with Undo send off the box crossfades into the card in 200 ms,
+// timed from the moment the box goes.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -44,6 +47,17 @@ Item {
 
     property var log: []
     property var at: ({})
+    // When each step of the stage began, by "step@key": a card's step can wait for its page.
+    property var began: ({})
+    Connections {
+        target: test.compose.stage
+        function onRunningChanged() {
+            const plays = test.compose.stage.plays
+            for (const k of Object.keys(plays))
+                if (plays[k].step && test.began[plays[k].step + "@" + k] === undefined)
+                    test.began = Object.assign({}, test.began, { [plays[k].step + "@" + k]: Date.now() })
+        }
+    }
     Connections {
         target: test.cards
         function onLanded(key, step) {
@@ -69,6 +83,25 @@ Item {
 
     property var sent: null
     property real wentAt: 0
+    property real thread: -1
+    // When the reply box went last.
+    property real leftAt: 0
+    Connections {
+        target: test.compose
+        function onReplyingChanged() { if (!test.compose.replying) test.leftAt = Date.now() }
+    }
+    function row() {
+        const at = shell.threads.rowOf(test.thread)
+        return at < 0 ? null : shell.listPane.listView.itemAtIndex(at)
+    }
+    function find(item, match) {
+        if (match(item)) return item
+        for (const c of item.children) {
+            const hit = find(c, match)
+            if (hit) return hit
+        }
+        return null
+    }
 
     StepDriver {
         id: driver
@@ -77,6 +110,7 @@ Item {
             { what: "the demo thread opens", until: () => shell.thread?.subject === "Flight change for Friday" && compose.message >= 0,
               then: () => {
                   composeFile.setValue("undoSend", 5)
+                  test.thread = shell.currentThread
                   test.key(Qt.Key_R)
               } },
             { what: "a reply", until: () => compose.replying && reply.editor.activeFocus, then: () => {
@@ -93,11 +127,16 @@ Item {
                   const r = test.sent
                   const step = test.log.includes("rise@" + r.key) ? "rise" : "arrive"
                   test.check(test.at["launch@" + r.key] !== undefined, "the launch came first")
-                  test.crossfaded(step + "@" + r.key, test.at["launch@" + r.key], "the card")
+                  test.crossfaded(step + "@" + r.key, test.began[step + "@" + r.key], "the card")
                   test.check(test.shells(test.Window.window.contentItem) === 0, "no shell shows")
                   test.check(!toast.visible, "the pill went")
                   const card = test.cardOf(r)
                   test.check(card.opacity === 1 && card.card.y === 0, "the card shows, with no slide")
+              } },
+            { what: "its row says it is on its way", until: () => test.row()?.shownStatus === "sending", then: () => {
+                  const row = test.row()
+                  test.check(!!test.find(row, i => i.objectName === "stillSendingStatus"), "a still send icon")
+                  test.check(!test.find(row, i => i instanceof Spinner), "no spinner and no text in its place")
               } },
             { what: "it leaves", until: () => test.log.includes("sentCard@" + test.sent.key), timeout: 8000, then: () => {
                   test.check(test.shells(test.Window.window.contentItem) === 0, "no shell for the Sent moment")
@@ -111,7 +150,7 @@ Item {
               } },
             { what: "the box goes", until: () => !compose.replying, layout: false, then: () => {
                   test.sent = test.newest()
-                  test.wentAt = Date.now()
+                  test.wentAt = test.leftAt
               } },
             { what: "the box crossfades into the card", timeout: 6000,
               until: () => test.log.some(e => e === "directRise@" + test.sent.key || e === "arrive@" + test.sent.key), then: () => {

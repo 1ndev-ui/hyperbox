@@ -11,7 +11,9 @@ import "../../../ui/tests/support"
 // card (the demo server takes each send 3 s after its claim): no pill shows, and nothing offers
 // Undo. The composer lets the reply go once the box's still holds, the card it answers closes up,
 // and the box rises into your card, which shows Sending at the landing and its light 372 ms later;
-// then the Sent moment and the time. The page moves only through the glide, and no shell is left.
+// then the Sent moment and the time. With the reader short of its end, the shell flies to the
+// card's place once the card it answers has closed. The page moves only through the glide, and no
+// shell is left.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -37,6 +39,26 @@ Item {
 
     function newest() { return sends.records.filter(r => r.mode === "now").slice(-1)[0] ?? null }
     function cardOf(r) { return r ? stack.outgoingCard(r.outbox) : null }
+    // The card motions' shell, and where it flies to (in the window) while it runs.
+    function riseShell() {
+        for (const layer of test.cards.children)
+            for (const c of layer.children)
+                if (c instanceof Loader) return c.item
+        return null
+    }
+    property point shellTo: Qt.point(-1, -1)
+    // The page's height held for 300 ms: the box that opened has its full height.
+    property real lastHeight: -1
+    property real heightSince: 0
+    function settled() {
+        const h = test.flick.contentHeight
+        if (h !== test.lastHeight) {
+            test.lastHeight = h
+            test.heightSince = Date.now()
+            return false
+        }
+        return Date.now() - test.heightSince >= 300
+    }
     function shells(item) {
         let found = []
         for (const c of item.children) {
@@ -66,6 +88,8 @@ Item {
         target: test.Window.window
         function onFrameSwapped() {
             if (test.watching && test.toast.visible && test.toast.action === "Undo") test.undoPills++
+            const shell = test.watching ? test.riseShell() : null
+            if (shell?.running) test.shellTo = shell.parent.mapToItem(null, shell.to.x, shell.to.y)
             const now = Date.now()
             if (test.lastFrame > 0) test.longest = Math.max(test.longest, now - test.lastFrame)
             test.lastFrame = now
@@ -88,8 +112,12 @@ Item {
                   Composer.setUndoWindow(0)
                   test.key(Qt.Key_R)
               } },
-            { what: "a reply", until: () => compose.replying && reply.editor.activeFocus, then: () => {
+            { what: "a reply, its box open", until: () => compose.replying && reply.editor.activeFocus && test.settled(), then: () => {
                   reply.editor.insert(0, "Thursday works for me.")
+                  // Short of the reader's end.
+                  const end = Math.max(test.flick.originY, test.flick.originY + test.flick.contentHeight - test.flick.height)
+                  test.flick.contentY = Math.max(test.flick.originY, end - 60)
+                  test.check(!test.flick.atYEnd, "the reader is short of its end")
                   test.watching = true
                   test.sentAt = Date.now()
                   test.key(Qt.Key_Return, Qt.ControlModifier)
@@ -111,6 +139,12 @@ Item {
                              "it lands the shell's time and the light's delay after the go: " + took + " ms for " + time)
                   test.check(test.holds.length === 2 && test.holds[0] === true && test.holds[1] === false, "the reader held for the shell only: " + test.holds)
                   test.check(card && card.opacity === 1 && card.card.y === 0, "the card shows")
+                  // The page can still settle a pixel or two after the shell set off (its last
+                  // layouts under load); a shell aimed before the card it answers closed missed
+                  // by the box's height.
+                  const at = card.card.mapToItem(null, 0, 0)
+                  test.check(Math.abs(test.shellTo.y - at.y) < 4 && Math.abs(test.shellTo.x - at.x) < 2,
+                             "the shell flew to the card's place: " + test.shellTo + " for " + at)
                   test.check(card.status === "sending" && card.edge === "sending", "Sending and its light, got " + card.status + ", " + card.edge)
                   test.check(test.shells(test.Window.window.contentItem).length === 0, "no shell is left")
               } },

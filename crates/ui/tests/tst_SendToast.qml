@@ -7,7 +7,8 @@ import "support"
 // Run by crates/app/tests/qml.rs. SendToast, a send's pill, and the Toast hooks it stands on:
 // - With `sendRecord` it has no lifetime and stays open at 0; Undo and Esc leave it open, and Esc
 //   gives the focus back. The seconds and the share left follow `countdownLeft`; the track runs
-//   by itself between ticks, holds while the pill is hovered, focused or `held`, and runs on after.
+//   by itself between ticks, holds while the pill is hovered, focused or `held`, and runs on after;
+//   a countdown held or ended before its pill opens shows where it is once the pill is laid out.
 // - A pill that lands with more time than its window (the fold's) shows the window's seconds and
 //   a full track until then.
 // - pressUndo fills the track again over 240 ms, turns the plane and fades the seconds, and ticks
@@ -82,6 +83,23 @@ Item {
             id: plain
             onClosed: test.plainClosedAt = Date.now()
         }
+    }
+
+    // Pills whose countdown holds, or ended, before they open: their track takes its place as the
+    // pill is laid out.
+    Item {
+        x: 0
+        y: 500
+        width: 600
+        height: 120
+        SendToast { id: heldEarly; message: "Sending “Car for Friday”"; icon: "send"; forceState: "hover" }
+    }
+    Item {
+        x: 600
+        y: 500
+        width: 600
+        height: 120
+        SendToast { id: endedEarly; message: "Sending “Q4 offsite”"; icon: "send" }
     }
 
     // The same toasts, a Toast and a plain SendToast side by side, for their pixels.
@@ -176,6 +194,12 @@ Item {
             pairs.itemAt(i).base.open()
             pairs.itemAt(i).send.open()
         }
+        for (const [toast, left] of [[heldEarly, 7300], [endedEarly, 0]]) {
+            toast.countdownWindow = 10000
+            toast.countdownLeft = left
+            toast.sendRecord = true
+            toast.show()
+        }
     }
 
     StepDriver {
@@ -192,7 +216,16 @@ Item {
                       pairs.itemAt(i).send.close()
                   }
               } },
-            { what: "the pill opens with its countdown", until: () => pill.opened && [0, 1, 2].every(i => !pairs.itemAt(i).base.visible && !pairs.itemAt(i).send.visible),
+            { what: "a countdown held, or ended, before its pill opened shows where it is", until: () => heldEarly.opened && endedEarly.opened,
+              then: () => {
+                  const want = 1 + 0.73 * (heldEarly.track.width - 1)
+                  check(!heldEarly.track.running && Math.abs(test.filled(heldEarly) - want) <= 1, `held at 0.73: ${test.filled(heldEarly)} px, want ${want}`)
+                  check(endedEarly.track.visible && test.filled(endedEarly) === 0, "ended: an empty track, got " + test.filled(endedEarly) + " px")
+                  heldEarly.close()
+                  endedEarly.close()
+              } },
+            { what: "the pill opens with its countdown", until: () => pill.opened && [0, 1, 2].every(i => !pairs.itemAt(i).base.visible && !pairs.itemAt(i).send.visible)
+                                                                    && !heldEarly.visible && !endedEarly.visible,
               then: () => {
                   check(!pill.timed && pill.keepOpenAtEnd && !pill.closeOnAction && !pill.escDismisses, "a send's pill has no lifetime and keeps Undo and Esc")
                   check(pill.lifetime === 10000 && Math.abs(pill.remaining - 0.73) < 1e-9 && pill.secondsLeft === 8,

@@ -127,7 +127,7 @@ Item {
         runner.start()
     }
 
-    onWidthChanged: if (_moving) place()
+    onWidthChanged: place()
     onVisibleChanged: {
         if (!visible && fader.running) {
             fader.stop()

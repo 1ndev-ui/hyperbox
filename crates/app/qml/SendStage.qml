@@ -59,6 +59,9 @@ Item {
     anchors.fill: parent
     z: 1
     enabled: false
+    // It shows only while it carries a fold or an unfold: a visible child of the overlay under the
+    // pointer keeps the swipes and Ctrl+wheel from the items under it, as an open popup does.
+    visible: carried !== null
 
     // S0: Send was pressed for `record` (ComposeFlow.send, once its record began). Send plays its
     // press for a click and its composer for the keys; `pulse` plays it for a send that came
@@ -816,14 +819,14 @@ Item {
         carried.waits = false
         carried.go()
     }
-    // A live layer of `item` (`inItem`: its part, null for all of it) that hides it: only the
-    // shell shows it until the step lands.
+    // A live layer of `item` that hides it: only the shell shows it until the step lands. With no
+    // part (`inItem`), its texture follows the item's size, which a pill that just opened has not
+    // laid out yet.
     function cover(source, item, inItem) {
         const ratio = Window.window?.devicePixelRatio ?? 1
-        const part = inItem ?? Qt.rect(0, 0, item.width, item.height)
         source.sourceItem = item
         source.sourceRect = inItem ?? Qt.rect(0, 0, 0, 0)
-        source.textureSize = Qt.size(Math.round(part.width * ratio), Math.round(part.height * ratio))
+        source.textureSize = inItem ? Qt.size(Math.round(inItem.width * ratio), Math.round(inItem.height * ratio)) : Qt.size(0, 0)
         source.mipmap = true
         source.live = true
         source.hideSource = true

@@ -125,7 +125,9 @@ Item {
     function savedDraft(id) { return id ? drafts.find(d => String(d.id) === String(id)) ?? null : null }
     readonly property var storedReply: replying || !threadMessages.length ? null
         : drafts.find(d => d.kind !== "new" && flow.inThread(d.message)
-            && !flow.windows.some(w => w.state.draftId === d.id)) ?? null
+            && !flow.windows.some(w => w.state.draftId === d.id)
+            // A send's draft is its pill's until the box has it back: Undo lists it again first.
+            && !flow.sends.records.some(r => String(r.draftId) === String(d.id))) ?? null
     // `saved`: when it was saved (Unix seconds), 0 before its first save.
     readonly property var replyLine: replying ? null
         : closedReply && inThread(closedReply.message)
@@ -1610,10 +1612,13 @@ Item {
         toast.kbd = options.kbd ?? ""
         toast.countdown = options.countdown ?? false
         // A pill has no lifetime and stays for its send: its countdown runs from the send's
-        // deadline (the stage keeps it so), over the window the person chose.
-        toast.sendRecord = !!pill
-        if (pill && toast.countdown) toast.countdownWindow = pill.undoMs - foldMs(pill.origin)
-        if (pill) toast.countdownLeft = toast.countdown ? sends.leftMs(pill) : -1
+        // deadline (the stage keeps it so), over the window the person chose. Only a SendToast
+        // can be a pill; a plain Toast shows the words.
+        if (toast.sendRecord !== undefined) {
+            toast.sendRecord = !!pill
+            if (pill && toast.countdown) toast.countdownWindow = pill.undoMs - foldMs(pill.origin)
+            if (pill) toast.countdownLeft = toast.countdown ? sends.leftMs(pill) : -1
+        }
         slot.toastAction = toast.action !== "" ? action : null
         slot.toastDismiss = options.onDismiss ?? null
         slot.undoAction = options.undo ? action : null

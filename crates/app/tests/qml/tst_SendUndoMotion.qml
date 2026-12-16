@@ -11,7 +11,8 @@ import "../../../ui/tests/support"
 // Undo button: the pill stays, Undo gives, the track fills again, the plane turns round and the
 // seconds fade. After the press and the row's fade (470 ms) the box is back in its card under the
 // shell, which carries the pill there on the shell spring (references at 0.9 and 1.1); it lands
-// with the focus and the caret at the end of the text, the pill closed and the row's Draft back.
+// with the focus and the caret at the end of the text, the pill closed and the row's Draft back;
+// on the way the reader never shows the draft as a line or a card.
 // An Undo at the moment the send leaves (the pointer holds the pill until its last moment, and Z
 // comes as it lets go) either brings the box back or lets the send go with the error in the
 // slot, never both (the server takes each send slowly here).
@@ -37,6 +38,11 @@ Item {
     // At the landing the late reference still ran; the early one has ended by the next step.
     property bool lateRan: false
     property real outboxId: -1
+    // From the Undo to the row's Draft: whether the reader showed the draft as a line or a card.
+    property bool watching: false
+    property bool draftShown: false
+    readonly property bool draftShows: compose.replyLine !== null || shell.messages.some(m => m.draft === true)
+    onDraftShowsChanged: if (test.watching && test.draftShows) test.draftShown = true
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -105,6 +111,8 @@ Item {
                 test.key_(Qt.Key_Return, Qt.ControlModifier)
             } },
             { what: "the pill counts down", until: () => test.counting() && test.toast.visible, then: () => {
+                test.watching = true
+                test.draftShown = test.draftShows
                 test.pressedAt = Date.now()
                 test.click(test.toast.actionItem)
             } },
@@ -134,6 +142,8 @@ Item {
             { what: "the send's record goes, and the row shows its draft", until: () => test.sends.records.length === 0
                 && test.row()?.status === "draft", then: () => {
                 test.check(test.outbox.length === 0, "nothing waits in the Outbox")
+                test.check(!test.draftShown, "no draft line or draft card while the box came back")
+                test.watching = false
                 test.key_(Qt.Key_Return, Qt.ControlModifier)
             } },
             // Undo at the moment the send leaves.

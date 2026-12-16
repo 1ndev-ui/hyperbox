@@ -8,11 +8,12 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The stage's motions as v13 times them, read from the objects
 // that play them: the fold's shell on the shell spring with the box out by 0.25 and the pill in
-// over 0.18 to 0.45, the answered card's page glide on the smooth spring, the unfold's pill out by
-// 0.2 and box in over 0.35 to 0.8, the sheet's scrim on the smooth spring, the waits of the press
-// (270 ms), of Undo (350 ms) and of the row's fade (120 ms). At reduced motion every step is a
-// 200 ms linear crossfade and no shell is made to show. Its references are half and twice its time:
-// a frame of the test's software renderer can take longer than a tenth of 200 ms.
+// over 0.18 to 0.45 (a live layer of the pill, which lays out as it opens), the answered card's
+// page glide on the smooth spring, the unfold's pill out by 0.2 and box in over 0.35 to 0.8, the
+// sheet's scrim on the smooth spring, the waits of the press (270 ms), of Undo (350 ms) and of the
+// row's fade (120 ms). At reduced motion every step is a 200 ms linear crossfade and no shell is
+// made to show. Its references are half and twice its time: a frame of the test's software
+// renderer can take longer than a tenth of 200 ms.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -116,6 +117,9 @@ Item {
                 test.check(s.incomingPlace === "center" && test.point(s.incomingWindow, 0.18, 0.45), "the pill in, centered, over 0.18 to 0.45")
                 const still = test.named(test.stage, "sendStillA")
                 test.check(!still.live && still.mipmap, "the box is a still, with mipmaps for its scale")
+                const layer = test.named(test.stage, "sendLayerB")
+                test.check(layer.sourceItem === test.toast.contentLayer && layer.hideSource && layer.textureSize.width === 0,
+                           "the pill shows only through the shell, in a layer that follows its size as it lays out")
                 test.check(test.clampGlide && test.clampGlide.duration === Theme.spring.smooth.duration
                            && test.same(test.clampGlide.curve, Theme.spring.smooth.curve), "the page's end glides on the smooth spring")
             } },

@@ -172,29 +172,38 @@ ColumnLayout {
         if (openMessages[replyMessage] !== true) expandClicked(replyMessage)
     }
     function revealReply() {
+        const target = replyRevealTarget()
+        if (target < 0) return
+        replyRevealed()
+        revealMotion.stop()
+        if (instantMotion || Theme.motionScale === 0) {
+            flickable.contentY = target
+        } else {
+            revealMotion.to = target
+            revealMotion.start()
+        }
+    }
+    // send-lane fold begin
+    // The contentY that shows the whole box (revealReply), or -1 when the box shows. A send's
+    // unfold moves the page there itself, with a glide.
+    function replyRevealTarget() {
         const card = cardOf(replyMessage)
         const f = flickable
-        if (!card || !f) return
+        if (!card || !f) return -1
         const top = card.mapToItem(f.contentItem, 0, 0).y
         const bottom = top + card.finalHeight
         const boxTop = bottom - card.replyTarget
         const viewTop = f.contentY
-        if (boxTop >= viewTop && bottom <= viewTop + f.height) return
+        if (boxTop >= viewTop && bottom <= viewTop + f.height) return -1
         let target = Math.max(f.originY, Math.min(bottom - f.height, boxTop - 64))
         const fold = replyEditor.quoteFold
         if (fold.visible) {
             const foldBottom = bottom - replyEditor.height + fold.mapToItem(replyEditor, 0, fold.height).y + 12
             if (foldBottom > target + f.height) target = Math.min(bottom - f.height, foldBottom - f.height)
         }
-        replyRevealed()
-        revealMotion.stop()
-        if (instantMotion || Theme.motionScale === 0) {
-            f.contentY = target
-        } else {
-            revealMotion.to = target
-            revealMotion.start()
-        }
+        return target
     }
+    // send-lane fold end
     // A box that opens with its thread (Undo of Send and archive brings both back) opens while
     // the cards above it still take their heights: for a moment, each growth of the content
     // reveals it again.

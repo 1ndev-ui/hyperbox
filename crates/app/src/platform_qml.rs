@@ -21,7 +21,13 @@ pub mod qobject {
         #[qproperty(bool, native_menu_bar, READ, CONSTANT, cxx_name = "nativeMenuBar")]
         /// The window's content runs under the system's title bar, which keeps only its buttons
         /// (macOS): WindowChrome then makes the title bar's work the app's.
-        #[qproperty(bool, content_under_title_bar, READ, CONSTANT, cxx_name = "contentUnderTitleBar")]
+        #[qproperty(
+            bool,
+            content_under_title_bar,
+            READ,
+            CONSTANT,
+            cxx_name = "contentUnderTitleBar"
+        )]
         /// The menu word for a new message: "Compose", or "New Message" where the system's
         /// menus say so.
         #[qproperty(QString, compose_word, READ, CONSTANT, cxx_name = "composeWord")]

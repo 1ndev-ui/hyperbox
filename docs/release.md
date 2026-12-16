@@ -170,11 +170,9 @@ The macOS job runs on the Mac mini when the repo variable `RUNNER_MACOS_ARM64` i
 
 The signing keychain of a run is deleted at its end. The setup on the Mac:
 
-- The runner runs as the user `hbrunner`: standard (not an admin), hidden from the login window, with no password anyone knows. A deny ACL keeps it out of the owner's home (`ls -led /Users/ctomac` shows `user:hbrunner deny list,search,…`), because the repo is public and a job runs its code.
-- The runner is in `/Users/hbrunner/actions-runner` (name `mac-mini`, label `hyperbox-mac`); its log is `runner.log` there. The LaunchDaemon `/Library/LaunchDaemons/email.hyperbox.actions-runner.plist` starts it at boot, at nice 5, so the owner's work on the Mac comes first.
-- Status: `sudo launchctl print system/email.hyperbox.actions-runner`; restart: `sudo launchctl kickstart -k system/email.hyperbox.actions-runner`; GitHub's view: Settings → Actions → Runners.
-- Only the release workflow names `hyperbox-mac`. Pull requests from forks wait for the owner's approval before any workflow runs (Settings → Actions → "Require approval for all outside collaborators"), so a fork cannot send a job to the Mac mini.
-- To go back to GitHub's Macs, delete the variable. To remove the runner: `./config.sh remove` as `hbrunner` with a removal token, `sudo launchctl bootout system/email.hyperbox.actions-runner`, then delete the plist, the ACL (`sudo chmod -a# 0 /Users/ctomac`) and the user.
+- The runner runs as the owner's account `ctomac`, in its GUI session (a Mac runner needs a window server: the smoke check starts the app for 8 s, and its window shows on the Mac's screen). It is in `~/actions-runner` (name `mac-mini`, label `hyperbox-mac`), a launch agent that `./svc.sh install` made: it starts at login (the Mac logs in by itself), and `./svc.sh status`, `stop`, `start` manage it. Its logs are in `~/Library/Logs/actions.runner.daedlock-hyperbox.mac-mini/`.
+- A job runs with the owner's files, keys and sign-ins. Only the release workflow names `hyperbox-mac`, and pull requests from forks wait for the owner's approval before any workflow runs (Settings → Actions → "Require approval for all outside collaborators"), so only code the owner merged runs there. The plan is to move the runner into a Tart macOS VM (a VM for each job, as GitHub does), which takes the owner's account out of reach.
+- To go back to GitHub's Macs, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
 
 Caches keep a release run from compiling everything again:
 

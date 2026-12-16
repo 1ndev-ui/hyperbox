@@ -326,8 +326,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      # Each tool only when it is missing: the Mac mini keeps them, and its runner user does not
-      # own Homebrew. dmgbuild goes in a venv (Homebrew's Python refuses pip --user).
+      # Each tool only when it is missing: the Mac mini keeps them. dmgbuild goes in a venv
+      # (Homebrew's Python refuses pip --user).
       - name: Tools
         run: |
           [ -d "$(brew --prefix)/opt/icu4c" ] || brew install icu4c
@@ -367,7 +367,9 @@ jobs:
           # codesign: in the list, or codesign cannot use the key without a prompt
           # (errSecInternalComponent).
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-          security list-keychain -d user -s "$keychain" login.keychain-db
+          # Added in front of the user's list, not in place of it: on the Mac mini the runner is the
+          # owner's own account.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           # No -v: a self-signed certificate is not trusted ("CSSMERR_TP_NOT_TRUSTED"), and
           # codesign signs with it all the same. The identity is the certificate's SHA-1 hash.
           identities=$(security find-identity -p codesigning "$keychain")
@@ -428,7 +430,8 @@ jobs:
           fi
           npm install -g @posthog/cli@0.20.2
           posthog-cli symbol-sets upload --directory dist/symbols --release-name hyperbox --release-version "$VERSION"
-      # The Mac mini keeps no signing key after a run.
+      # The Mac mini keeps no signing key after a run (deleting the keychain also takes it out of
+      # the search list).
       - name: Remove the signing keychain
         if: always() && runner.environment == 'self-hosted'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

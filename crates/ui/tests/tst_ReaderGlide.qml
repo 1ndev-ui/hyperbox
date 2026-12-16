@@ -41,6 +41,20 @@ Item {
         for (let i = 0; i < pane.data.length; i++)
             if (pane.data[i] instanceof YAnimator) glideMotion = pane.data[i]
     }
+    // The references start in the GUI step that starts the glide (the page's layout pass).
+    property bool timing: false
+    Connections {
+        target: test.glideMotion
+        enabled: test.timing
+        function onRunningChanged() {
+            if (!test.glideMotion.running) return
+            test.timing = false
+            earlyEnd.duration = 0.9 * test.glideMotion.duration
+            lateEnd.duration = 1.1 * test.glideMotion.duration
+            earlyEnd.start()
+            lateEnd.start()
+        }
+    }
     function check(ok, what) {
         if (!ok) driver.fail(what)
     }
@@ -63,6 +77,7 @@ Item {
                   test.check(test.markAt > 0, "the mark shows")
                   const y = test.scroll.contentY
                   pane.glideNextClamp(Theme.spring.smooth.curve, Theme.spring.smooth.duration)
+                  test.timing = true
                   last.implicitHeight = 300
                   test.clampedBy = y
               } },
@@ -73,10 +88,6 @@ Item {
                   test.check(test.glideMotion.from === -200 && test.glideMotion.to === 0, "the glide runs from -200 to 0, got " + test.glideMotion.from)
                   test.check(test.glideMotion.duration === Theme.spring.smooth.duration
                              && test.glideMotion.easing.bezierCurve.join() === Theme.spring.smooth.curve.join(), "the glide runs on the step's curve and duration")
-                  earlyEnd.duration = 0.9 * Theme.spring.smooth.duration
-                  lateEnd.duration = 1.1 * Theme.spring.smooth.duration
-                  earlyEnd.start()
-                  lateEnd.start()
                   const now = test.markOnScreen()
                   test.check(Math.abs(now - test.markAt) < 30, "the content stays where it was (the clamp would move it 200 px): " + test.markAt + " then " + now)
               } },

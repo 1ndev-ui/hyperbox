@@ -52,7 +52,7 @@ Item {
         if (d < -2.5 || d > 2.5) return false
         return dpr !== 1 || (qx > 0 && qy > 0)
     }
-    function springAt(spring, t) {
+    function wayOf(spring, t) {
         if (t >= 1) return 1
         const w = 2 * Math.PI / spring.response * spring.duration / 1000 * t, z = spring.damping
         if (z >= 0.9999) return 1 - Math.exp(-w) * (1 + w)
@@ -177,7 +177,7 @@ Item {
             { what: "at t = 0.3 the surface is where the spring is",
               then: () => {
                   const img = result.grabImage(test)
-                  const p = test.springAt(Theme.spring.shell, 0.3)
+                  const p = test.wayOf(Theme.spring.shell, 0.3)
                   const left = 50 + 500 * p
                   let found = -1
                   const row = Math.round(350 * test.dpr)

@@ -137,7 +137,8 @@ def main():
         clean = git("status", "--porcelain", cwd=path).stdout == ""
         merged = git("merge-base", "--is-ancestor", "HEAD", "origin/main", cwd=path).returncode == 0
         target = path / "target"
-        slot = path.name.startswith("slot-")  # tools/slot.py: its warm target/ is the point
+        # tools/slot.py and tools/pr.py: their warm target/ is the point
+        slot = path.name.startswith("slot-") or path == repo / ".claude" / "worktrees" / "review"
         if slot and target.is_dir():
             plan += [("prune", p, n) for p, n in prune_target(target, now)]
         elif clean and merged and branch != "main" and idle > REMOVE_IDLE:

@@ -513,11 +513,16 @@ jobs:
           install-deps: ${{ runner.environment == 'github-hosted' }}
       - name: Tools
         run: |
-          # The self-hosted runner has them and no sudo.
-          tools="clang lld llvm p7zip-full osslsigncode"
-          if ! dpkg -s $tools >/dev/null 2>&1; then
+          # The self-hosted runner has them (from other packages: llvm-21, 7zip) and no sudo. The
+          # LLVM tools are in clang's folder, which env.sh puts on PATH.
+          llvm=$(dirname "$(realpath "$(command -v clang || echo /none)")")
+          missing=no
+          for tool in lld-link 7z osslsigncode "$llvm/llvm-readobj"; do
+            command -v "$tool" >/dev/null || missing=yes
+          done
+          if [ "$missing" = yes ]; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq $tools
+            sudo apt-get install -y -qq clang lld llvm p7zip-full osslsigncode
           fi
       - uses: taiki-e/install-action@v2
         with:

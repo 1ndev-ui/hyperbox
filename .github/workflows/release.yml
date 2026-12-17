@@ -449,11 +449,12 @@ jobs:
 
   # Windows, built on Linux (docs/adr/0028): the cross toolchain of packaging/windows/cross-setup.sh,
   # then packaging/windows/build.sh makes Setup.exe, the portable zip and the update packages,
-  # signed when the "release" environment has a certificate.
+  # signed when the "release" environment has a certificate. The repo variable RUNNER_WINDOWS
+  # (hyperbox-win) sends it to the self-hosted runner on agent-env, beside the Linux job.
   build-windows:
     needs: prepare
     name: build (windows-x86_64)
-    runs-on: ${{ vars.RUNNER_X64 || 'ubuntu-latest' }}
+    runs-on: ${{ vars.RUNNER_WINDOWS || vars.RUNNER_X64 || 'ubuntu-latest' }}
     timeout-minutes: 120
     permissions:
       contents: write
@@ -471,6 +472,13 @@ jobs:
       RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v4
+      # The self-hosted runner keeps the target folder (outside the checkout, which the checkout
+      # cleans) and sccache's local cache between runs, as the Mac mini does.
+      - name: The self-hosted runner's caches
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "SCCACHE_GHA_ENABLED=false" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$HOME/hyperbox-target/windows-qt-6.12.0" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -500,18 +508,26 @@ jobs:
           cache: true
       - name: Tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm p7zip-full osslsigncode
+          # The self-hosted runner has them and no sudo.
+          tools="clang lld llvm p7zip-full osslsigncode"
+          if ! dpkg -s $tools >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq $tools
+          fi
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-xwin
-      # vpk 1.3.39-g8d2844f runs on the .NET 10 runtime.
+      # vpk 1.3.39-g8d2844f runs on the .NET 10 runtime. It goes in the tool cache: the
+      # self-hosted runner cannot write /usr/share/dotnet, and keeps it there.
       - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
         with:
           dotnet-version: "10.0.x"
       - name: vpk
         run: |
-          dotnet tool install -g vpk --version 1.3.39-g8d2844f
+          # update installs it, or keeps the self-hosted runner's copy from the last run.
+          dotnet tool update -g vpk --version 1.3.39-g8d2844f
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
       - name: Qt for Windows (cache)
         uses: actions/cache@v4

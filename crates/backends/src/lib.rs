@@ -41,6 +41,7 @@ use hyperbox_gmail::{DEFAULT_BASE_URL, GmailSource, SendAs};
 use hyperbox_graph::{ConsentPage, Graph, GraphMail, MailboxLimit};
 use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
+use hyperbox_jmap::Jmap;
 use url::Url;
 
 use alias_relay::AliasRelaySubmission;
@@ -226,6 +227,24 @@ impl Backends {
                     SyncWindow::All => source,
                 };
                 (Arc::new(source), submission)
+            }
+            Mail::Jmap { session, window } => {
+                let password = Arc::new(KeyringPassword {
+                    secrets: Arc::clone(&secrets),
+                    account: account.id,
+                    kind: SecretKind::Password,
+                });
+                let sign_in = hyperbox_jmap::SignIn::Password {
+                    user: account.address.clone(),
+                    password,
+                };
+                // No pinned hosts: a password goes only to the session's own host.
+                let jmap = Jmap::new(sign_in, &session, &[])?;
+                let jmap = Arc::new(match window {
+                    SyncWindow::Days(days) => jmap.with_window(days),
+                    SyncWindow::All => jmap,
+                });
+                (jmap.clone(), jmap)
             }
             Mail::Graph { window } => {
                 let mail = self.graph_mail(account, account_tokens())?;
@@ -589,6 +608,9 @@ enum Mail {
     /// reads and sends, and Exchange keeps the Sent copy. Its first sync takes each folder
     /// newest first, inside the window.
     Graph { window: SyncWindow },
+    /// JMAP reads and sends with the Account's password, the session at `session`; the
+    /// server keeps the Sent copy.
+    Jmap { session: String, window: SyncWindow },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -675,7 +697,14 @@ impl Plan {
             (MailBackend::Graph, SubmitBackend::Graph) if sign_in == SignIn::Microsoft => {
                 Mail::Graph { window }
             }
-            // JMAP is not wired yet: a Jmap record is refused here.
+            // A password goes to a JMAP server Hyperbox found in setup. Mail and sending are both
+            // on JMAP: the server sends what it stores (contract v17).
+            (MailBackend::Jmap { session }, SubmitBackend::Jmap) if sign_in == SignIn::Password => {
+                Mail::Jmap {
+                    session: session.clone(),
+                    window,
+                }
+            }
             _ => {
                 return Err(Error::Invalid(
                     "This account's mail and sending servers do not fit together.".into(),

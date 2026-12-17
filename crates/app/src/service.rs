@@ -29,8 +29,8 @@ use std::time::Duration;
 use hyperbox_auth::{Endpoints, MemorySecrets, SecretKind, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_core::contract::model::{
-    Account, AccountId, CalendarBackend, CredentialRef, MailSemantics, ProfileId, ServiceConfig,
-    Timestamp,
+    Account, AccountId, CalendarBackend, CredentialRef, MailBackend, MailSemantics, ProfileId,
+    ServiceConfig, SubmitBackend, Timestamp,
 };
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::store::Store;
@@ -460,26 +460,72 @@ impl Service {
         calendar: Option<NewCalendar>,
         certificate: Option<bridge::Trusted>,
     ) -> Result<Account> {
+        let make = |tone| {
+            let mut account = password_account(
+                address.trim().to_owned(),
+                name.to_owned(),
+                tone,
+                profile,
+                &settings,
+                calendar.as_ref(),
+            );
+            // Bridge's certificate that the person trusted in setup: the first sync accepts
+            // only it.
+            if let Some(trusted) = &certificate {
+                bridge::record_trusted(&mut account, trusted);
+            }
+            account
+        };
+        let calendar_password = calendar.as_ref().and_then(|c| c.password.clone());
+        self.add_password_account(make, password, calendar_password)
+            .await
+    }
+
+    /// Adds an Account that reads and sends over JMAP with a password, the session at
+    /// `session` (found and checked in setup).
+    pub async fn add_jmap_account(
+        &self,
+        address: &str,
+        name: &str,
+        profile: ProfileId,
+        session: String,
+        password: String,
+        calendar: Option<NewCalendar>,
+    ) -> Result<Account> {
+        let make = |tone| {
+            new_account(
+                address.trim().to_owned(),
+                name.to_owned(),
+                tone,
+                profile,
+                (
+                    ServiceConfig::new(MailBackend::Jmap { session }, CredentialRef::Password),
+                    ServiceConfig::new(SubmitBackend::Jmap, CredentialRef::Password),
+                ),
+                calendar.as_ref(),
+            )
+        };
+        let calendar_password = calendar.as_ref().and_then(|c| c.password.clone());
+        self.add_password_account(make, password, calendar_password)
+            .await
+    }
+
+    /// Adds the Account that `make` builds with a free tone, stores its passwords and starts
+    /// it. A password the keyring refuses takes the Account back out.
+    async fn add_password_account(
+        &self,
+        make: impl FnOnce(u8) -> Account,
+        password: String,
+        calendar_password: Option<String>,
+    ) -> Result<Account> {
         let secrets = self
             .secrets
             .clone()
             .ok_or_else(|| Error::Invalid("The demo cannot add accounts.".into()))?;
         let _changing = self.account_changes.lock().await;
         let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
-        let mut account = password_account(
-            address.trim().to_owned(),
-            name.to_owned(),
-            free_tone(&tones),
-            profile,
-            &settings,
-            calendar.as_ref(),
-        );
-        // Bridge's certificate that the person trusted in setup: the first sync accepts only it.
-        if let Some(trusted) = &certificate {
-            bridge::record_trusted(&mut account, trusted);
-        }
+        let account = make(free_tone(&tones));
         let id = self.engine.add_account(adding::pending(&account)).await?;
-        let calendar_password = calendar.and_then(|c| c.password);
         let stored = match secrets.store(id, SecretKind::Password, &password).await {
             Ok(()) => match &calendar_password {
                 Some(p) => secrets.store(id, SecretKind::CalendarPassword, p).await,
@@ -970,19 +1016,32 @@ fn password_account(
     imap: &ImapSettings,
     calendar: Option<&NewCalendar>,
 ) -> Account {
-    let (mail, submit) = imap.services(CredentialRef::Password);
     let google = ["imap.gmail.com", "imap.googlemail.com"]
         .iter()
         .any(|host| imap.imap.host.eq_ignore_ascii_case(host));
+    let profile = match profile {
+        ProfileId::Generic if google => ProfileId::Google,
+        profile => profile,
+    };
+    let services = imap.services(CredentialRef::Password);
+    new_account(address, name, tone, profile, services, calendar)
+}
+
+/// A new password Account with its mail and sending services, and its CalDAV calendar.
+fn new_account(
+    address: String,
+    name: String,
+    tone: u8,
+    profile: ProfileId,
+    (mail, submit): (ServiceConfig<MailBackend>, ServiceConfig<SubmitBackend>),
+    calendar: Option<&NewCalendar>,
+) -> Account {
     Account {
         id: AccountId(0),
         address,
         name,
         tone,
-        profile: match profile {
-            ProfileId::Generic if google => ProfileId::Google,
-            profile => profile,
-        },
+        profile,
         identities: Vec::new(),
         mail,
         submit,

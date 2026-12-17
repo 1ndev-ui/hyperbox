@@ -191,8 +191,10 @@ use std::sync::Arc;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use hyperbox_caldav::{CalDav, Candidate, Credentials, Found as DavFound, Net, Quirks, SystemNet};
+use hyperbox_core::contract::BoxFuture;
 use hyperbox_core::contract::Error;
-use hyperbox_core::contract::model::{AccountId, ProfileId};
+use hyperbox_core::contract::model::{AccountId, FolderRole, ProfileId};
+use hyperbox_core::contract::source::PasswordSource;
 use hyperbox_imap::setup::{self, CertificateReason, Problem, ProblemKind, Side};
 use hyperbox_imap::{Fingerprint, ImapSettings, Security, Server};
 use hyperbox_providers::discovery::{self, Cancel, Discovery, Found, Ladder, Step};
@@ -251,6 +253,10 @@ struct Request {
     /// The Bridge certificate the person trusted (`bridgeFound`'s answer), or none.
     #[serde(default)]
     certificate: Option<TrustedCertificate>,
+    /// The JMAP session URL: in `check`, the one `found` gave, tried before IMAP; in `save`,
+    /// the one `checked` passed, and the Account then reads and sends over JMAP.
+    #[serde(default)]
+    jmap: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -461,6 +467,32 @@ impl qobject::AccountSetup {
                     }
                 });
             };
+            // A JMAP server reads, sends and pushes over one connection: it goes first. When it
+            // refuses (a server that takes the password over IMAP only) or cannot be reached,
+            // IMAP and SMTP are next.
+            let mut jmap_problem = None;
+            if let (Some(session), None) = (&request.jmap, &request.certificate) {
+                stage(Side::Imap);
+                let user = match request.settings.user.trim() {
+                    "" => request.address.trim(),
+                    user => user,
+                };
+                match check_jmap(session, user, &password).await {
+                    Ok(has_archive) => {
+                        let mut settings = request.settings.clone();
+                        settings.user = user.to_owned();
+                        answer(json!({
+                            "ok": true,
+                            "settings": settings,
+                            "jmap": session,
+                            "can_move": true,
+                            "has_archive": has_archive,
+                        }));
+                        return;
+                    }
+                    Err(kind) => jmap_problem = Some(kind),
+                }
+            }
             let fallback = request.fallback_user.as_deref();
             let result = match request.certificate() {
                 Ok(None) => setup::check(&request.settings, fallback, &password, stage).await,
@@ -480,6 +512,11 @@ impl qobject::AccountSetup {
                     "can_move": c.can_move,
                     "has_archive": c.has_archive,
                 }),
+                // No IMAP server there: what JMAP said is the problem.
+                Err(Problem {
+                    kind: ProblemKind::NotFound | ProblemKind::CannotConnect,
+                    ..
+                }) if jmap_problem.is_some() => failure(Side::Imap, jmap_problem.unwrap()),
                 Err(Problem { side, kind }) => failure(side, kind),
             });
         });
@@ -565,6 +602,7 @@ impl qobject::AccountSetup {
                 settings,
                 profile,
                 calendar,
+                jmap,
                 ..
             } = request;
             let profile = profile.unwrap_or(ProfileId::Generic);
@@ -573,17 +611,24 @@ impl qobject::AccountSetup {
                 discovered: c.discovered,
                 password: (!calendar_password.is_empty()).then_some(calendar_password),
             });
-            let result = s
-                .add_imap_account(
-                    &address,
-                    &name,
-                    profile,
-                    settings,
-                    password,
-                    calendar,
-                    certificate,
-                )
-                .await;
+            let result = match jmap {
+                Some(session) => {
+                    s.add_jmap_account(&address, &name, profile, session, password, calendar)
+                        .await
+                }
+                None => {
+                    s.add_imap_account(
+                        &address,
+                        &name,
+                        profile,
+                        settings,
+                        password,
+                        calendar,
+                        certificate,
+                    )
+                    .await
+                }
+            };
             let json = match result {
                 Ok(account) => {
                     json!({ "ok": true, "id": account.id.0, "name": account.name, "tone": account.tone })
@@ -942,9 +987,15 @@ pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
         .map_or("", |(_, d)| d)
         .to_lowercase();
     let proposal = found.as_ref().and_then(|f| Some((f, setup::proposal(f)?)));
+    let jmap = found
+        .as_ref()
+        .and_then(|f| f.jmap.first())
+        .map(|c| c.value.clone());
     let source = match &proposal {
         Some((f, _)) if f.profile.is_some() => "preset",
         Some(_) => "autoconfig",
+        // A JMAP server alone: found, with no IMAP settings to show.
+        None if jmap.is_some() => "autoconfig",
         None => "none",
     };
     let from = found.as_ref().map_or("none", |f| step_name(f.from));
@@ -966,7 +1017,8 @@ pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
                 user: address.to_owned(),
                 sent_copy: true,
             };
-            (None, settings, None, false)
+            let verified = jmap.is_some() && found.as_ref().is_some_and(|f| f.verified);
+            (None, settings, None, verified)
         }
     };
     let mut json = profile_json(profile);
@@ -977,7 +1029,43 @@ pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
     json["settings"] = json!(settings);
     json["fallback_user"] = json!(fallback_user);
     json["verified"] = json!(verified);
+    json["jmap"] = json!(jmap);
     json
+}
+
+/// Signs in to the JMAP session at `session` and lists its folders. `Ok` with whether it has
+/// an Archive folder; the problem to show when the server is not one Hyperbox can use: it
+/// cannot send, refuses the password or cannot be reached.
+async fn check_jmap(session: &str, user: &str, password: &str) -> Result<bool, ProblemKind> {
+    let sign_in = hyperbox_jmap::SignIn::Password {
+        user: user.to_owned(),
+        password: Arc::new(Typed(password.to_owned())),
+    };
+    let kind = |e: Error| match e {
+        Error::Auth(_) => ProblemKind::WrongPassword,
+        Error::Offline(_) => ProblemKind::Offline,
+        _ => ProblemKind::CannotConnect,
+    };
+    let jmap = hyperbox_jmap::Jmap::new(sign_in, session, &[]).map_err(kind)?;
+    let check = async {
+        if !jmap.connect().await.map_err(kind)?.submission {
+            return Err(ProblemKind::CannotConnect);
+        }
+        let folders = jmap.folders().await.map_err(kind)?;
+        Ok(folders.iter().any(|f| f.role == Some(FolderRole::Archive)))
+    };
+    tokio::time::timeout(setup::CHECK_TIMEOUT, check)
+        .await
+        .unwrap_or(Err(ProblemKind::CannotConnect))
+}
+
+/// The password the person typed, for a check before it is in the keyring.
+struct Typed(String);
+
+impl PasswordSource for Typed {
+    fn password(&self) -> BoxFuture<'_, Result<String, Error>> {
+        Box::pin(async move { Ok(self.0.clone()) })
+    }
 }
 
 /// What the setup cards know of a profile (or of no profile): its id, whether it has a

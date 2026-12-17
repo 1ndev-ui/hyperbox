@@ -61,6 +61,7 @@ Item {
               then: () => {
                   test.check(!test.button.enabled, "refresh is disabled while syncing")
                   test.check(test.button.tooltip === "Syncing…", "sync tooltip reflects the engine")
+                  test.check(shell.listPane.footerStart === "Syncing…", "the footer says the same as the button")
                   test.angle = test.glyph.rotation
                   test.sampled = Date.now()
                   test.click()
@@ -72,6 +73,7 @@ Item {
             { what: "the demo round completes", layout: false, until: () => !shell.listPane.refreshing,
               then: () => {
                   test.check(Date.now() - test.started >= 2500, "refresh-slow is a roughly three-second round")
+                  test.check(shell.listPane.footerStart !== "Syncing…", "the footer stops with the button")
                   test.check(test.button.enabled === !test.button.turning, "a turning icon keeps refresh disabled")
               } },
             { what: "the current turn finishes", layout: false, until: () => !test.button.turning,

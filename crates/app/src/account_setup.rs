@@ -202,6 +202,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::file_url::local_path;
 use crate::service::bridge::Trusted;
 use crate::service::calendar::ConsentError;
 use crate::service::{NewCalendar, service};
@@ -707,15 +708,6 @@ impl qobject::AccountSetup {
             self.needed_changed();
         }
     }
-}
-
-/// A path, or a `file:` URL as a file dialog gives it.
-fn local_path(file: &str) -> std::path::PathBuf {
-    url::Url::parse(file)
-        .ok()
-        .filter(|u| u.scheme() == "file")
-        .and_then(|u| u.to_file_path().ok())
-        .unwrap_or_else(|| file.into())
 }
 
 /// A client file is a few hundred bytes; reading stops past this.

@@ -36,7 +36,7 @@ pub mod qobject {
     impl cxx_qt::Threading for Themes {}
 }
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -247,11 +247,9 @@ fn parse_theme(tokens: &Tokens, args: &Value) -> Result<Theme, Error> {
 }
 
 fn local_path(file: &str) -> Result<PathBuf, Error> {
-    let path = file.strip_prefix("file://").unwrap_or(file);
-    let path = percent_decode(path);
-    Path::new(&path)
-        .is_absolute()
-        .then(|| PathBuf::from(path))
+    let path = crate::file_url::local_path(file);
+    path.is_absolute()
+        .then_some(path)
         .ok_or_else(|| Error::new("not a local file"))
 }
 

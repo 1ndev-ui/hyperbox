@@ -986,23 +986,19 @@ impl qobject::SignatureEditor {
     }
 
     fn choose_logo(mut self: Pin<&mut Self>, path: &QString) {
-        let path = path.to_string();
-        let path = path.strip_prefix("file://").unwrap_or(&path).to_owned();
+        let path = crate::file_url::local_path(&path.to_string());
         let generation = {
             let mut rust = self.as_mut().rust_mut();
             rust.upload_generation += 1;
             rust.upload_generation
         };
         self.as_mut().set_logo_error(QString::default());
-        let name = std::path::Path::new(&path)
+        let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.as_mut().set_logo_name(QString::from(name.as_str()));
-        self.send(Job::Logo {
-            generation,
-            path: PathBuf::from(path),
-        });
+        self.send(Job::Logo { generation, path });
     }
 
     fn take_logo(mut self: Pin<&mut Self>, picked: logo::Picked) {

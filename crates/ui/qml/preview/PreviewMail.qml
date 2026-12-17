@@ -119,7 +119,7 @@ FocusScope {
                             name: file.name
                             size: Format.size(file.size)
                             kind: file.info.kind
-                            source: file.info.damaged ? "" : "file://" + file.path.split("/").map(encodeURIComponent).join("/")
+                            source: file.info.damaged ? "" : Format.fileUrl(file.path)
                             runsCode: file.info.kind === "program"
                             previewOnly: true
                             onPreviewClicked: root.previewRequested(index)

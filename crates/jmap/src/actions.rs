@@ -1,5 +1,5 @@
 //! Changes to one message: read, flag, answered, move, archive and trash, each one `Email/set`
-//! update (RFC 8621 §4.6).
+//! update (RFC 8621 §4.6); and a copy stored in a mailbox (`Email/import`).
 //!
 //! - A flag change patches only the keywords that changed (`keywords/$seen`), so a change made
 //!   in another client stays. A keyword is removed with `null`, never `false`: some servers
@@ -13,13 +13,13 @@
 //! - An Email that the server has no more (`notFound`) is a success: the change has nothing
 //!   left to do, and the next sync removes it.
 
-use hyperbox_core::contract::model::FlagChanges;
+use hyperbox_core::contract::model::{FlagChanges, Flags};
 use hyperbox_core::contract::source::{Action, Applied};
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_net::Lane;
 use serde_json::{Map, Value, json};
 
-use crate::api::{Api, Call};
+use crate::api::{Api, Body, Call};
 use crate::error;
 use crate::session::is_id;
 
@@ -56,6 +56,43 @@ pub(crate) async fn apply(api: &Api, action: &Action) -> Result<Applied> {
         Some(refusal) => Err(set_error(refusal)),
         None => Err(error::unreadable()),
     }
+}
+
+/// Stores `raw` in the mailbox `folder` with `flags` (`Email/import`).
+pub(crate) async fn append(api: &Api, folder: &str, raw: &[u8], flags: Flags) -> Result<()> {
+    if !is_id(folder) {
+        return Err(Error::Invalid("not a JMAP mailbox id".into()));
+    }
+    let blob = api
+        .upload(Body {
+            bytes: raw.to_vec(),
+            kind: "message/rfc822",
+        })
+        .await?;
+    let mut keywords = Map::new();
+    for (keyword, on) in [
+        ("$seen", flags.seen),
+        ("$flagged", flags.starred),
+        ("$answered", flags.answered),
+        ("$draft", flags.draft),
+    ] {
+        if on {
+            keywords.insert(keyword.into(), Value::Bool(true));
+        }
+    }
+    let session = api.session_in(Lane::Now).await?;
+    let call = Call {
+        name: "Email/import",
+        args: json!({
+            "accountId": session.account,
+            "emails": { "m": { "blobId": blob, "mailboxIds": { folder: true }, "keywords": keywords } },
+        }),
+    };
+    let answer = api.call_in(&[call], Lane::Now).await?.remove(0);
+    if answer["created"].get("m").is_some() {
+        return Ok(());
+    }
+    Err(set_error(&answer["notCreated"]["m"]))
 }
 
 /// The keywords that change, as patch paths; `null` removes one.

@@ -18,10 +18,10 @@ use hyperbox_core::contract::source::{MailSubmission, SentCopy};
 use hyperbox_core::contract::{Blocked, BoxFuture, Error, Result};
 use rustls::ClientConfig;
 
-use crate::headers;
 use crate::net::{self, Conn};
 use crate::pin::{self, CertPin, is_loopback};
 use crate::settings::{Credentials, ImapSettings, Secret, Security, Server, bearer_failure, plain};
+use hyperbox_mime::headers;
 
 /// The SMTP server of an Account as its [`MailSubmission`] (contract v14a).
 pub struct SmtpSubmission {
@@ -116,22 +116,12 @@ async fn send(
     raw: &[u8],
     envelope: Option<&str>,
 ) -> Result<()> {
+    let (from_header, recipients) = headers::envelope(raw);
     let sender = envelope
         .filter(|a| !a.is_empty())
         .map(str::to_owned)
-        .into_iter()
-        .chain(headers::addresses(raw, "Sender"))
-        .chain(headers::addresses(raw, "From"))
-        .next()
+        .or(from_header)
         .ok_or_else(|| Error::Rejected("the message has no From address".into()))?;
-    let mut recipients: Vec<String> = Vec::new();
-    for field in ["To", "Cc", "Bcc"] {
-        for address in headers::addresses(raw, field) {
-            if !recipients.iter().any(|r| r.eq_ignore_ascii_case(&address)) {
-                recipients.push(address);
-            }
-        }
-    }
     if recipients.is_empty() {
         return Err(Error::Rejected("the message has no recipients".into()));
     }

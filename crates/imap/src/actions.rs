@@ -15,10 +15,10 @@ use hyperbox_core::contract::{Error, Result};
 use imap_proto::{BodyStructure, ContentEncoding};
 
 use crate::cursor::{parse_remote_id, remote_id_of};
-use crate::headers;
 use crate::session::{Budget, Session};
 use crate::sync::copies_in;
 use crate::uidset::UidSet;
+use hyperbox_mime::headers;
 
 /// Does the action and says what became of the Message's `remote_id` (see [`move_message`]).
 /// A flag change and a Gmail label change keep the id.

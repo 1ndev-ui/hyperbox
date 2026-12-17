@@ -29,9 +29,9 @@ use hyperbox_core::contract::{Error, Result};
 
 use crate::cursor::{FolderState, Loc, State};
 use crate::gmail;
-use crate::headers;
 use crate::session::{Budget, Command, Fetched, Mailbox, Session};
 use crate::uidset::UidSet;
+use hyperbox_mime::headers;
 
 /// Message-IDs per UID SEARCH, to keep each command short.
 const SEARCH_BATCH: usize = 25;

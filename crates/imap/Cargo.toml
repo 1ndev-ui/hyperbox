@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 hyperbox-core.workspace = true
+hyperbox-mime = { path = "../mime" }
 hyperbox-net = { path = "../net" }
 hyperbox-providers.workspace = true
 base64 = "0.22"

@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hyperbox_core::contract::{Error, Result};
-use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter};
+use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter, Transport};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
@@ -24,8 +24,9 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::SignIn;
+use crate::body::fill;
 use crate::error;
-use crate::session::{CORE, Hosts, MAIL, MAX_CONCURRENT, Session};
+use crate::session::{CORE, Hosts, MAIL, MAX_CONCURRENT, SUBMISSION, Session};
 
 /// Requests per second: no provider names one, so this stays low.
 const BUDGET: Budget = Budget {
@@ -37,6 +38,30 @@ const BUDGET: Budget = Budget {
 const SESSION_LIMIT: usize = 1 << 20;
 /// The body limit of an API answer.
 const ANSWER_LIMIT: usize = 32 << 20;
+
+/// A request body and its media type.
+pub(crate) struct Body {
+    pub bytes: Vec<u8>,
+    pub kind: &'static str,
+}
+
+impl Body {
+    fn json(text: String) -> Self {
+        Self {
+            bytes: text.into_bytes(),
+            kind: "application/json",
+        }
+    }
+}
+
+/// What a request is for. A request that sends mail must never be sent twice when the server
+/// may have taken it: an answer cut after it went out, or a server error, is
+/// `SendUnconfirmed`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Read,
+    Send,
+}
 
 /// One method call.
 #[derive(Debug, Clone)]
@@ -103,7 +128,15 @@ impl Api {
 
     pub(crate) async fn fetch_session_in(&self, lane: Lane) -> Result<Arc<Session>> {
         let answer = self
-            .send(Method::GET, &self.session_url, None, SESSION_LIMIT, 1, lane)
+            .send(
+                Method::GET,
+                &self.session_url,
+                None,
+                SESSION_LIMIT,
+                1,
+                lane,
+                Purpose::Read,
+            )
             .await?;
         let body = self.success(answer).await?;
         let session = Arc::new(Session::parse(&body, &self.hosts)?);
@@ -146,10 +179,11 @@ impl Api {
                 .send(
                     Method::POST,
                     &session.api,
-                    Some(body),
+                    Some(Body::json(body)),
                     ANSWER_LIMIT,
                     session.limits.concurrent,
                     lane,
+                    Purpose::Read,
                 )
                 .await?;
             let answer = self.success(answer).await?;
@@ -167,6 +201,64 @@ impl Api {
         Ok(out)
     }
 
+    /// Each call's arguments, in order, from one request that sends mail: the calls may refer
+    /// to each other's results (`#id`), so they never split. An answer that may follow a send
+    /// is read with care: a cut answer, a server error or an unreadable body is
+    /// `SendUnconfirmed`. A method error is the method's own (nothing sent).
+    pub(crate) async fn submit(&self, calls: &[Call]) -> Result<Vec<Value>> {
+        let session = self.session_in(Lane::Now).await?;
+        let (body, taken) = batch(calls, &session)?;
+        if taken < calls.len() {
+            return Err(error::call_too_large());
+        }
+        let answer = self
+            .send(
+                Method::POST,
+                &session.api,
+                Some(Body::json(body)),
+                ANSWER_LIMIT,
+                session.limits.concurrent,
+                Lane::Now,
+                Purpose::Send,
+            )
+            .await?;
+        if answer.cut || (answer.status.is_server_error() && answer.busy.is_none()) {
+            return Err(Error::SendUnconfirmed);
+        }
+        let answer = self.success(answer).await?;
+        let answered: Answered =
+            serde_json::from_slice(&answer).map_err(|_| Error::SendUnconfirmed)?;
+        calls
+            .iter()
+            .enumerate()
+            .map(|(index, call)| response(&answered, call, &call_id(index), &self.session))
+            .collect()
+    }
+
+    /// Uploads `body` (RFC 8620 §6.1) and gives its blob id.
+    pub(crate) async fn upload(&self, body: Body) -> Result<String> {
+        let session = self.session_in(Lane::Now).await?;
+        let url = fill(&session.upload, &[("accountId", &session.account)])?;
+        let answer = self
+            .send(
+                Method::POST,
+                &url,
+                Some(body),
+                SESSION_LIMIT,
+                session.limits.concurrent,
+                Lane::Now,
+                Purpose::Read,
+            )
+            .await?;
+        let answer = self.success(answer).await?;
+        let uploaded: Value = serde_json::from_slice(&answer).map_err(|_| error::unreadable())?;
+        uploaded["blobId"]
+            .as_str()
+            .filter(|id| crate::session::is_id(id))
+            .map(str::to_owned)
+            .ok_or_else(error::unreadable)
+    }
+
     /// A blob at `url` (a filled `downloadUrl`), at most `max` bytes: the read stops past
     /// them, and the blob is `Rejected` (the same request gives the same size again). A URL off
     /// the pinned hosts gets no request. A 404 is `Server`: only the Email's own `notFound`
@@ -177,7 +269,15 @@ impl Api {
         }
         let session = self.session_in(lane).await?;
         let answer = self
-            .send(Method::GET, url, None, max, session.limits.concurrent, lane)
+            .send(
+                Method::GET,
+                url,
+                None,
+                max,
+                session.limits.concurrent,
+                lane,
+                Purpose::Read,
+            )
             .await?;
         if answer.too_large {
             return Err(error::blob_too_large());
@@ -203,14 +303,16 @@ impl Api {
 
     /// One request, and once more with a new token after a 401. Every whole answer is `Ok`
     /// whatever its status, except a 401 after the refresh, or after a password.
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         method: Method,
         url: &Url,
-        body: Option<String>,
+        body: Option<Body>,
         max: usize,
         concurrent: usize,
         lane: Lane,
+        purpose: Purpose,
     ) -> Result<Answer> {
         let token = match &self.sign_in {
             SignIn::Bearer(token) => token,
@@ -220,10 +322,10 @@ impl Api {
                     .attempt(
                         &method,
                         url,
-                        body.as_deref(),
+                        body.as_ref(),
                         max,
                         concurrent,
-                        lane,
+                        (lane, purpose),
                         Auth::Basic(user, &password),
                     )
                     .await?;
@@ -240,10 +342,10 @@ impl Api {
                 .attempt(
                     &method,
                     url,
-                    body.as_deref(),
+                    body.as_ref(),
                     max,
                     concurrent,
-                    lane,
+                    (lane, purpose),
                     Auth::Bearer(&access),
                 )
                 .await?;
@@ -267,10 +369,10 @@ impl Api {
         &self,
         method: &Method,
         url: &Url,
-        body: Option<&str>,
+        body: Option<&Body>,
         max: usize,
         concurrent: usize,
-        lane: Lane,
+        (lane, purpose): (Lane, Purpose),
         auth: Auth<'_>,
     ) -> Result<Answer> {
         self.http.limiter().take(1, lane).await;
@@ -286,14 +388,15 @@ impl Api {
             Auth::Basic(user, password) => req.basic_auth(user, Some(password)),
         };
         if let Some(body) = body {
-            req = req
-                .header(CONTENT_TYPE, "application/json")
-                .body(body.to_owned());
+            req = req.header(CONTENT_TYPE, body.kind).body(body.bytes.clone());
         }
         self.http
             .send_limited(req, None, max)
             .await
-            .map_err(error::from_transport)
+            .map_err(|err| match (purpose, err) {
+                (Purpose::Send, Transport::Cut { .. }) => Error::SendUnconfirmed,
+                (_, err) => error::from_transport(err),
+            })
     }
 
     /// Where the request goes: the server, or a test fake. `Http` sends HTTPS only (not to a
@@ -328,13 +431,21 @@ fn call_id(index: usize) -> String {
 /// The body of the next request and how many of `calls` it holds: at most `maxCallsInRequest`
 /// calls and `maxSizeRequest` bytes.
 fn batch(calls: &[Call], session: &Session) -> Result<(String, usize)> {
+    let sends = calls
+        .iter()
+        .any(|c| c.name.starts_with("Identity/") || c.name.starts_with("EmailSubmission/"));
+    let using: &[&str] = if sends {
+        &[CORE, MAIL, SUBMISSION]
+    } else {
+        &[CORE, MAIL]
+    };
     let body = |n: usize| {
         let calls: Vec<Value> = calls[..n]
             .iter()
             .enumerate()
             .map(|(i, c)| json!([c.name, c.args, call_id(i)]))
             .collect();
-        json!({ "using": [CORE, MAIL], "methodCalls": calls }).to_string()
+        json!({ "using": using, "methodCalls": calls }).to_string()
     };
     let mut n = calls.len().min(session.limits.calls);
     loop {

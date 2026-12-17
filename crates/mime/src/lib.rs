@@ -20,6 +20,7 @@
 mod automated;
 mod build;
 mod flowed;
+pub mod headers;
 mod imip;
 mod parse;
 mod snippet;

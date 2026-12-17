@@ -6,13 +6,16 @@
 //! - [`Jmap::folders`]: the mailboxes with their roles (`folders.rs`).
 //! - The read sync of [`MailSource`]: the first sync, `Email/changes`, older mail
 //!   (`sync.rs`, `email.rs`), and bodies and attachments from the raw message (`body.rs`).
-//! - [`MailSource::apply`]: flags, moves and trash, each one `Email/set` (`actions.rs`).
+//! - [`MailSource::apply`]: flags, moves and trash, each one `Email/set`, and
+//!   [`MailSource::append`] (`actions.rs`).
+//! - [`MailSubmission`]: upload, then `Email/import` and `EmailSubmission/set` in one request
+//!   (`submit.rs`).
 //!
 //! The transport is `hyperbox_net::Http`: rustls and HTTPS only, redirects only on the same
 //! origin, a body-size limit, no URL, id or token in an error's text. The method calls of one
 //! request follow the session's limits, and a rate limiter holds the account (`api.rs`).
-//! Errors are the contract kinds (`error.rs` has the table). Sending and the EventSource
-//! push come later. This crate does not store, sleep or retry.
+//! Errors are the contract kinds (`error.rs` has the table). The EventSource push comes
+//! later. This crate does not store, sleep or retry.
 
 mod actions;
 mod api;
@@ -21,14 +24,15 @@ mod email;
 mod error;
 mod folders;
 mod session;
+mod submit;
 mod sync;
 
 use std::sync::Arc;
 
 use hyperbox_core::contract::model::Flags;
 use hyperbox_core::contract::source::{
-    Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, PasswordSource, Priority,
-    Progress, PushKind, RemoteFolder, SyncCursor, TokenSource,
+    Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, MailSubmission,
+    PasswordSource, Priority, Progress, PushKind, RemoteFolder, SentCopy, SyncCursor, TokenSource,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_net::Lane;
@@ -73,7 +77,7 @@ impl Jmap {
     #[cfg(feature = "fake")]
     pub fn routed(sign_in: SignIn, session: &str, hosts: &[&str], origin: &str) -> Result<Self> {
         let origin = reqwest::Url::parse(origin)
-            .map_err(|_| hyperbox_core::contract::Error::Invalid("bad fake JMAP address".into()))?;
+            .map_err(|_| Error::Invalid("bad fake JMAP address".into()))?;
         Ok(Self::with_api(api::Api::new(
             sign_in,
             session,
@@ -108,12 +112,6 @@ impl Jmap {
     pub async fn folders(&self) -> Result<Vec<RemoteFolder>> {
         folders::folders(&self.api).await
     }
-}
-
-fn not_yet<T>(what: &str) -> Result<T> {
-    Err(Error::Rejected(format!(
-        "{what} for JMAP mail is not available yet"
-    )))
 }
 
 impl MailSource for Jmap {
@@ -208,10 +206,22 @@ impl MailSource for Jmap {
 
     fn append<'a>(
         &'a self,
-        _folder: &'a str,
-        _raw: &'a [u8],
-        _flags: Flags,
+        folder: &'a str,
+        raw: &'a [u8],
+        flags: Flags,
     ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(std::future::ready(not_yet("Saving a copy")))
+        Box::pin(actions::append(&self.api, folder, raw, flags))
+    }
+}
+
+impl MailSubmission for Jmap {
+    /// A JMAP server keeps a reply in its thread from its `In-Reply-To` and `References`
+    /// headers (RFC 8621 §3), so `thread` is not used.
+    fn send<'a>(
+        &'a self,
+        raw: &'a [u8],
+        _thread: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<SentCopy>> {
+        Box::pin(submit::send(&self.api, raw))
     }
 }

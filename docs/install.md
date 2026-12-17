@@ -112,7 +112,19 @@ To remove Hyperbox by hand: move `Hyperbox.app` to the Bin. Your mail and settin
 
 Hyperbox for Windows is an installer, `Hyperbox-X.Y.Z-windows-x86_64-Setup.exe`, on the [releases page](https://github.com/daedlock/hyperbox/releases). It brings its own Qt, and the Microsoft C++ runtime when the PC does not have it. It needs Windows 10 (version 1903) or later on an x64 PC. For an ARM PC (Windows 11 on ARM, such as a Snapdragon laptop) there is `Hyperbox-X.Y.Z-windows-arm64-Setup.exe` and its portable zip; it is a beta: it is built and checked like the x64 one, but not yet tested on an ARM device.
 
-The installer puts Hyperbox in your user's folder (no administrator) and adds it to the Start menu and the desktop. The one-line installer above is for Linux and macOS only.
+The installer puts Hyperbox in your user's folder (no administrator) and adds it to the Start menu and the desktop.
+
+**One line in PowerShell** (`packaging/install.ps1`, a file of each release; Windows PowerShell 5.1, which Windows 10 and 11 have):
+
+```powershell
+irm https://hyperbox.email/install.ps1 | iex
+```
+
+1. It finds the processor of Windows itself (x64, or ARM64), also from a PowerShell that runs under x64 emulation on an ARM PC, and checks the Windows version (10 version 1903 or later; Windows 11 for ARM64).
+2. It downloads `SHA256SUMS` and the release's `Hyperbox-X.Y.Z-windows-<arch>-Setup.exe`, and stops if the checksum is wrong.
+3. It runs Setup.exe with no dialogs (`--silent`). An installed Hyperbox of the same or a newer version stays as it is.
+
+The options are environment variables, because `iex` passes no arguments: `$env:HYPERBOX_VERSION = 'X.Y.Z'` installs that release, `$env:HYPERBOX_UNINSTALL = '1'` removes Hyperbox (the mail, settings and secrets stay), `$env:HYPERBOX_FORCE = '1'` installs again, `$env:HYPERBOX_RELEASE_BASE_URL` names a mirror of the releases. A Setup.exe that the script downloads has no "downloaded from the internet" mark, so SmartScreen does not ask.
 
 To use Hyperbox with no install, download `Hyperbox-X.Y.Z-windows-x86_64-Portable.zip` (or `windows-arm64`) from the same page, unzip it to a folder you can write to, and start `Hyperbox.exe`. It updates itself in that folder.
 

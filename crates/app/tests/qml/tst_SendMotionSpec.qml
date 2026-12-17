@@ -105,8 +105,6 @@ Item {
                 composeFile.setValue("undoSend", 5)
                 test.sendShell = test.named(test.stage, "sendShell")
                 test.fadeIn = test.part("sendFadeIn")
-                test.check(test.stage.pressTime === 270 && test.stage.undoPressTime === 350 && test.stage.rowFadeTime === 120,
-                           "the press, Undo and the row's fade wait 270, 350 and 120 ms")
                 test.key_(Qt.Key_R)
             } },
             { what: "the reply box", until: () => compose.replying && reply.editor.activeFocus, then: () => {

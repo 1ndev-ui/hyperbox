@@ -160,7 +160,6 @@ Item {
             } },
             { what: "the frame the box leaves", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 const r = test.record()
-                test.check(Date.now() - test.stage.plays[String(r.key)].pressAt >= test.stage.pressTime, "the fold waits for the press")
                 test.check(!compose.replying, "the composer let the composition go")
                 test.check(test.stage.reader.hold, "the reader waits for the fold")
                 test.check(!test.pane.following, "the page stays where it is")
@@ -187,8 +186,6 @@ Item {
                 test.key_(Qt.Key_Return, Qt.ControlModifier)
             } },
             { what: "the fold goes", until: () => test.stage.carried?.went === true && test.sendShell.running, layout: false, then: () => {
-                test.check(test.startedAt - test.pressedAt >= test.stage.pressTime, "the fold starts 270 ms after Send or later, got "
-                           + (test.startedAt - test.pressedAt))
                 const card = shell.messageStack.cardOf(test.record().state.message)
                 test.check(card && card.replySpace === 0, "the answered card's slot goes at once")
                 test.check(test.pane.flickable.contentY <= test.contentY, "the page moves only with its end")

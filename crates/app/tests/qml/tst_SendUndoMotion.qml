@@ -44,14 +44,6 @@ Item {
     property bool draftShown: false
     readonly property bool draftShows: compose.replyLine !== null || shell.messages.some(m => m.draft === true)
     onDraftShowsChanged: if (test.watching && test.draftShows) test.draftShown = true
-    // When the list row first showed something other than the clock after the Undo, by frame.
-    property real rowLeftAt: 0
-    Connections {
-        target: test.Window.window
-        function onFrameSwapped() {
-            if (test.watching && test.rowLeftAt === 0 && test.row()?.status !== "countdown") test.rowLeftAt = Date.now()
-        }
-    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -132,12 +124,7 @@ Item {
                 test.check(test.toast.glyph.moving, "the plane turns round")
                 test.check(test.toast.track.running, "the time comes back")
             } },
-            { what: "the seconds fade", until: () => test.toast.seconds.opacity === 0, timeout: 1000, layout: false },
             { what: "the box is back under the shell", until: () => test.stage.carried?.went === true, layout: false, then: () => {
-                test.check(Date.now() - test.pressedAt >= test.stage.undoPressTime + test.stage.rowFadeTime,
-                           "after the press and the row's fade, got " + (Date.now() - test.pressedAt))
-                test.check(test.rowLeftAt - test.pressedAt >= test.stage.undoPressTime - 20,
-                           "the row keeps its clock through the press, got " + (test.rowLeftAt - test.pressedAt) + " ms")
                 test.check(compose.replying && reply.editor.content().text.startsWith("Undo me."), "the composer has the text as sent")
                 test.check(test.layerA.hideSource && test.layerA.sourceItem === reply, "only the shell shows the box until it lands")
                 test.check(test.stage.reader.hold, "the reader waits for the unfold")

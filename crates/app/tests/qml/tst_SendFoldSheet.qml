@@ -139,7 +139,6 @@ Item {
                 test.check(!sheet.visible, "the sheet left with no motion of its own")
                 test.check(test.scrim.visible, "the stage's scrim takes the sheet's dim")
                 test.check(test.near(test.sendShell.from, test.form), "the shell starts at the form, got " + test.sendShell.from + " for " + test.form)
-                test.check(test.startedAt - test.pressedAt >= test.stage.pressTime, "the fold waits for the press")
                 test.check(test.sendShell.outgoingPlace === "scaleWidth" && test.sendShell.incomingPlace === "center",
                            "the form scales with the shell's width; the pill's content is centered")
             } },
@@ -158,8 +157,6 @@ Item {
                 test.check(test.toast.glyph.moving, "the plane turns round")
             } },
             { what: "the pill opens back into the sheet", until: () => test.stage.carried?.went === true, layout: false, then: () => {
-                test.check(Date.now() - test.pressedAt >= test.stage.undoPressTime + test.stage.rowFadeTime,
-                           "the composer has it back after the press and the row's fade")
                 test.check(sheet.visible && !sheet.dim, "the sheet is there, under the shell, with no dim of its own")
                 test.check(test.scrim.visible, "the stage's scrim comes")
                 test.check(test.sendShell.incomingPlace === "scaleWidth" && test.sendShell.outgoingPlace === "center",

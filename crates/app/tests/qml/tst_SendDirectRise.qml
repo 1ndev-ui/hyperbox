@@ -126,7 +126,6 @@ Item {
                   test.sent = test.newest()
                   test.wentAt = Date.now()
                   test.check(test.sent !== null && test.sent.undoMs === 0, "a send with Undo off")
-                  test.check(test.wentAt - test.sentAt >= 270, "the box stays for Send's press: " + (test.wentAt - test.sentAt) + " ms")
               } },
             { what: "the box rises into the card", until: () => test.log.some(e => e.startsWith("directRise@") || e.startsWith("arrive@")), timeout: 6000,
               then: () => {

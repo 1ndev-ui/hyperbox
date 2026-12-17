@@ -37,7 +37,7 @@ Item {
     // No step plays here or in a part, and none waits to start: a capture waits for it.
     readonly property bool idle: running === 0 && !due && !wake.running && !cards.busy && !pills.busy
 
-    // What the stage did of each send, by key: { step, shown, pressAt, undoAt, undoneAt, ... }.
+    // What the stage did of each send, by key: { step, shown, ackAt, undoAt, ... }.
     // Its `shown` runs ahead of the record's until the tracker takes it.
     property var plays: ({})
     // The steps that play now, here and in the parts.
@@ -48,11 +48,6 @@ Item {
     property bool inboxHeld: false
     // The fold or the unfold that the shell carries now: { key, go, land, ... }.
     property var carried: null
-    // Send's press shows before the box goes: the fold starts this long after it at the soonest.
-    readonly property int pressTime: 270
-    // Undo's press plays, then the list row's clock fades, then the composer has it back.
-    readonly property int undoPressTime: 350
-    readonly property int rowFadeTime: 120
     // A card's page waits this long at most; then the card comes with a fade.
     readonly property int pageWait: 400
 
@@ -66,9 +61,8 @@ Item {
 
     // S0: Send was pressed for `record` (ComposeFlow.send, once its record began). Send plays its
     // press for a click and its composer for the keys; `pulse` plays it for a send that came
-    // another way (the checks before a send). The fold waits for the press.
+    // another way (the checks before a send). The fold starts as soon as the engine has the send.
     function press(record, pulse) {
-        play(record.key).pressAt = Date.now()
         if (pulse) composer(record)?.sendButton.pulse()
     }
 
@@ -118,7 +112,7 @@ Item {
     function play(key) {
         const id = String(key)
         if (!plays[id])
-            plays[id] = { key, step: "", shown: "", pressAt: 0, undoAt: 0, undoneAt: 0, reversed: false, jump: false,
+            plays[id] = { key, step: "", shown: "", ackAt: 0, undoAt: 0, reversed: false, jump: false,
                           card: null, atEnd: false, launchAt: 0, showing: "", waitsRestore: false, host: null, restored: false }
         return plays[id]
     }
@@ -142,8 +136,12 @@ Item {
     function submitted(r, p, target) {
         if (r.outbox < 0 || r.undoing || !["pending", "sending", "queued", "failed", "delivered"].includes(target)) return
         if (r.origin === "window") return windowPill(r, p, target)
-        const at = p.pressAt + pressTime
-        if (Date.now() < at) return wakeAt(at)
+        // A reply learns its place in the thread from the engine's next Outbox read, a moment after
+        // the ack: wait for that fact (not for any motion), at most pageWait.
+        if (!p.ackAt) p.ackAt = Date.now()
+        if (r.origin !== "window" && tracker.isReply(r.kind) && r.reply < 0 && (r.preview?.thread ?? -1) < 0
+                && Date.now() < p.ackAt + pageWait)
+            return wakeAt(p.ackAt + pageWait)
         if (target !== "pending" && cardPath(r)) return directRise(r, p)
         fold(r, p, target !== "pending")
     }
@@ -156,15 +154,11 @@ Item {
             if (r.undoing && r.undoing !== "delete" && !p.undoAt) undoPress(r, p)
             return
         }
-        // A window has its form back from the flow, in the window. The list row keeps its clock
-        // through the press (SendTracker.rowsOf), then fades to the draft, then the composer has
-        // the composition back.
+        // A window has its form back from the flow, in the window. Undo's press plays while the
+        // composer has the composition back at once.
         if (target === "unfolding" && r.origin !== "window") {
             if (!p.undoAt) undoPress(r, p)
-            const fade = Math.max(p.undoAt + undoPressTime, p.undoneAt)
-            if (Date.now() < fade) return wakeAt(fade)
             if (shownOf(r) !== "unfolding") mark(r.key, "unfolding")
-            if (Date.now() < fade + rowFadeTime) return wakeAt(fade + rowFadeTime)
             return unfold(r, p)
         }
         if (target === "removed") return pillStep(r, p, "leave", target)
@@ -576,7 +570,6 @@ Item {
     function undoPress(r, p) {
         p.undoAt = Date.now()
         if (pillShows(r) && motion()) r.slot.toast.pressUndo()
-        wakeAt(p.undoAt + undoPressTime + rowFadeTime)
     }
     // Undo came too late: the press turns back (the track fades, the plane points forward again)
     // and the send goes on, its card with a fade.
@@ -1079,15 +1072,13 @@ Item {
 
     Connections {
         target: stage.tracker
-        // In the turn of the change (rule 2): an undo that came starts the unfold's clock, and a
-        // banner that comes or goes on a card reads whether the page was at its end.
+        // In the turn of the change (rule 2): a banner that comes or goes on a card reads whether
+        // the page was at its end.
         function onRevisionChanged() {
-            const at = Date.now()
             for (const r of stage.tracker.records) {
                 const p = stage.plays[String(r.key)]
                 if (!p) continue
                 const target = stage.tracker.target(r)
-                if (target === "unfolding" && !p.undoneAt) p.undoneAt = at
                 if (p.card && r.presented === "card" && (target === "failed") !== (stage.shownOf(r) === "failed"))
                     p.atEnd = stage.pane.flickable.atYEnd
             }

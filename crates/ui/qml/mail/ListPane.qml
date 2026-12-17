@@ -316,12 +316,14 @@ T.Control {
                         id: refreshButton
                         objectName: "refreshMailButton"
                         visible: root.refreshAvailable
-                        enabled: !root.refreshing
+                        // Disabled until the icon's last turn ends, not only while the sync runs.
+                        enabled: !busy
                         size: "sm"
                         icon.name: "refresh"
-                        text: root.refreshing ? qsTr("Syncing…") : qsTr("Check for new mail")
-                        tooltip: root.refreshing ? qsTr("Syncing…") : ""
+                        text: busy ? qsTr("Syncing…") : qsTr("Check for new mail")
+                        tooltip: busy ? qsTr("Syncing…") : ""
                         property bool turning: false
+                        readonly property bool busy: root.refreshing || turning
                         readonly property bool motionAllowed: visible && Theme.motionScale > 0
                         readonly property bool syncing: root.refreshing
                         function startTurn() {

@@ -28,6 +28,7 @@ Item {
     }
     TestEvent { id: input }
     SignalSpy { id: refresh; target: shell.listPane; signalName: "refreshClicked" }
+    SignalSpy { id: probeRefresh; target: probe; signalName: "refreshClicked" }
     function check(ok, text) { if (!ok) console.error("FAIL: " + text) }
     function find(item, name) {
         if (item.objectName === name) return item
@@ -71,11 +72,12 @@ Item {
             { what: "the demo round completes", layout: false, until: () => !shell.listPane.refreshing,
               then: () => {
                   test.check(Date.now() - test.started >= 2500, "refresh-slow is a roughly three-second round")
-                  test.check(test.button.enabled, "sync completion enables refresh without waiting for motion")
+                  test.check(test.button.enabled === !test.button.turning, "a turning icon keeps refresh disabled")
               } },
             { what: "the current turn finishes", layout: false, until: () => !test.button.turning,
               then: () => {
                   test.check(test.glyph.rotation === 360, "sync ends on a complete turn, not a reset")
+                  test.check(test.button.enabled, "refresh enables when the turn ends")
                   test.sampled = Date.now()
               } },
             { what: "the stopped icon stays still", layout: false, until: () => Date.now() - test.sampled > 150,
@@ -92,20 +94,23 @@ Item {
             { what: "a refresh shorter than one frame still gives feedback", layout: false,
               until: () => test.glyph.rotation > 0 && test.glyph.rotation < 360,
               then: () => {
-                  test.check(!probe.refreshing && test.button.enabled, "animation does not hold the sync or button")
+                  test.check(!probe.refreshing && !test.button.enabled, "a turning icon keeps refresh disabled")
+                  test.check(test.button.tooltip === "Syncing…", "the turn has the sync tooltip")
                   test.angle = test.glyph.rotation
                   test.sampled = Date.now()
               } },
-            { what: "a second quick click does not reset an unfinished turn", layout: false,
+            { what: "a click during the turn does nothing", layout: false,
               until: () => Date.now() - test.sampled > 100 && test.glyph.rotation > test.angle,
               then: () => {
                   test.angle = test.glyph.rotation
                   test.click()
-                  test.check(test.glyph.rotation >= test.angle, "repeat click does not jump back to zero")
+                  test.check(probeRefresh.count === 1, "a click while turning does not request a refresh")
+                  test.check(test.glyph.rotation >= test.angle, "a click does not jump back to zero")
               } },
             { what: "the fast refresh finishes a full turn", layout: false, until: () => !test.button.turning,
               then: () => {
                   test.check(test.glyph.rotation === 360, "fast refresh completes one whole turn")
+                  test.check(test.button.enabled, "refresh enables when the turn ends")
                   probe.refreshing = true
               } },
             { what: "an automatic sync turns without a click", layout: false,

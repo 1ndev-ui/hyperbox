@@ -1,0 +1,33 @@
+name: Feature request
+description: Something Hyperbox should do, or do differently. Start here before you write code.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. A feature or UI change starts here: when a maintainer accepts it and its design is ready, the issue gets the `accepted` label, and a pull request is welcome ([CONTRIBUTING.md](https://github.com/daedlock/hyperbox/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request)). Issues are public: remove personal data from screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task, in your own day. Not the button or the screen you imagine yet.
+      placeholder: When I read mail on a small screen, I cannot see all of a long message.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today?
+      description: What you do now instead, and what is hard about it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How Hyperbox could help. A sketch or a screenshot of another app is welcome.
+  - type: input
+    id: version
+    attributes:
+      label: Hyperbox version
+      description: Settings → About.

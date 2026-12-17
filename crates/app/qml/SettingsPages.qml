@@ -618,7 +618,7 @@ Item {
                                 spacing: 6
                                 Repeater {
                                     model: [
-                                        qsTr("The app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker."),
+                                        qsTr("The app version and your system: Linux, macOS or Windows, its version and architecture, the desktop, the screen scale and the GPU maker."),
                                         qsTr("A random install ID that is not linked to any account. Hyperbox makes a new one each time you turn this on again."),
                                         qsTr("Your country. The server reads it, then drops your IP address."),
                                         qsTr("The type of each account you add (Gmail, Microsoft, IMAP), never its address or domain."),

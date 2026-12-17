@@ -263,7 +263,7 @@ The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit 
 
 ## Discord
 
-The `discord` job posts each published release in the Discord releases channel: the version, the changelog (the release's notes, one line per pull request), the install command and the download links. It runs after `publish`, never in a dry run. A failed post fails only this job: the release stays published.
+The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. It runs after `publish`, never in a dry run. A failed post fails only this job: the release stays published.
 
 | Name | Kind | Value |
 | --- | --- | --- |

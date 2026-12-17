@@ -1661,8 +1661,8 @@ AppFrame {
     ListPane {
         id: list
         refreshAvailable: root.accounts.length > 0
-        refreshing: status.syncStates.some(a => a.state === "syncing")
-        onRefreshClicked: MailService.retry()
+        refreshing: status.syncing
+        onRefreshClicked: root.scope < 0 ? MailService.retry() : MailService.retryAccount(root.scope)
         enabled: root.mailContentActive
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {
@@ -1757,7 +1757,7 @@ AppFrame {
         footerStart: root.outboxView && root.outboxFailed > 0 ? qsTr("%n not sent", "", root.outboxFailed)
             : inbox.searching ? (root.searchOffline ? qsTr("Offline. Searched this computer only. Some message text is not downloaded yet.")
             : root.searchState.busy ? root.searchedHere : root.searchStatus)
-            : syncActivities.length ? qsTr("Syncing…")
+            : status.syncing ? qsTr("Syncing…")
             : root.problem !== null && root.problem.state === "busy" && root.problem.retryAt > 0
                 && status.viewStatus === "Waiting for the server"
             ? qsTr("%1 asks us to wait. Syncing goes on at %2.").arg(root.problem.name)

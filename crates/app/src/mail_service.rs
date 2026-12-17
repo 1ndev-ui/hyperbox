@@ -50,6 +50,10 @@ pub mod qobject {
         /// new mail"): a person's refresh, with the IMAP full check (contract v14c).
         #[qinvokable]
         fn retry(self: &MailService);
+        /// `retry` for one Account: the list's refresh button in that Account's view.
+        #[qinvokable]
+        #[cxx_name = "retryAccount"]
+        fn retry_account(self: &MailService, account: f64);
 
         /// Stars the newest Message, or unstars every starred Message of the Thread.
         #[qinvokable]
@@ -454,19 +458,30 @@ impl qobject::MailService {
     }
 
     fn retry(&self) {
+        Self::wake_accounts(|_| true);
+    }
+
+    fn retry_account(&self, account: f64) {
+        let id = AccountId(account as i64);
+        Self::wake_accounts(|a| a == id);
+    }
+
+    fn wake_accounts(wanted: impl Fn(AccountId) -> bool) {
         let s = service();
         for (account, state) in s.engine.states() {
             // "Check for new mail" is a person's refresh: a synced account also syncs now, with
             // the IMAP full check (contract v14c). A running round keeps the wake for one more
             // round, which does the full check if this one is past it. Sign-in and Blocked wait
             // for their own action.
-            if matches!(
-                state,
-                AccountState::Idle
-                    | AccountState::Syncing
-                    | AccountState::Offline(_)
-                    | AccountState::Failed(_)
-            ) {
+            if wanted(account)
+                && matches!(
+                    state,
+                    AccountState::Idle
+                        | AccountState::Syncing
+                        | AccountState::Offline(_)
+                        | AccountState::Failed(_)
+                )
+            {
                 s.engine.wake(account);
             }
         }

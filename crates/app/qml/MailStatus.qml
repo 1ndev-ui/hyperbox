@@ -56,6 +56,8 @@ QtObject {
         }
         return rows
     }
+    // The open view syncs: the footer's "Syncing…" and the list's refresh button read this.
+    readonly property bool syncing: syncActivities.length > 0
     // S6 and S11: a sign-in, offline, certificate or failed sync shows on its account; offline
     // only while another account works (else the banner says it for all).
     function health(account) {

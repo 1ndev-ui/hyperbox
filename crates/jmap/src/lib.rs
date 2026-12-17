@@ -10,12 +10,13 @@
 //!   [`MailSource::append`] (`actions.rs`).
 //! - [`MailSubmission`]: upload, then `Email/import` and `EmailSubmission/set` in one request
 //!   (`submit.rs`).
+//! - [`MailSource::watch`]: the EventSource push, one stream for the account (`push.rs`).
 //!
 //! The transport is `hyperbox_net::Http`: rustls and HTTPS only, redirects only on the same
 //! origin, a body-size limit, no URL, id or token in an error's text. The method calls of one
 //! request follow the session's limits, and a rate limiter holds the account (`api.rs`).
-//! Errors are the contract kinds (`error.rs` has the table). The EventSource push comes
-//! later. This crate does not store, sleep or retry.
+//! Errors are the contract kinds (`error.rs` has the table). This crate does not store, sleep
+//! or retry; only a silent push stream times out.
 
 mod actions;
 mod api;
@@ -23,6 +24,7 @@ mod body;
 mod email;
 mod error;
 mod folders;
+mod push;
 mod session;
 mod submit;
 mod sync;
@@ -119,11 +121,10 @@ impl MailSource for Jmap {
         Box::pin(async move {
             Jmap::connect(self).await?;
             Ok(MailCapabilities {
-                // The EventSource push comes later.
                 moves: true,
                 object_ids: true,
                 delta: DeltaKind::History,
-                push: PushKind::None,
+                push: PushKind::EventSource,
                 server_search: false,
                 draft_mirror: false,
                 body_on_demand: true,
@@ -133,6 +134,21 @@ impl MailSource for Jmap {
 
     fn folders(&self) -> BoxFuture<'_, Result<Vec<RemoteFolder>>> {
         Box::pin(Jmap::folders(self))
+    }
+
+    /// One stream for the account (`push.rs`): any change calls `changed` with the Inbox, the
+    /// first of `folders`.
+    fn watch<'a>(
+        &'a self,
+        folders: &'a [String],
+        changed: &'a (dyn Fn(&str) + Send + Sync),
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match folders.first() {
+                Some(inbox) => push::watch(&self.api, inbox, changed).await,
+                None => Ok(()),
+            }
+        })
     }
 
     fn sync<'a>(

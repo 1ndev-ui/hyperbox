@@ -126,6 +126,8 @@ pub struct Script {
     pub folder_push: HashMap<String, Arc<tokio::sync::Notify>>,
     /// The push watches several Folders at once (`PushKind::Idle { many }`); else the first.
     pub push_many: bool,
+    /// The push is one stream for the account (`PushKind::EventSource`).
+    pub push_stream: bool,
     /// The Folders of each `watch` call, in order.
     pub watched: Vec<Vec<String>>,
     /// How many times a person asked to refresh (`refresh`).
@@ -392,7 +394,9 @@ impl MailSource for Fake {
             } else {
                 DeltaKind::History
             },
-            push: if !s.folder_push.is_empty() {
+            push: if !s.folder_push.is_empty() && s.push_stream {
+                PushKind::EventSource
+            } else if !s.folder_push.is_empty() {
                 PushKind::Idle { many: s.push_many }
             } else {
                 PushKind::None

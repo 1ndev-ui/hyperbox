@@ -705,6 +705,42 @@ async fn without_many_the_inbox_alone_is_watched() {
     assert_eq!(fake.script().watched, [vec!["INBOX".to_owned()]]);
 }
 
+/// One stream for the account (JMAP EventSource): the Inbox alone is watched whatever folder
+/// is open, and a change syncs the account.
+#[tokio::test(start_paused = true)]
+async fn an_account_stream_watches_the_inbox_and_syncs_on_a_change() {
+    use hyperbox_core::contract::source::Changes;
+    use std::sync::Arc;
+    let fake = Fake::new(gmail_folders());
+    let push = Arc::new(tokio::sync::Notify::new());
+    fake.script().folder_push = [("INBOX".to_owned(), push.clone())].into();
+    fake.script().push_stream = true;
+    let t = setup(gmail_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    fake.script().folder_pages.push_back(Ok(Changes {
+        changes: vec![],
+        more: false,
+        cursor: SyncCursor("done".into()),
+    }));
+    t.engine.select_folder(t.account, Some("SENT".into()));
+    t.engine
+        .folder_page(t.account, "SENT".into(), None)
+        .await
+        .unwrap();
+    run_for(1).await;
+    assert_eq!(fake.script().watched, [vec!["INBOX".to_owned()]]);
+    let before = syncs(&fake);
+    push.notify_one();
+    run_for(1).await;
+    assert!(syncs(&fake) > before, "a change syncs the account");
+    assert_eq!(
+        fake.script().refreshes,
+        0,
+        "a push is not a person's refresh"
+    );
+}
+
 /// A person's refresh (`Engine::wake`) asks the source for a full check (contract v14c); the
 /// timed poll does not.
 #[tokio::test(start_paused = true)]

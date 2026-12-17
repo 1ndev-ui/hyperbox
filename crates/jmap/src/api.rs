@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter, Transport};
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -257,6 +257,47 @@ impl Api {
             .filter(|id| crate::session::is_id(id))
             .map(str::to_owned)
             .ok_or_else(error::unreadable)
+    }
+
+    /// Opens a long-lived stream at `url` (the EventSource, RFC 8620 §7.3): the answer with its
+    /// body still to read. It goes past the account's rate limit: there is one at a time. A
+    /// refused token is dropped and the stream is `Server`, so the next try gets a new one; a
+    /// refused password is `Auth`.
+    pub(crate) async fn open_stream(&self, url: &Url) -> Result<reqwest::Response> {
+        if !self.hosts.allows(url) {
+            return Err(error::foreign_host());
+        }
+        let req = self
+            .http
+            .request(Method::GET, self.routed(url))
+            .header(ACCEPT, "text/event-stream");
+        let (req, token) = match &self.sign_in {
+            SignIn::Bearer(token) => {
+                let access = token.access_token().await?;
+                (req.bearer_auth(&access), Some((token, access)))
+            }
+            SignIn::Password { user, password } => {
+                (req.basic_auth(user, Some(password.password().await?)), None)
+            }
+        };
+        let answer = req.send().await.map_err(|err| {
+            error::from_transport(Transport::Offline(err.without_url().to_string()))
+        })?;
+        let status = answer.status();
+        if status.is_success() {
+            return Ok(answer);
+        }
+        match (status, token) {
+            (StatusCode::UNAUTHORIZED, Some((token, access))) => {
+                token.invalidate(&access);
+                Err(Error::Server {
+                    message: "the JMAP server refused the token: a new one comes next".into(),
+                    retry_after: None,
+                })
+            }
+            (StatusCode::UNAUTHORIZED, None) => Err(refused()),
+            _ => Err(error::from_status(status, None, b"")),
+        }
     }
 
     /// A blob at `url` (a filled `downloadUrl`), at most `max` bytes: the read stops past

@@ -15,6 +15,7 @@ use hyperbox_jmap::{Jmap, Limits, SignIn};
 use serde_json::{Value, json};
 
 mod actions;
+mod push;
 mod submit;
 mod sync;
 

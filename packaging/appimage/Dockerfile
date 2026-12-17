@@ -14,10 +14,12 @@ ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive
 # Build tools and headers, then the libraries that Qt's plugins and WebEngine load: linuxdeploy
 # reads each one's dependencies and copies them, so they must be on this system. Ubuntu 24.04 calls
-# libasound2 libasound2t64.
+# libasound2 and libminizip1 libasound2t64 and libminizip1t64. The last line: libraries that other
+# packages bring on 22.04 but not on 24.04 (the aarch64 image), which Qt's plugins need.
 RUN apt-get update \
   && asound=$(apt-cache show libasound2t64 >/dev/null 2>&1 && echo libasound2t64 || echo libasound2) \
-  && apt-get install -y --no-install-recommends "$asound" \
+  && minizip=$(apt-cache show libminizip1t64 >/dev/null 2>&1 && echo libminizip1t64 || echo libminizip1) \
+  && apt-get install -y --no-install-recommends "$asound" "$minizip" \
       build-essential pkg-config curl ca-certificates git file python3 python3-venv \
       libicu-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev \
       libfreetype6-dev libdbus-1-3 libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 \
@@ -26,6 +28,8 @@ RUN apt-get update \
       libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-glx0 libxcb-xfixes0 \
       libxcb-sync1 libxcb-util1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
       libvulkan1 libpulse0 libgssapi-krb5-2 squashfs-tools zstd desktop-file-utils patchelf \
+      libsm6 libice6 libxfixes3 liblcms2-2 libsnappy1v5 libwebp7 libwebpdemux2 libwebpmux3 \
+      libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libgstreamer-gl1.0-0 \
   && rm -rf /var/lib/apt/lists/*
 RUN case "$TARGETARCH" in \
       arm64) host=linux_arm64 qt_arch=linux_gcc_arm64 ;; \

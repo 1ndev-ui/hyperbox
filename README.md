@@ -43,7 +43,7 @@
 curl -fsSL https://hyperbox.email/install.sh | sh
 ```
 
-<sub>Linux x86_64 and aarch64 (beta) · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: the installer below</sub>
+<sub>Linux x86_64 and aarch64 (beta) · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: below</sub>
 
 <details>
 <summary><b>Arch Linux</b></summary>
@@ -88,6 +88,14 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 <details>
 <summary><b>Windows</b> · installer</summary>
 <br>
+
+In PowerShell:
+
+```powershell
+irm https://hyperbox.email/install.ps1 | iex
+```
+
+It takes the installer for your PC (x64, or ARM64: beta), checks it against `SHA256SUMS` and installs Hyperbox for your user. Or by hand:
 
 1. Download `Hyperbox-<version>-windows-x86_64-Setup.exe` from the [releases page](https://github.com/daedlock/hyperbox/releases) (`windows-arm64` for an ARM PC, such as a Snapdragon laptop: beta, not yet tested on an ARM device).
 2. Open it. It installs Hyperbox for your user only (no administrator) and adds it to the Start menu and the desktop.

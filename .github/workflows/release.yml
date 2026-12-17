@@ -67,7 +67,7 @@ jobs:
           draft() {
             gh release create "v$1" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
               --title "Hyperbox $1" --generate-notes \
-              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage (x86_64; aarch64 is a beta); macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
+              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh on Linux and macOS, irm https://hyperbox.email/install.ps1 | iex in Windows PowerShell (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage (x86_64; aarch64 is a beta); macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
           }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             version=${GITHUB_REF_NAME#v}
@@ -664,12 +664,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The installer (packaging/install.sh) of the release commit: hyperbox.email/install.sh
-      # sends people to the latest release's copy.
+      # The installers (packaging/install.sh, packaging/install.ps1) of the release commit:
+      # hyperbox.email/install.sh and /install.ps1 send people to the latest release's copies.
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-          sparse-checkout: packaging/install.sh
+          sparse-checkout: |
+            packaging/install.sh
+            packaging/install.ps1
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
@@ -682,10 +684,10 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           mkdir files
-          cp packaging/install.sh files/install.sh
+          cp packaging/install.sh packaging/install.ps1 files/
           cat sums/SHA256SUMS-* > files/SHA256SUMS
-          (cd files && sha256sum install.sh >> SHA256SUMS && cat SHA256SUMS)
-          gh release upload "v$VERSION" files/SHA256SUMS files/install.sh --repo "$GITHUB_REPOSITORY" --clobber
+          (cd files && sha256sum install.sh install.ps1 >> SHA256SUMS && cat SHA256SUMS)
+          gh release upload "v$VERSION" files/SHA256SUMS files/install.sh files/install.ps1 --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
   # The release in the Discord releases channel: version, changelog, install and download links.

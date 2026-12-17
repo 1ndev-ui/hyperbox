@@ -8,9 +8,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hyperbox_core::contract::model::FolderRole;
+use hyperbox_core::contract::model::{FlagChanges, FolderRole};
 use hyperbox_core::contract::source::{
-    Change, MailSource, PasswordSource, RemoteSummary, SyncCursor,
+    Action, Applied, Change, MailSource, PasswordSource, RemoteSummary, SyncCursor,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_jmap::{Jmap, SignIn};
@@ -197,4 +197,69 @@ async fn stalwart_changes_bring_a_flag_set_on_the_server() {
         "{:?}",
         page.changes
     );
+}
+
+#[tokio::test]
+async fn stalwart_takes_flags_moves_and_trash() {
+    let Some(server) = Server::from_env() else {
+        return;
+    };
+    let jmap = server.client(&server.password);
+    let session = jmap.connect().await.unwrap();
+    let folders = jmap.folders().await.unwrap();
+    let id_of = |role: Option<FolderRole>, name: &str| {
+        folders
+            .iter()
+            .find(|f| f.role == role && (role.is_some() || f.name == name))
+            .unwrap()
+            .remote_id
+            .clone()
+    };
+    let (inbox, trash) = (
+        id_of(Some(FolderRole::Inbox), ""),
+        id_of(Some(FolderRole::Trash), ""),
+    );
+    let travel = id_of(None, "Travel");
+    let (mail, _) = first_sync(&jmap).await;
+    let id = mail["Photos from the trip"].remote_id.clone();
+    let stored = |property: &'static str| {
+        let (server, account, id) = (&server, &session.account, &id);
+        async move {
+            let args = json!({ "accountId": account, "ids": [id], "properties": [property] });
+            server.call("Email/get", args).await["list"][0][property].clone()
+        }
+    };
+    let apply = |action: Action| {
+        let jmap = &jmap;
+        async move { assert_eq!(jmap.apply(&action).await.unwrap(), Applied::Unchanged) }
+    };
+    let moved = |add: &str, remove: &str| Action::Move {
+        remote_id: id.clone(),
+        add: vec![add.to_owned()],
+        remove: vec![remove.to_owned()],
+    };
+    let flags = |starred| Action::SetFlags {
+        remote_id: id.clone(),
+        changes: FlagChanges {
+            seen: None,
+            starred: Some(starred),
+            answered: None,
+        },
+    };
+
+    apply(flags(true)).await;
+    assert_eq!(stored("keywords").await["$flagged"], true);
+    apply(flags(false)).await;
+    assert!(stored("keywords").await.get("$flagged").is_none());
+
+    apply(moved(&travel, &inbox)).await;
+    assert_eq!(stored("mailboxIds").await, json!({ &travel: true }));
+    apply(Action::Trash {
+        remote_id: id.clone(),
+    })
+    .await;
+    assert_eq!(stored("mailboxIds").await, json!({ &trash: true }));
+    // Back where the fixture had it.
+    apply(moved(&inbox, &trash)).await;
+    assert_eq!(stored("mailboxIds").await, json!({ &inbox: true }));
 }

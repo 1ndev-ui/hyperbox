@@ -1,6 +1,6 @@
 [package]
 name = "hyperbox-jmap"
-description = "Hyperbox mail backend over JMAP (RFC 8620, RFC 8621): the session, its request limits, the error map, the folder list, the read sync and bodies. No Qt."
+description = "Hyperbox mail backend over JMAP (RFC 8620, RFC 8621): the session, its request limits, the error map, the folder list, the sync, bodies and message actions. No Qt."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

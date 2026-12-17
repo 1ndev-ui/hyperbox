@@ -1012,6 +1012,7 @@ fn step_name(step: Step) -> &'static str {
         Step::MicrosoftTenant => "tenant",
         Step::Srv => "srv",
         Step::Probe => "probe",
+        Step::Jmap => "jmap",
     }
 }
 
@@ -1132,6 +1133,7 @@ mod tests {
                 mail: vec![server(p.mail.unwrap())],
                 submit: vec![server(p.submit.unwrap())],
                 calendar: Vec::new(),
+                jmap: Vec::new(),
                 auth: p.credentials.to_vec(),
                 from,
                 verified: false,

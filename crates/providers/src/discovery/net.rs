@@ -5,7 +5,9 @@ use std::sync::Arc;
 use hickory_resolver::TokioResolver;
 use hickory_resolver::proto::rr::{RData, RecordType};
 use hyperbox_net::{Budget, ErrorStatusHook, Http, Limiter};
-use reqwest::header::HeaderMap;
+use std::time::Duration;
+
+use reqwest::header::{HeaderMap, LOCATION, WWW_AUTHENTICATE};
 use reqwest::{Method, StatusCode, Url};
 
 use super::BoxFuture;
@@ -35,6 +37,10 @@ pub trait Net: Send + Sync {
     fn cname<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<String>>;
     /// The host takes a TCP connection on the port.
     fn reachable<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, bool>;
+    /// The JMAP session URL that an `https` URL leads to, asked without a credential: its
+    /// redirects followed (to `https` only, a few at most), and the end a sign-in challenge
+    /// (401) or a session with the JMAP core capability.
+    fn jmap<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Option<String>>;
 }
 
 /// One SRV record (RFC 2782).
@@ -51,6 +57,8 @@ pub struct Srv {
 pub struct SystemNet {
     resolver: TokioResolver,
     http: Http,
+    /// For [`Net::jmap`]: no redirect of its own, so each hop is checked.
+    probe: reqwest::Client,
 }
 
 impl SystemNet {
@@ -59,6 +67,13 @@ impl SystemNet {
             resolver: TokioResolver::builder_tokio().ok()?.build().ok()?,
             http: Http::builder()
                 .build(Arc::new(Limiter::new(BUDGET)), ErrorStatusHook(never_busy))
+                .ok()?,
+            probe: reqwest::Client::builder()
+                .use_rustls_tls()
+                .https_only(true)
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(5))
+                .build()
                 .ok()?,
         })
     }
@@ -168,4 +183,42 @@ impl Net for SystemNet {
         // The ladder's time limit ends a connect that hangs.
         Box::pin(async move { tokio::net::TcpStream::connect((host, port)).await.is_ok() })
     }
+
+    fn jmap<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let mut url = Url::parse(url).ok()?;
+            for _ in 0..JMAP_HOPS {
+                if url.scheme() != "https" || !url.username().is_empty() {
+                    return None;
+                }
+                let answer = self.probe.get(url.clone()).send().await.ok()?;
+                let status = answer.status();
+                if status.is_redirection() {
+                    let to = answer.headers().get(LOCATION)?.to_str().ok()?;
+                    url = url.join(to).ok()?;
+                    continue;
+                }
+                let session = match status {
+                    StatusCode::UNAUTHORIZED => answer.headers().contains_key(WWW_AUTHENTICATE),
+                    StatusCode::OK => {
+                        let body = answer.bytes().await.ok()?;
+                        body.len() <= MAX_BYTES && is_session(&body)
+                    }
+                    _ => false,
+                };
+                return session.then(|| url.to_string());
+            }
+            None
+        })
+    }
+}
+
+/// The most redirects from a well-known URL to the session (a domain to its `www` host, then
+/// to the API host).
+const JMAP_HOPS: usize = 5;
+
+/// A JMAP session resource: a JSON object whose capabilities hold the core one.
+pub(super) fn is_session(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|v| v["capabilities"]["urn:ietf:params:jmap:core"].is_object())
 }

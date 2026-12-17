@@ -56,8 +56,42 @@ QtObject {
         }
         return rows
     }
-    // The open view syncs: the footer's "Syncing…" and the list's refresh button read this.
+    // The open view syncs: the footer's "Syncing…".
     readonly property bool syncing: syncActivities.length > 0
+
+    // A refresh the person asked for (the list's button) runs until each account it woke has
+    // ended one round. Another account's round, or one more round that the wake queued, does
+    // not hold it.
+    readonly property bool refreshing: refreshWaits.length > 0
+    property var refreshWaits: []
+    property var refreshStarted: []
+    function askRefresh() {
+        const woken = syncStates.filter(a => (scope < 0 || a.id === scope)
+            && ["idle", "syncing", "offline", "failed"].includes(a.state))
+        refreshWaits = woken.map(a => a.id)
+        // A round that already runs ends the wait: the wake runs one more, in the background.
+        refreshStarted = woken.filter(a => a.state === "syncing").map(a => a.id)
+        refreshStart.restart()
+    }
+    onSyncStatesChanged: {
+        if (!refreshWaits.length) return
+        const started = refreshStarted.slice()
+        const waits = refreshWaits.filter(id => {
+            const state = syncStates.find(a => a.id === id)?.state
+            if (state === "syncing") {
+                if (!started.includes(id)) started.push(id)
+                return true
+            }
+            return state !== undefined && !started.includes(id)
+        })
+        refreshStarted = started
+        refreshWaits = waits
+    }
+    // An account the wake did not start (it went offline again at once) ends the wait.
+    property Timer refreshStart: Timer {
+        interval: 2000
+        onTriggered: refreshWaits = refreshWaits.filter(id => refreshStarted.includes(id))
+    }
     // S6 and S11: a sign-in, offline, certificate or failed sync shows on its account; offline
     // only while another account works (else the banner says it for all).
     function health(account) {

@@ -36,20 +36,25 @@ T.ScrollBar {
 
     Timer { id: peekTime; interval: 1200 }
 
-    // Passive: it only watches, so the content under the reach keeps its hover and clicks.
-    HoverHandler {
-        id: reachHover
-        margin: 16
+    // Passive, and on an item that takes no presses: a handler's margin widens its item's area,
+    // and on the bar itself a press in the reach jumped the view instead of reaching the content.
+    Item {
+        anchors.fill: parent
+        HoverHandler {
+            id: reachHover
+            margin: 16
+        }
     }
 
     contentItem: Item {
         implicitWidth: 6
         implicitHeight: 6
         opacity: control.shown ? 1 : 0
-        // In at once; out over duration-slow.
+        // In at once; out over duration-slow. A NumberAnimation, not an OpacityAnimator: the
+        // animator's zero-length "in" never wrote its end value back, and the thumb stayed at 0.
         Behavior on opacity {
             id: fade
-            OpacityAnimator {
+            NumberAnimation {
                 duration: fade.targetValue > 0 ? 0 : Theme.fade(Theme.duration.slow)
             }
         }

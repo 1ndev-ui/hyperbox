@@ -43,7 +43,7 @@
 curl -fsSL https://hyperbox.email/install.sh | sh
 ```
 
-<sub>Linux x86_64 · macOS on Apple silicon · the app updates itself · `sh -s -- --uninstall` removes it · Windows: the installer below</sub>
+<sub>Linux x86_64 · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: the installer below</sub>
 
 <details>
 <summary><b>Arch Linux</b></summary>
@@ -79,7 +79,7 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 <summary><b>macOS</b> · DMG</summary>
 <br>
 
-1. Download the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases).
+1. Download the DMG for your Mac from the [releases page](https://github.com/daedlock/hyperbox/releases): `macos-arm64` for Apple silicon (M1 and later), `macos-x86_64` for an Intel Mac.
 2. Drag Hyperbox to Applications.
 3. At the first open, macOS cannot verify Hyperbox (it is signed, not notarized). Click **Done**, then **System Settings › Privacy & Security › Open Anyway**. This happens once.
 
@@ -89,13 +89,13 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 <summary><b>Windows</b> · installer</summary>
 <br>
 
-1. Download `Hyperbox-<version>-windows-x86_64-Setup.exe` from the [releases page](https://github.com/daedlock/hyperbox/releases).
+1. Download `Hyperbox-<version>-windows-x86_64-Setup.exe` from the [releases page](https://github.com/daedlock/hyperbox/releases) (`windows-arm64` for an ARM PC, such as a Snapdragon laptop: beta, not yet tested on an ARM device).
 2. Open it. It installs Hyperbox for your user only (no administrator) and adds it to the Start menu and the desktop.
 3. Windows can say "Windows protected your PC": Hyperbox does not have a code signing certificate from a known publisher yet. Click **More info**, then **Run anyway**. This happens once.
 
-No install: download `Hyperbox-<version>-windows-x86_64-Portable.zip`, unzip it and start `Hyperbox.exe`.
+No install: download `Hyperbox-<version>-windows-x86_64-Portable.zip` (or `windows-arm64`), unzip it and start `Hyperbox.exe`.
 
-Windows 10 (version 1903) or later, x64.
+Windows 10 (version 1903) or later, x64; Windows 11 on ARM64 (beta).
 
 </details>
 

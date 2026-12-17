@@ -67,7 +67,7 @@ jobs:
           draft() {
             gh release create "v$1" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
               --title "Hyperbox $1" --generate-notes \
-              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage; macOS (Apple silicon): the DMG. Check the files against SHA256SUMS. An installed app updates itself."
+              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage; macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
           }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             version=${GITHUB_REF_NAME#v}

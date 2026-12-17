@@ -93,6 +93,8 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 2. Open it. It installs Hyperbox for your user only (no administrator) and adds it to the Start menu and the desktop.
 3. Windows can say "Windows protected your PC": Hyperbox does not have a code signing certificate from a known publisher yet. Click **More info**, then **Run anyway**. This happens once.
 
+No install: download `Hyperbox-<version>-windows-x86_64-Portable.zip`, unzip it and start `Hyperbox.exe`.
+
 Windows 10 (version 1903) or later, x64.
 
 </details>

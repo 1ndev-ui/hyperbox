@@ -114,6 +114,8 @@ Hyperbox for Windows is an installer, `Hyperbox-X.Y.Z-windows-x86_64-Setup.exe`,
 
 The installer puts Hyperbox in your user's folder (no administrator) and adds it to the Start menu and the desktop. The one-line installer above is for Linux and macOS only.
 
+To use Hyperbox with no install, download `Hyperbox-X.Y.Z-windows-x86_64-Portable.zip` from the same page, unzip it to a folder you can write to, and start `Hyperbox.exe`. It updates itself in that folder.
+
 The first start: the releases do not have a code signing certificate from a known publisher yet ([ADR 0028](adr/0028-windows-platform-layer.md)), so SmartScreen can say "Windows protected your PC". Click More info, then Run anyway. This happens once: the app's own updates need no second allow.
 
 What works as on Linux: the account secrets go in the Credential Manager (Control Panel › Credential Manager › Windows Credentials, under `email.hyperbox.Hyperbox`); notifications are Windows notifications (their settings are in Settings › System › Notifications › Hyperbox); the icon in the notification area shows the inbox state, and the taskbar button shows the new-mail count; closing the window keeps Hyperbox running in the notification area; "Open at login" in Settings › Notifications adds Hyperbox to the startup apps; a `mailto:` link starts a new message when Hyperbox is the default mail app (Settings › Apps › Default apps › Hyperbox, or the button in Hyperbox's Settings). The app follows the Windows light or dark mode and the accent colour.

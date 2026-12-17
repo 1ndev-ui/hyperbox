@@ -9,7 +9,7 @@
 # Then:  source <prefix>/env.sh
 #        cargo xwin build --target x86_64-pc-windows-msvc -p hyperbox --bin hyperbox
 #        packaging/windows/deploy.py target/x86_64-pc-windows-msvc/debug/hyperbox.exe \
-#            <prefix>/msvc2022_64 dist/windows/Hyperbox
+#            <prefix>/msvc2022_64 dist/windows/Hyperbox <prefix>/vc-runtime
 # Needs: clang, lld and LLVM's tools (clang-cl, lld-link, llvm-ar, llvm-lib, llvm-readobj;
 # Ubuntu: `apt install clang lld llvm`), 7z, curl, rustup.
 set -euo pipefail
@@ -46,6 +46,8 @@ fetch "$REPO/extensions/qtpdf/$V/msvc2022_64/extensions.qtpdf.$V.win64_msvc2022_
 for dll in d3dcompiler_47.dll opengl32sw.dll; do
     [ -f "$WIN/$dll" ] && mv "$WIN/$dll" "$WIN/bin/"
 done
+# The Microsoft C++ runtime DLLs, for the app folder (deploy.py).
+python3 "$(dirname "$0")/vc-runtime.py" "$PREFIX/download" "$PREFIX/vc-runtime"
 
 # The Linux build tools, with rcc made to compress with zlib: Qt for Windows has no zstd, and a
 # zstd resource does not link (qResourceFeatureZstd).
@@ -78,9 +80,9 @@ chmod +x "$PREFIX/qmake-cross"
 
 LLVM=$(dirname "$(realpath "$(command -v llvm-readobj || command -v clang)")")
 cat >"$PREFIX/env.sh" <<EOF
-# The Windows cross build (packaging/windows/cross-setup.sh). sccache is off: the cross build
-# was not tried with it.
+# The Windows cross build (packaging/windows/cross-setup.sh). sccache (.cargo/config.toml)
+# caches the Rust and the clang-cl C++ as in the Linux build.
 export PATH=$(printf '%q' "$LLVM"):\$PATH
-export QMAKE=$(printf '%q' "$PREFIX/qmake-cross") XWIN_ACCEPT_LICENSE=1 RUSTC_WRAPPER=
+export QMAKE=$(printf '%q' "$PREFIX/qmake-cross") XWIN_ACCEPT_LICENSE=1
 EOF
 echo "Ready: source $PREFIX/env.sh"

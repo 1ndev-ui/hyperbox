@@ -6,9 +6,8 @@ use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QUrl;
 use hyperbox_core::contract::{Result, model::DraftAttachment};
 use serde_json::Value;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -318,10 +317,9 @@ impl qobject::Composer {
                 tokio::task::spawn_blocking(move || {
                     let dir = crate::attachment_files::open_dir(&Uuid::new_v4().to_string())?;
                     let path = dir.join(hyperbox_sync::safe_name(&attachment.name));
-                    let mut output = OpenOptions::new()
+                    let mut output = hyperbox_core::private_fs::file_options()
                         .write(true)
                         .create_new(true)
-                        .mode(0o600)
                         .open(&path)?;
                     output.write_all(&attachment.data)?;
                     Ok::<_, std::io::Error>(path)

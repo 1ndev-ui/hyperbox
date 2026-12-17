@@ -30,6 +30,8 @@ struct Inner {
     txt: HashMap<String, Vec<String>>,
     cname: HashMap<String, Vec<String>>,
     open: HashSet<(String, u16)>,
+    /// A JMAP URL and the session URL it leads to.
+    jmap: HashMap<String, String>,
     /// How long a question takes; 10 ms when not named.
     delay: HashMap<String, Duration>,
     asked: Mutex<Vec<String>>,
@@ -88,6 +90,10 @@ impl Fake {
         self.inner().open.insert((host.into(), port));
         self
     }
+    fn jmap(mut self, url: &str, session: &str) -> Self {
+        self.inner().jmap.insert(url.into(), session.into());
+        self
+    }
     fn slow(mut self, question: &str, delay: Duration) -> Self {
         self.inner().delay.insert(question.into(), delay);
         self
@@ -132,6 +138,10 @@ impl Net for Fake {
     fn reachable<'a>(&'a self, host: &'a str, port: u16) -> BoxFuture<'a, bool> {
         let open = self.0.open.contains(&(host.to_owned(), port));
         Box::pin(self.answer(format!("TCP {host}:{port}"), open))
+    }
+    fn jmap<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Option<String>> {
+        let session = self.0.jmap.get(url).cloned();
+        Box::pin(self.answer(format!("JMAP {url}"), session))
     }
 }
 
@@ -475,5 +485,81 @@ async fn survives_garbage_answers() {
         }
         let _ = site(&text);
         let _ = tenant::is_tenant(input);
+    }
+}
+
+const JMAP_WELL_KNOWN: &str = "https://example.org/.well-known/jmap";
+const JMAP_SESSION: &str = "https://mail.example.org/jmap/session";
+
+#[tokio::test(start_paused = true)]
+async fn a_jmap_session_is_found_beside_imap() {
+    let fake = Fake::default()
+        .http(OWN, autoconfig::FILE)
+        .jmap(JMAP_WELL_KNOWN, JMAP_SESSION);
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert_eq!(found.from, Step::DomainAutoconfig);
+    assert!(!found.mail.is_empty());
+    assert_eq!(
+        found.jmap,
+        [Candidate {
+            value: JMAP_SESSION.into(),
+            verified: true
+        }]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_with_jmap_alone_is_found() {
+    let fake = Fake::default().jmap(JMAP_WELL_KNOWN, JMAP_SESSION);
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert_eq!((found.from, found.verified), (Step::Jmap, true));
+    assert!(found.mail.is_empty() && found.submit.is_empty());
+    assert_eq!(found.jmap[0].value, JMAP_SESSION);
+    assert_eq!(found.auth, [CredentialRef::Password]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_jmap_srv_target_off_the_site_is_unverified() {
+    let fake = Fake::default()
+        .srv("_jmap._tcp.example.org", 443, "jmap.host.example.net.")
+        .jmap(
+            "https://jmap.host.example.net/.well-known/jmap",
+            "https://jmap.host.example.net/jmap/session",
+        );
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert_eq!(found.from, Step::Jmap);
+    assert!(!found.verified && !found.jmap[0].verified);
+
+    // On another port, the port is in the URL.
+    let fake = Fake::default()
+        .srv("_jmap._tcp.example.org", 8443, "mail.example.org")
+        .jmap(
+            "https://mail.example.org:8443/.well-known/jmap",
+            JMAP_SESSION,
+        );
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert!(found.jmap[0].verified);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_known_provider_asks_no_jmap_question() {
+    let fake = Fake::default();
+    let found = find(&fake, "lina@fastmail.com").await.unwrap();
+    assert!(found.jmap.is_empty());
+    assert!(fake.asked().is_empty());
+}
+
+#[test]
+fn only_a_jmap_session_body_counts() {
+    use super::net::is_session;
+    assert!(is_session(
+        br#"{"capabilities":{"urn:ietf:params:jmap:core":{}}}"#
+    ));
+    for body in [
+        &b"{}"[..],
+        b"<html>",
+        br#"{"capabilities":{"urn:ietf:params:jmap:core":1}}"#,
+    ] {
+        assert!(!is_session(body));
     }
 }

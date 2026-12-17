@@ -136,6 +136,7 @@ mod tests {
             mail: vec![candidate("outlook.office365.com", 993, "lina@example.org")],
             submit: vec![candidate("smtp.office365.com", 587, "lina@example.org")],
             calendar: Vec::new(),
+            jmap: Vec::new(),
             auth: MICROSOFT_365.credentials.to_vec(),
             from: Step::MxProfile,
             verified: false,

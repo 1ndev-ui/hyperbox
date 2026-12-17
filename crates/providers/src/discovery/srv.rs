@@ -32,6 +32,7 @@ pub(super) async fn find(net: &impl Net, address: &str, domain: &str) -> Option<
             submit.verified,
         ),
         calendar: Vec::new(),
+        jmap: Vec::new(),
         auth: vec![CredentialRef::Password],
         from: Step::Srv,
     })

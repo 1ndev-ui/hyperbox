@@ -254,6 +254,7 @@ fn servers(
         mail: vec![mail],
         submit: vec![submit],
         calendar: Vec::new(),
+        jmap: Vec::new(),
         auth: profile.map_or_else(|| vec![CredentialRef::Password], |p| p.credentials.to_vec()),
         from: Step::Profile,
         verified,

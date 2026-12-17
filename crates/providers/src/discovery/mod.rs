@@ -8,10 +8,14 @@
 //! DNS questions and URLs, and the password goes to a server only in the sign-in check, after
 //! the person confirms an unverified one ([`Found::verified`]).
 //!
+//! A JMAP lookup runs beside the rungs and adds the domain's JMAP session to the answer
+//! ([`Found::jmap`]), or is the answer when no rung found IMAP.
+//!
 //! All network goes through [`Net`]: [`SystemNet`] (the system resolver, `hyperbox-net`'s
 //! rustls client, TCP) in the app, a fake in tests.
 
 mod autoconfig;
+mod jmap;
 mod net;
 mod site;
 mod srv;
@@ -60,6 +64,9 @@ pub struct Found {
     pub submit: Vec<Candidate<Endpoint>>,
     /// CalDAV URLs where RFC 6764 discovery starts.
     pub calendar: Vec<Candidate<String>>,
+    /// JMAP session URLs (RFC 8620 §2.2), the best first. Found beside every step: a server
+    /// can offer JMAP with IMAP, or JMAP alone ([`Step::Jmap`]).
+    pub jmap: Vec<Candidate<String>>,
     /// The secrets that can open mail, the one to offer first at the start. OAuth-only
     /// autoconfig entries are kept: they give only `OAuth`.
     pub auth: Vec<CredentialRef>,
@@ -100,6 +107,9 @@ pub enum Step {
     Srv,
     /// `imap.`/`mail.`/`smtp.` hosts of the domain that take a connection.
     Probe,
+    /// No step found IMAP, but the domain has a JMAP session. Not a rung of the ladder: the
+    /// JMAP lookup runs beside the rungs (`jmap.rs`).
+    Jmap,
 }
 
 impl Step {
@@ -170,10 +180,41 @@ impl<N: Net> Ladder<N> {
             return found;
         }
         let domain = domain_of(address).ok_or(Error::NotAnAddress)?;
+        let jmap = async {
+            tokio::time::timeout(TIME_LIMIT, jmap::find(&self.net, &domain))
+                .await
+                .unwrap_or_default()
+        };
+        let (found, jmap) = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(Error::Cancelled),
+            both = async { tokio::join!(self.ladder(address, &domain, cancel), jmap) } => both,
+        };
+        match found {
+            Ok(mut found) => {
+                found.jmap.extend(jmap);
+                Ok(found)
+            }
+            Err(Error::NothingFound) if !jmap.is_empty() => Ok(Found {
+                profile: None,
+                mail: Vec::new(),
+                submit: Vec::new(),
+                calendar: Vec::new(),
+                auth: vec![CredentialRef::Password],
+                from: Step::Jmap,
+                verified: jmap[0].verified,
+                jmap,
+            }),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// The rungs, run at the same time, ranked.
+    async fn ladder(&self, address: &str, domain: &str, cancel: &Cancel) -> Result<Found, Error> {
         let run = Run {
             net: &self.net,
             address,
-            domain: &domain,
+            domain,
             mx: OnceCell::new(),
         };
         let mut pending: FuturesUnordered<_> = Step::ALL[1..]
@@ -287,6 +328,7 @@ impl<N: Net> Run<'_, N> {
             }
             Step::Srv => srv::find(self.net, self.address, domain).await,
             Step::Probe => self.probe().await,
+            Step::Jmap => None,
         }
     }
 
@@ -327,6 +369,7 @@ impl<N: Net> Run<'_, N> {
             mail: vec![candidate(found.mail)],
             submit: vec![candidate(found.submit)],
             calendar: Vec::new(),
+            jmap: Vec::new(),
             auth: found.auth,
             from: step,
             verified,
@@ -367,6 +410,7 @@ impl<N: Net> Run<'_, N> {
             mail,
             submit,
             calendar: Vec::new(),
+            jmap: Vec::new(),
             auth: vec![CredentialRef::Password],
             from: Step::Probe,
             verified: false,
@@ -460,6 +504,7 @@ fn from_profile(
         mail: endpoints(profile.mail?),
         submit: endpoints(profile.submit?),
         calendar,
+        jmap: Vec::new(),
         auth: profile.credentials.to_vec(),
         from,
         verified,

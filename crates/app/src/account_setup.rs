@@ -1198,6 +1198,61 @@ mod tests {
         }
     }
 
+    /// A JMAP session found beside IMAP rides along in `jmap`; one found alone is a found
+    /// server (not "none"), verified when the domain's own HTTPS gave it.
+    #[test]
+    fn found_json_carries_the_jmap_session() {
+        use hyperbox_providers::discovery::Candidate;
+        let session = "https://mail.example.org/jmap/session";
+        let jmap = |verified| Candidate {
+            value: session.to_owned(),
+            verified,
+        };
+        let mut found = discovery::by_profile("lina@fastmail.com").unwrap();
+        found.jmap = vec![jmap(true)];
+        let json = found_json("lina@fastmail.com", Some(found));
+        assert_eq!(
+            (&json["jmap"], &json["source"]),
+            (&json!(session), &json!("preset"))
+        );
+
+        let alone = Found {
+            profile: None,
+            mail: Vec::new(),
+            submit: Vec::new(),
+            calendar: Vec::new(),
+            jmap: vec![jmap(true)],
+            auth: vec![hyperbox_core::contract::model::CredentialRef::Password],
+            from: Step::Jmap,
+            verified: true,
+        };
+        let json = found_json("lina@example.org", Some(alone.clone()));
+        assert_eq!(
+            (
+                &json["jmap"],
+                &json["source"],
+                &json["from"],
+                &json["verified"]
+            ),
+            (
+                &json!(session),
+                &json!("autoconfig"),
+                &json!("jmap"),
+                &json!(true)
+            )
+        );
+        let unverified = Found {
+            jmap: vec![jmap(false)],
+            verified: false,
+            ..alone
+        };
+        assert_eq!(
+            found_json("lina@example.org", Some(unverified))["verified"],
+            false
+        );
+        assert_eq!(found_json("lina@example.org", None)["jmap"], Value::Null);
+    }
+
     /// A custom domain found by MX or by the tenant lookup: the provider's preset, unverified;
     /// Microsoft 365 and Outlook.com have the `microsoft` profile (the browser sign-in).
     #[test]

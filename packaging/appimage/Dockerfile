@@ -38,7 +38,7 @@ RUN case "$TARGETARCH" in \
   # One path for both architectures (gcc_64, gcc_arm64).
   && ln -s /opt/qt/${QT_VERSION}/gcc_* /opt/qt/current \
   # The GPS-over-serial position plugin needs QtSerialPort; nothing in Hyperbox uses it.
-  && rm /opt/qt/current/plugins/position/libqtposition_nmea.so
+  && rm /opt/qt/current/plugins/position/libqtposition_nmea.so \
   # Qt's aarch64 build ships its ICU 73 with the link names (libicuuc.so), which come first on the
   # link line: the app then linked Qt's ICU 73 against the system's ICU headers (74 on Ubuntu 24.04)
   # and missed every symbol. Qt keeps its versioned files; the app links the system's ICU, as the

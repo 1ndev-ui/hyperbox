@@ -73,7 +73,6 @@ Item {
             { what: "the demo round completes", layout: false, until: () => !shell.listPane.refreshing,
               then: () => {
                   test.check(Date.now() - test.started >= 2500, "refresh-slow is a roughly three-second round")
-                  test.check(shell.listPane.footerStart !== "Syncing…", "the footer stops with the button")
                   test.check(test.button.enabled === !test.button.turning, "a turning icon keeps refresh disabled")
               } },
             { what: "the current turn finishes", layout: false, until: () => !test.button.turning,
@@ -85,6 +84,17 @@ Item {
             { what: "the stopped icon stays still", layout: false, until: () => Date.now() - test.sampled > 150,
               then: () => {
                   test.check(test.glyph.rotation === 360, "no animation remains after sync")
+                  MailService.retry()
+              } },
+            { what: "a sync that the person did not ask for shows in the footer only", layout: false,
+              until: () => shell.listPane.footerStart === "Syncing…",
+              then: () => test.sampled = Date.now() },
+            { what: "the button stays still during that sync", layout: false, until: () => Date.now() - test.sampled > 300,
+              then: () => {
+                  test.check(shell.listPane.footerStart === "Syncing…", "the sync still runs")
+                  test.check(!shell.listPane.refreshing && !test.button.turning, "the button stays still")
+                  test.check(test.button.enabled, "the button stays clickable")
+                  test.check(test.glyph.rotation === 360, "the icon never moved")
                   shell.visible = false
                   probe.visible = true
                   test.button = test.find(probe, "refreshMailButton")

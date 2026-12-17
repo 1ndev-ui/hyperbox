@@ -1661,8 +1661,14 @@ AppFrame {
     ListPane {
         id: list
         refreshAvailable: root.accounts.length > 0
-        refreshing: status.syncing
-        onRefreshClicked: root.scope < 0 ? MailService.retry() : MailService.retryAccount(root.scope)
+        // Only a refresh the person asked for turns the button. Syncs that start by themselves
+        // (an account opened, the poll, push) show in the footer only, or the button turned
+        // nearly all the time and looked slow.
+        refreshing: status.refreshing
+        onRefreshClicked: {
+            status.askRefresh()
+            root.scope < 0 ? MailService.retry() : MailService.retryAccount(root.scope)
+        }
         enabled: root.mailContentActive
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {

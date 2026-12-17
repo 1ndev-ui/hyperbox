@@ -147,6 +147,8 @@ Window {
         // macOS: the app draws under the title bar, and the window buttons sit in the rail;
         // false keeps the system's title bar (WindowChrome).
         property bool hideTitleBar: true
+        // false: a mouse wheel notch moves at once, with no easing (WheelScroller).
+        property bool smoothScrolling: true
         onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
         onThemeLightChanged: window.applyTheme()
@@ -154,6 +156,7 @@ Window {
     ThemeState { id: appTheme; appearance: appearanceSettings }
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
+    Binding { target: Theme; property: "smoothScrolling"; value: appearanceSettings.smoothScrolling }
     Binding { target: Theme; property: "windowActive"; value: window.active }
 
     Settings {

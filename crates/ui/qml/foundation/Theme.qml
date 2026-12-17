@@ -9,6 +9,8 @@ QtObject {
     property string current: "dark"
     // 1 = full motion, 0 = reduced motion. Multiply every duration by it.
     property real motionScale: 1
+    // The Appearance setting Smooth scrolling. false: a mouse wheel notch moves at once.
+    property bool smoothScrolling: true
 
     readonly property list<string> themes: ["dark", "light", "system-dark", "system-light"]
     // The System palettes made from the desktop's colors at run time (DesktopTheme), by theme

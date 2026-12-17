@@ -170,8 +170,17 @@ Item {
               then: () => {
                   const row = test.shell.listPane.listView.itemAtIndex(0)
                   check(row.time === Format.displayTime(row.model.date) && row.time !== Format.mailTime(row.model.date), "list switched back to relative time")
-                  test.click(test.named("matchHtmlMailSwitch"))
+                  const smooth = test.named("smoothScrollingSwitch")
+                  check(smooth && smooth.checked && Theme.smoothScrolling, "smooth scrolling starts on")
+                  test.click(smooth)
               } },
+            { what: "Smooth scrolling turns off", until: () => !Theme.smoothScrolling,
+              then: () => {
+                  check(!test.settings.appearance.smoothScrolling, "the appearance preference is off")
+                  test.click(test.named("smoothScrollingSwitch"))
+              } },
+            { what: "Smooth scrolling turns on", until: () => Theme.smoothScrolling,
+              then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns off", until: () => test.settings.appearance.matchHtmlMail === false,
               then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,

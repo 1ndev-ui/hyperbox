@@ -70,7 +70,10 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
         .find(|t| t.name == "motion-scale")
         .map_or("1", |t| t.value.as_str());
     q.push_str("    // 1 = full motion, 0 = reduced motion. Multiply every duration by it.\n");
-    let _ = writeln!(q, "    property real motionScale: {motion_scale}\n");
+    let _ = writeln!(q, "    property real motionScale: {motion_scale}");
+    q.push_str(
+        "    // The Appearance setting Smooth scrolling. false: a mouse wheel notch moves at once.\n    property bool smoothScrolling: true\n\n",
+    );
     let _ = writeln!(
         q,
         "    readonly property list<string> themes: [{}]",

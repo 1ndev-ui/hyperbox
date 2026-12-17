@@ -21,7 +21,7 @@ Item {
     // A narrow window: the section list is the first page, and a section opens over it.
     property bool narrow: false
     // { mode: system | dark | light, theme, themeLight, density: compact | comfortable,
-    //   motion: system | full | reduced, hideTitleBar } (QtCore Settings in Main.qml).
+    //   motion: system | full | reduced, hideTitleBar, smoothScrolling } (QtCore Settings in Main.qml).
     required property QtObject appearance
     // The theme engine's state (Main.qml); the Theme group shows when there is one.
     property ThemeState themeState: null
@@ -742,6 +742,17 @@ Item {
                         ]
                         value: root.appearance.motion
                         onActivated: v => root.appearance.motion = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Smooth scrolling")
+                    description: qsTr("Each turn of the mouse wheel glides. Turn off to move at once.")
+                    Switch {
+                        objectName: "smoothScrollingSwitch"
+                        text: qsTr("Smooth scrolling")
+                        hideLabel: true
+                        checked: root.appearance.smoothScrolling
+                        onToggled: root.appearance.smoothScrolling = checked
                     }
                 }
             }

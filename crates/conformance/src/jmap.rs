@@ -16,6 +16,8 @@
 //!   [`JmapState::refuse_submission`]), only with the submission capability in `using`.
 //!   Every request body is kept in
 //!   [`JmapState::requests`].
+//! - `GET /jmap/eventsource/`: [`JmapState::events`], then the end of the stream; each query
+//!   is kept in [`JmapState::streams`].
 //! - `GET /jmap/download/{accountId}/{blobId}/{name}`: [`JmapState::blobs`]. `POST
 //!   /jmap/upload/{accountId}/` adds one (`u1`, `u2`, …).
 //! - The session's limits hold: a request with more calls than `maxCallsInRequest` or more bytes
@@ -99,6 +101,10 @@ pub struct JmapState {
     /// A request with `EmailSubmission/set` gets this HTTP status and an empty body, after
     /// the fake did its work (a server that failed after it sent).
     pub submit_status: Option<u16>,
+    /// The EventSource's text: the stream sends it, then ends.
+    pub events: String,
+    /// The query of each EventSource request.
+    pub streams: Vec<String>,
 }
 
 /// One entry of the Email change log.
@@ -243,6 +249,8 @@ impl FakeJmap {
             submissions: Vec::new(),
             refuse_submission: None,
             submit_status: None,
+            events: String::new(),
+            streams: Vec::new(),
         };
         let server = MockServer::start().await;
         let state = Arc::new(Mutex::new(state));
@@ -357,6 +365,13 @@ impl Respond for Responder {
                 }))
             }
             ("GET", path) if path.starts_with("/jmap/download/") => download(&state, path),
+            ("GET", "/jmap/eventsource/") => {
+                state
+                    .streams
+                    .push(request.url.query().unwrap_or_default().to_owned());
+                ResponseTemplate::new(200)
+                    .set_body_raw(state.events.clone().into_bytes(), "text/event-stream")
+            }
             _ => ResponseTemplate::new(404),
         }
     }

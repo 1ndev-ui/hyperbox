@@ -338,3 +338,39 @@ async fn stalwart_sends_and_keeps_the_sent_copy() {
     }
     panic!("the message never came to the Inbox");
 }
+
+#[tokio::test]
+async fn stalwart_pushes_a_change_on_the_event_stream() {
+    let Some(server) = Server::from_env() else {
+        return;
+    };
+    let bob = server.client_of(&server.user2, &server.password2);
+    let folders = bob.folders().await.unwrap();
+    let inbox = folders
+        .iter()
+        .find(|f| f.role == Some(FolderRole::Inbox))
+        .unwrap()
+        .remote_id
+        .clone();
+    let pushed = tokio::sync::Notify::new();
+    let changed = |folder: &str| {
+        assert_eq!(folder, inbox);
+        pushed.notify_one();
+    };
+    let watched = [inbox.clone()];
+    let watch = bob.watch(&watched, &changed);
+    let change = async {
+        // Let the stream open first.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let raw = format!(
+            "From: {0}\r\nTo: {0}\r\nSubject: Pushed\r\n\r\nHello.\r\n",
+            server.user2
+        );
+        bob.send(raw.as_bytes(), None).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), pushed.notified()).await
+    };
+    tokio::select! {
+        end = watch => panic!("the stream ended: {end:?}"),
+        got = change => assert!(got.is_ok(), "no push in 10 s"),
+    }
+}

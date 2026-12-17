@@ -73,8 +73,9 @@ impl Worker {
         }
     }
 
-    /// The Inbox always, plus the open folder when the server can watch several at once.
-    /// Nothing while the account is offline or before the first `connect`.
+    /// The Inbox always, plus the open folder when the server can watch several at once; the
+    /// Inbox alone for an account-wide stream. Nothing while the account is offline or before
+    /// the first `connect`.
     fn watched(&self, inbox: Option<&str>) -> Watched {
         let online = matches!(
             self.state(),
@@ -87,8 +88,16 @@ impl Worker {
             .borrow()
             .as_ref()
             .map(|(folder, _)| folder.clone());
-        let Some(PushKind::Idle { many }) = push.filter(|_| online) else {
-            return Watched::default();
+        let many = match push.filter(|_| online) {
+            Some(PushKind::Idle { many }) => many,
+            // One stream for the account: it needs the Inbox, and any change syncs the account.
+            Some(PushKind::EventSource) => {
+                return Watched {
+                    folders: inbox.map(str::to_owned).into_iter().collect(),
+                    open: None,
+                };
+            }
+            _ => return Watched::default(),
         };
         // Until the Inbox is in the store, the open folder alone.
         let mut folders: Vec<String> = inbox.map(str::to_owned).into_iter().collect();

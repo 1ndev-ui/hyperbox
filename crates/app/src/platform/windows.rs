@@ -65,7 +65,7 @@ impl Platform for Windows {
             )
         };
         (ok != 0 && counters.PrivateWorkingSetSize > 0)
-            .then(|| counters.PrivateWorkingSetSize as u64 / (1024 * 1024))
+            .then_some(counters.PrivateWorkingSetSize as u64 / (1024 * 1024))
     }
 
     /// The process's identity (the taskbar groups its windows and pins it by it, toasts carry

@@ -1660,6 +1660,9 @@ AppFrame {
     }
     ListPane {
         id: list
+        refreshAvailable: root.accounts.length > 0
+        refreshing: status.syncStates.some(a => a.state === "syncing")
+        onRefreshClicked: MailService.retry()
         enabled: root.mailContentActive
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {

@@ -57,6 +57,9 @@ T.Control {
     readonly property color ground: island ? Theme.island : Theme.surface
     property string backIcon: "chevron-left"
     signal backClicked()
+    property bool refreshAvailable: false
+    property bool refreshing: false
+    signal refreshClicked()
     property var replyDraftThreads: ({})
     // Your replies on their way, by thread: { status: countdown | sending | queued | notSent,
     // seconds, live } (ThreadRow). A row's send status comes before its draft line.
@@ -309,6 +312,54 @@ T.Control {
                         text: shown
                     }
                     Item { Layout.fillWidth: true }
+                    IconButton {
+                        id: refreshButton
+                        objectName: "refreshMailButton"
+                        visible: root.refreshAvailable
+                        // Disabled until the icon's last turn ends, not only while the sync runs.
+                        enabled: !busy
+                        size: "sm"
+                        icon.name: "refresh"
+                        text: busy ? qsTr("Syncing…") : qsTr("Check for new mail")
+                        tooltip: busy ? qsTr("Syncing…") : ""
+                        property bool turning: false
+                        readonly property bool busy: root.refreshing || turning
+                        readonly property bool motionAllowed: visible && Theme.motionScale > 0
+                        readonly property bool syncing: root.refreshing
+                        function startTurn() {
+                            if (motionAllowed) turning = true
+                        }
+                        onSyncingChanged: if (syncing) startTurn()
+                        onMotionAllowedChanged: {
+                            if (!motionAllowed) turning = false
+                            else if (syncing) startTurn()
+                        }
+                        onClicked: {
+                            startTurn()
+                            root.refreshClicked()
+                        }
+                        contentItem: Item {
+                            Icon {
+                                id: refreshIcon
+                                objectName: "refreshMailIcon"
+                                anchors.centerIn: parent
+                                name: refreshButton.icon.name
+                                size: refreshButton.iconSize
+                                color: refreshButton.foreground
+                                // A finite turn finishes even if sync ends before the next frame.
+                                NumberAnimation on rotation {
+                                    running: refreshButton.visible && Theme.motionScale > 0 && refreshButton.turning
+                                    from: 0
+                                    to: 360
+                                    duration: Theme.duration.spin
+                                    onFinished: {
+                                        refreshButton.turning = false
+                                        if (root.refreshing) refreshButton.startTurn()
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // .hb-listpane__viewbtn: margin -4px -6px -4px 0.
                     IconButton {
                         id: viewButton

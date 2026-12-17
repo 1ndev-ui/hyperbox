@@ -10,11 +10,11 @@
 //!   calls into as many requests as needed, in order, and stops at the first error.
 //!
 //! After a 401 one request refreshes the token while the others wait at the account's gate; a
-//! second 401 is `Auth`.
+//! second 401 is `Auth`. A password sign-in reads the password for each request and keeps
+//! none (docs/adr/0016 D7); its 401 is `Auth` at once, as a new read gives the same password.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hyperbox_core::contract::source::TokenSource;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter};
 use reqwest::header::CONTENT_TYPE;
@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
+use crate::SignIn;
 use crate::error;
 use crate::session::{CORE, Hosts, MAIL, MAX_CONCURRENT, Session};
 
@@ -53,7 +54,7 @@ struct Answered {
 
 pub(crate) struct Api {
     http: Http,
-    token: Arc<dyn TokenSource>,
+    sign_in: SignIn,
     gate: Gate,
     /// [`MAX_CONCURRENT`] permits; each request takes enough of them that at most the
     /// session's `maxConcurrentRequests` are in flight.
@@ -67,7 +68,7 @@ pub(crate) struct Api {
 
 impl Api {
     pub(crate) fn new(
-        token: Arc<dyn TokenSource>,
+        sign_in: SignIn,
         session: &str,
         pinned: &[&str],
         route: Option<Url>,
@@ -85,7 +86,7 @@ impl Api {
             .map_err(error::from_transport)?;
         Ok(Self {
             http,
-            token,
+            sign_in,
             gate: Gate::default(),
             slots: Semaphore::new(MAX_CONCURRENT),
             session_url,
@@ -201,7 +202,7 @@ impl Api {
     }
 
     /// One request, and once more with a new token after a 401. Every whole answer is `Ok`
-    /// whatever its status, except a 401 after the refresh.
+    /// whatever its status, except a 401 after the refresh, or after a password.
     async fn send(
         &self,
         method: Method,
@@ -211,31 +212,54 @@ impl Api {
         concurrent: usize,
         lane: Lane,
     ) -> Result<Answer> {
+        let token = match &self.sign_in {
+            SignIn::Bearer(token) => token,
+            SignIn::Password { user, password } => {
+                let password = password.password().await?;
+                let answer = self
+                    .attempt(
+                        &method,
+                        url,
+                        body.as_deref(),
+                        max,
+                        concurrent,
+                        lane,
+                        Auth::Basic(user, &password),
+                    )
+                    .await?;
+                if answer.refresh {
+                    return Err(refused());
+                }
+                return Ok(answer);
+            }
+        };
         let pass = self.gate.pass().await;
-        let mut token = self.token.access_token().await?;
+        let mut access = token.access_token().await?;
         for attempt in 0..2 {
             let answer = self
-                .attempt(&method, url, body.as_deref(), max, concurrent, lane, &token)
+                .attempt(
+                    &method,
+                    url,
+                    body.as_deref(),
+                    max,
+                    concurrent,
+                    lane,
+                    Auth::Bearer(&access),
+                )
                 .await?;
             if !answer.refresh {
                 return Ok(answer);
             }
             if attempt == 0 {
-                token = self
+                access = self
                     .gate
-                    .refresh(
-                        pass,
-                        || self.token.invalidate(&token),
-                        || self.token.access_token(),
-                    )
+                    .refresh(pass, || token.invalidate(&access), || token.access_token())
                     .await?;
                 continue;
             }
-            self.token.invalidate(&token);
+            token.invalidate(&access);
         }
-        Err(Error::Auth(
-            "the JMAP server refused the sign-in: sign in again".into(),
-        ))
+        Err(refused())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -247,7 +271,7 @@ impl Api {
         max: usize,
         concurrent: usize,
         lane: Lane,
-        token: &str,
+        auth: Auth<'_>,
     ) -> Result<Answer> {
         self.http.limiter().take(1, lane).await;
         let permits = MAX_CONCURRENT.div_ceil(concurrent.clamp(1, MAX_CONCURRENT));
@@ -256,10 +280,11 @@ impl Api {
             .acquire_many(permits as u32)
             .await
             .expect("the semaphore stays open");
-        let mut req = self
-            .http
-            .request(method.clone(), self.routed(url))
-            .bearer_auth(token);
+        let req = self.http.request(method.clone(), self.routed(url));
+        let mut req = match auth {
+            Auth::Bearer(token) => req.bearer_auth(token),
+            Auth::Basic(user, password) => req.basic_auth(user, Some(password)),
+        };
         if let Some(body) = body {
             req = req
                 .header(CONTENT_TYPE, "application/json")
@@ -282,6 +307,18 @@ impl Api {
         routed.set_query(url.query());
         routed
     }
+}
+
+/// The credential of one request.
+#[derive(Clone, Copy)]
+enum Auth<'a> {
+    Bearer(&'a str),
+    /// The user name and the password.
+    Basic(&'a str, &'a str),
+}
+
+fn refused() -> Error {
+    Error::Auth("the JMAP server refused the sign-in: sign in again".into())
 }
 
 fn call_id(index: usize) -> String {

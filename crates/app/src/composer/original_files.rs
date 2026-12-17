@@ -1,27 +1,30 @@
 //! The files a reply or forward carries from its original: the attachments, which a
 //! forward offers as file chips, and the images its HTML shows by `cid:`, which go with the
-//! quoted HTML. The bytes come from the server once and wait in private files until the draft
-//! writer imports them like any added file.
+//! quoted HTML. The bytes come from the server once (from the Outbox while a pending original is
+//! still there) and wait in private files until the draft writer imports them like any added
+//! file.
+use super::original::Original;
 use super::*;
-use hyperbox_core::contract::Result;
-use hyperbox_core::contract::model::{DraftAttachment, MessageBody, MessageMeta};
+use hyperbox_core::contract::model::{DraftAttachment, MessageMeta};
 use serde_json::Value;
 use std::io::Write;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-pub(super) async fn read(
-    s: &Service,
-    meta: &MessageMeta,
-    body: &MessageBody,
-) -> Result<Vec<Value>> {
-    let original = s
-        .engine
-        .server_draft(meta.account, meta.remote_id.clone())
-        .await?;
-    let html = body.html.clone().unwrap_or_default();
+/// `Error::NotFound` for a pending original that left the Outbox before its copy is known.
+pub(super) async fn read(s: &Service, original: &Original) -> Result<Vec<Value>> {
+    let draft = match original.preview {
+        Some(outbox) => s.engine.outbox_draft(outbox).await?,
+        None => {
+            let meta = &original.meta;
+            s.engine
+                .server_draft(meta.account, meta.remote_id.clone())
+                .await?
+        }
+    };
+    let html = original.body.html.clone().unwrap_or_default();
     tokio::task::spawn_blocking(move || {
-        original
+        draft
             .attachments
             .into_iter()
             .map(|file| entry(file, &html))

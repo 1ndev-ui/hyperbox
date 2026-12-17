@@ -1,6 +1,7 @@
 import QtQuick
 import QtCore
 import Hyperbox
+import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. UsageSettings reads every setting from the settings file: the
@@ -31,7 +32,7 @@ Item {
                   test.first = usage.read()
                   const s = test.first
                   check(s.density === "compact" && s.layout === "classic" && s.mode === "system", "the look's defaults")
-                  check(s.undo_send === 10 && s.default_reply === "reply" && s.plain_text === false, "compose's defaults")
+                  check(s.undo_send === Theme.timing.durationUndoSend / 1000 && s.default_reply === "reply" && s.plain_text === false, "compose's defaults")
                   check(s.remote_images === false && s.check_updates === true && s.prepared_pages === 2, "the other defaults")
                   check(s.ai === false && s.ai_backend === "auto", "AI is off by default, got " + s.ai + " " + s.ai_backend)
                   check(s.ai_model === "default", "the backend's own model by default, got " + s.ai_model)

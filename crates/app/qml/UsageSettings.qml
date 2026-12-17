@@ -72,7 +72,7 @@ QtObject {
         s.list_views = size(jsonOf(viewOptions, "views", {}))
         // Compose
         s.plain_text = flag(compose, "plainText", false)
-        s.undo_send = number(compose, "undoSend", 10)
+        s.undo_send = number(compose, "undoSend", 5)
         s.default_reply = text(compose, "defaultReply", "reply") === "replyAll" ? "reply_all" : "reply"
         s.mark_external = flag(compose, "markExternal", false)
         s.my_domains = text(compose, "internalDomains", "").trim() !== ""

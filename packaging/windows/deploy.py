@@ -37,7 +37,7 @@ SKIP = [
     "plugins/multimedia/ffmpegmediaplugin.dll",
 ]
 # DLLs that Qt loads at run time with no import: the software OpenGL fallback and the shader
-# compiler of the Direct3D backend.
+# compiler of the Direct3D backend. Qt for arm64 ships neither; Windows has d3dcompiler_47.
 EXTRA = ["opengl32sw.dll", "d3dcompiler_47.dll"]
 
 QT_CONF = """[Paths]
@@ -89,7 +89,8 @@ def main() -> None:
     for module in QML:
         copy_tree(qt, qt / "qml" / module, out / "qml" / module)
     for name in EXTRA:
-        shutil.copy2(qt / "bin" / name, out / name)
+        if (qt / "bin" / name).exists():
+            shutil.copy2(qt / "bin" / name, out / name)
     (out / "qt.conf").write_text(QT_CONF)
 
     # Qt's and the runtime's DLLs that anything in the folder needs, until no new one comes.

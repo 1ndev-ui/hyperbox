@@ -7,7 +7,7 @@ they are on the redistributable list of Visual Studio's license). They come from
 CRT redist package of Visual Studio's own manifest, where cargo-xwin gets the CRT, and the
 manifest's SHA-256 checks the download.
 
-Usage: vc-runtime.py <download folder> <out folder>
+Usage: vc-runtime.py <x86_64 | arm64> <download folder> <out folder>
 """
 
 import hashlib
@@ -19,9 +19,10 @@ import zipfile
 from pathlib import Path
 
 CHANNEL = "https://aka.ms/vs/17/release/channel"
-# The current x64 CRT redist; it depends on the package of its toolset version, which holds the
-# DLLs (Microsoft.VC.14.xx.<vs>.CRT.Redist.X64.base).
-REDIST = "Microsoft.VisualCpp.CRT.Redist.X64"
+# The current CRT redist of each architecture (Visual Studio's name and folder); it depends on
+# the package of its toolset version, which holds the DLLs (Microsoft.VC.14.xx.<vs>.CRT.Redist.
+# <ARCH>.base).
+ARCHES = {"x86_64": ("X64", "x64"), "arm64": ("ARM64", "arm64")}
 
 
 def fetch_json(url: str) -> dict:
@@ -30,7 +31,10 @@ def fetch_json(url: str) -> dict:
 
 
 def main() -> None:
-    download, out = (Path(a) for a in sys.argv[1:3])
+    arch = sys.argv[1]
+    download, out = (Path(a) for a in sys.argv[2:4])
+    name, folder = ARCHES[arch]
+    redist = f"Microsoft.VisualCpp.CRT.Redist.{name}"
     channel = fetch_json(CHANNEL)
     manifest = next(
         item
@@ -38,7 +42,7 @@ def main() -> None:
         if item["id"] == "Microsoft.VisualStudio.Manifests.VisualStudio"
     )
     packages = {p["id"]: p for p in fetch_json(manifest["payloads"][0]["url"])["packages"]}
-    base = next(d for d in packages[REDIST]["dependencies"] if d.endswith(".CRT.Redist.X64.base"))
+    base = next(d for d in packages[redist]["dependencies"] if d.endswith(f".CRT.Redist.{name}.base"))
     payload = packages[base]["payloads"][0]
 
     vsix = download / payload["fileName"]
@@ -58,7 +62,8 @@ def main() -> None:
     with zipfile.ZipFile(vsix) as archive:
         for name in archive.namelist():
             path = Path(name)
-            if path.suffix == ".dll" and path.parent.name == "Microsoft.VC143.CRT":
+            crt = path.parent
+            if path.suffix == ".dll" and crt.name == "Microsoft.VC143.CRT" and crt.parent.name == folder:
                 (out / path.name).write_bytes(archive.read(name))
     if not (out / "vcruntime140.dll").exists():
         sys.exit(f"{payload['fileName']} has no Microsoft.VC143.CRT/vcruntime140.dll")

@@ -450,10 +450,20 @@ jobs:
   # Windows, built on Linux (docs/adr/0028): the cross toolchain of packaging/windows/cross-setup.sh,
   # then packaging/windows/build.sh makes Setup.exe, the portable zip and the update packages,
   # signed when the "release" environment has a certificate. The repo variable RUNNER_WINDOWS
-  # (hyperbox-win) sends it to the self-hosted runner on agent-env, beside the Linux job.
+  # (hyperbox-win) sends it to the self-hosted runner on agent-env, beside the Linux job. Both
+  # architectures build there, one after the other (one runner). arm64 is cross-compiled the same
+  # way, with Qt's arm64 build and Rust's aarch64-pc-windows-msvc.
   build-windows:
     needs: prepare
-    name: build (windows-x86_64)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    name: build (windows-${{ matrix.arch }})
     runs-on: ${{ vars.RUNNER_WINDOWS || vars.RUNNER_X64 || 'ubuntu-latest' }}
     timeout-minutes: 120
     permissions:
@@ -503,10 +513,10 @@ jobs:
           df -h "$HOME" | tail -1
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: windows-x86_64
+          key: windows-${{ matrix.arch }}
           cache-targets: false
       - uses: mozilla-actions/sccache-action@v0.0.11
         with:
@@ -564,10 +574,12 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
-          path: ~/qt-win/download
-          key: qt-win-6.12.0-${{ hashFiles('packaging/windows/cross-setup.sh') }}
+          path: ~/qt-win-${{ matrix.arch }}/download
+          key: qt-win-${{ matrix.arch }}-6.12.0-${{ hashFiles('packaging/windows/cross-setup.sh') }}
       - name: Cross toolchain
-        run: packaging/windows/cross-setup.sh "$QT_ROOT_DIR" "$HOME/qt-win"
+        env:
+          HYPERBOX_WIN_ARCH: ${{ matrix.arch }}
+        run: packaging/windows/cross-setup.sh "$QT_ROOT_DIR" "$HOME/qt-win-$HYPERBOX_WIN_ARCH"
       # The code signing certificate (a base64 PKCS #12) and its password. Hyperbox's self-signed
       # certificate for now: every file is signed, but no PC trusts it yet, so SmartScreen still
       # warns. A trusted certificate (SignPath, Certum) replaces it.
@@ -589,7 +601,8 @@ jobs:
         env:
           HYPERBOX_VERSION: ${{ needs.prepare.outputs.version }}
           PREVIOUS_RELEASES: https://github.com/${{ github.repository }}
-        run: CROSS="$HOME/qt-win" packaging/windows/build.sh && sccache --show-stats
+          HYPERBOX_WIN_ARCH: ${{ matrix.arch }}
+        run: CROSS="$HOME/qt-win-$HYPERBOX_WIN_ARCH" packaging/windows/build.sh && sccache --show-stats
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/windows.pfx" "$RUNNER_TEMP/windows.pfx.password"
@@ -602,7 +615,7 @@ jobs:
             esac
             cp "$f" files/
           done
-          (cd files && sha256sum -- * | tee "../dist/SHA256SUMS-windows-x86_64")
+          (cd files && sha256sum -- * | tee "../dist/SHA256SUMS-windows-${{ matrix.arch }}")
       # The files go up to the draft; publish adds their sums to SHA256SUMS.
       - name: Upload to the release
         if: ${{ !inputs.dry_run }}
@@ -611,13 +624,13 @@ jobs:
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v4
         with:
-          name: sums-windows-x86_64
-          path: dist/SHA256SUMS-windows-x86_64
+          name: sums-windows-${{ matrix.arch }}
+          path: dist/SHA256SUMS-windows-${{ matrix.arch }}
           if-no-files-found: error
       - if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x86_64
+          name: windows-${{ matrix.arch }}
           path: files/
           if-no-files-found: error
 

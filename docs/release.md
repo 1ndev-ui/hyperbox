@@ -259,7 +259,7 @@ After `publish`, the `manifests` job updates the Homebrew tap and the Scoop buck
 
 ## Nix
 
-The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit or tag with the Qt of nixpkgs (nixos-unstable): there is no job, and nothing to publish. cxx-qt finds every Qt module through one qmake, and nixpkgs keeps each module in its own prefix, so the package joins them in one tree with a qmake that reports it (`qt.conf`). Qt's setup hook sets `QMAKE` again, so the package sets it in `preBuild`. It builds without the `updater` feature and sets `HYPERBOX_UPDATE_EXPLANATION`. When nixpkgs moves to a Qt that the app does not build with, pin `flake.lock` to an older nixpkgs. To check: `nix build .#hyperbox -L` (agent-env has Nix with flakes).
+The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit or tag with the Qt of nixpkgs (nixos-unstable): there is no job, and nothing to publish. cxx-qt finds every Qt module through one qmake, and nixpkgs keeps each module in its own prefix, so the package joins them in one tree with a qmake that reports it (`qt.conf`). Qt's setup hook sets `QMAKE` again, so the package sets it in `preBuild`. It builds without the `updater` feature and sets `HYPERBOX_UPDATE_EXPLANATION`. It sets `HYPERBOX_MICROSOFT_CLIENT_ID` (an application ID, not a secret) so Microsoft sign-in works; it carries no Google client, because the Google client has a secret and secrets stay out of the repo (OWASP ASVS: the CASA assessment for the Gmail scope follows it). When the Microsoft client changes, change `nix/package.nix` too. When nixpkgs moves to a Qt that the app does not build with, pin `flake.lock` to an older nixpkgs. To check: `nix build .#hyperbox -L` (agent-env has Nix with flakes).
 
 ## Discord
 

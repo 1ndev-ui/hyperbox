@@ -184,6 +184,7 @@ The Windows job runs on agent-env (the Hetzner VM) when the repo variable `RUNNE
 - The job's sccache server listens on port 4237 (`SCCACHE_SERVER_PORT`). sccache compiles inside its server, and builds as root on agent-env start one on the default port 4226: a job that used it would compile as root.
 - Qt's system libraries are installed on the machine; `install-qt-action` installs them (apt with sudo) only on GitHub's runners.
 - Only the release workflow names `hyperbox-win`, and pull requests from forks wait for the owner's approval, as for the Mac mini.
+- Disk: each job first removes the target folder of another Qt version, and this one when it is larger than 30 GB or the disk has less than 40 GB free; sccache keeps at most 10 GB. Together the runner holds about 50 GB at most (`/home/gha`). The GitHub cache steps for cargo-xwin and Qt for Windows run only on GitHub's runners.
 - To go back to GitHub's runner, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
 
 Caches keep a release run from compiling everything again:

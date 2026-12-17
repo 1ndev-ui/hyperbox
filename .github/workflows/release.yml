@@ -481,7 +481,23 @@ jobs:
         run: |
           echo "SCCACHE_GHA_ENABLED=false" >> "$GITHUB_ENV"
           echo "SCCACHE_SERVER_PORT=4237" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_DIR=$HOME/hyperbox-target/windows-qt-6.12.0" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=10G" >> "$GITHUB_ENV"
+          # The disk is shared with other work: the target folder of another Qt version goes, and
+          # this one goes when it grows past 30 GB (cargo keeps every old build) or when the disk
+          # has less than 40 GB free. sccache then fills it again in a few minutes.
+          target=$HOME/hyperbox-target/windows-qt-6.12.0
+          mkdir -p "$HOME/hyperbox-target"
+          find "$HOME/hyperbox-target" -mindepth 1 -maxdepth 1 ! -path "$target" -exec rm -rf {} +
+          if [ -d "$target" ]; then
+            used=$(du -s --block-size=1G "$target" | cut -f1)
+            free=$(df --output=avail --block-size=1G "$HOME" | tail -1 | tr -d ' ')
+            if [ "$used" -gt 30 ] || [ "$free" -lt 40 ]; then
+              echo "removing the target folder ($used GB; $free GB free on the disk)"
+              rm -rf "$target"
+            fi
+          fi
+          echo "CARGO_TARGET_DIR=$target" >> "$GITHUB_ENV"
+          df -h "$HOME" | tail -1
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -493,8 +509,10 @@ jobs:
         with:
           version: "v0.21.0"
       # cargo-xwin's MSVC CRT and Windows SDK: the download from Microsoft took 15 min
-      # (2026-12-17). A new key downloads them again.
+      # (2026-12-17). A new key downloads them again. A self-hosted runner keeps the folder, and
+      # needs no copy in GitHub's cache (10 GB for the repo, which sccache uses too).
       - name: MSVC CRT and Windows SDK (cache)
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.cache/cargo-xwin
@@ -540,6 +558,7 @@ jobs:
           dotnet tool update -g vpk --version 1.3.39-g8d2844f
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
       - name: Qt for Windows (cache)
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: ~/qt-win/download

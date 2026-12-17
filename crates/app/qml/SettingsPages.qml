@@ -1542,6 +1542,7 @@ Item {
                     description: qsTr("Hyperbox is under the GNU General Public License, version 3 or later.")
                     leading: RowIcon { name: "code" }
                     ExternalLink {
+                        logo: "github"
                         text: "github.com/daedlock/hyperbox"
                         onClicked: root.openUrl("https://github.com/daedlock/hyperbox")
                     }
@@ -1575,7 +1576,7 @@ Item {
                 SettingRow {
                     title: qsTr("Discord")
                     description: qsTr("Ask a question, or talk with other people who use Hyperbox.")
-                    leading: RowIcon { name: "people" }
+                    leading: RowIcon { name: "discord" }
                     Button {
                         objectName: "joinDiscord"
                         trailingIcon: "external"
@@ -1599,13 +1600,15 @@ Item {
             color: Theme.fgMuted
         }
     }
-    // A link that opens the browser: the text and the external mark.
+    // A link that opens the browser: the site's logo when it has one, the text and the external mark.
     component ExternalLink: RowLayout {
         id: link
         property alias text: linkText.text
+        property string logo
         signal clicked()
         function forceActiveFocus(reason) { linkText.forceActiveFocus(reason) }
         spacing: 4
+        Icon { visible: link.logo !== ""; name: link.logo; size: 14; color: Theme.fg; Layout.rightMargin: 2 }
         TextLink { id: linkText; onClicked: link.clicked() }
         Icon { name: "external"; size: 12; color: Theme.accent }
     }

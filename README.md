@@ -206,7 +206,7 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) �
 
 ## How Hyperbox compares
 
-The others show mail in a browser engine. Hyperbox draws it on the GPU itself, with [litehtml](https://github.com/litehtml/litehtml).
+Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU itself; Flectar Mail also skips the browser, with Blitz.
 
 | | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Windows | Free and open source |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -217,12 +217,15 @@ The others show mail in a browser engine. Hyperbox draws it on the GPU itself, w
 | Geary | ❌ WebKitGTK | ✅ GTK | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
 | Mailspring | ❌ Chromium | ❌ Electron | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Godwit | ❌ system web view | ✅ ² | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Nimbra | ❌ system web view | ✅ GPUI | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Penguin Mail | ❌ WebKitGTK, WebView2 | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Flectar Mail | ✅ Blitz | ✅ Slint | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Superhuman | ❌ Chromium | ❌ Electron | ✅ | ✅ | paid | partly ³ | ❌ | ✅ | ✅ | ❌ |
 | Spark Desktop | ❌ Chromium | ❌ Electron | ✅ | ✅ | | ❌ ⁴ | ❌ | ✅ | ✅ | ❌ |
 | Notion Calendar | | ❌ Electron | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Morgen | | ❌ Electron | ❌ | ✅ | paid | ❌ | ✅ | ✅ | ✅ | ❌ |
 
-<sub>Checked on 2026-12-07 against each app's own site, docs or package; the Windows column on 2026-12-17. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
+<sub>Checked on 2026-12-07 against each app's own site, docs or package; the Windows column and the Nimbra, Penguin Mail and Flectar Mail rows on 2026-12-17. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
 
 ## More
 

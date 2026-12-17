@@ -67,7 +67,7 @@ jobs:
           draft() {
             gh release create "v$1" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
               --title "Hyperbox $1" --generate-notes \
-              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage; macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
+              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage (x86_64; aarch64 is a beta); macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
           }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             version=${GITHUB_REF_NAME#v}
@@ -119,10 +119,12 @@ jobs:
           # Runner labels: repo variables RUNNER_X64 and RUNNER_ARM64 (docs/release.md), or GitHub's.
           - arch: x86_64
             runner: ${{ vars.RUNNER_X64 || 'ubuntu-latest' }}
-          # Off: Qt's aarch64 build of 6.12 needs glibc 2.38, and the build image is Ubuntu 22.04
-          # (glibc 2.35). It needs an Ubuntu 24.04 build image for aarch64 first (docs/release.md).
-          # - arch: aarch64
-          #   runner: ${{ vars.RUNNER_ARM64 || 'ubuntu-22.04-arm' }}
+            base: ubuntu:22.04
+          # Qt's aarch64 build of 6.12 needs glibc 2.38: the aarch64 image is Ubuntu 24.04
+          # (docs/release.md). A beta: no smoke check.
+          - arch: aarch64
+            runner: ${{ vars.RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
+            base: ubuntu:24.04
     name: build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -162,7 +164,7 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hyperbox-build:$qt-${{ matrix.arch }}-$hash"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           if ! docker pull -q "$image"; then
-            docker build -t "$image" packaging/appimage
+            docker build --build-arg BASE=${{ matrix.base }} -t "$image" packaging/appimage
             docker push -q "$image"
           fi
           docker tag "$image" hyperbox-appimage
@@ -195,7 +197,9 @@ jobs:
             hyperbox-appimage bash -c "packaging/appimage/build.sh && sccache --show-stats"
           # The container wrote as root; rust-cache saves as the runner's user.
           sudo chown -R "$(id -u):$(id -g)" target dist ~/.cargo
+      # aarch64 is a beta, built only (the owner, 2026-12-17).
       - name: Smoke check on Ubuntu 24.04
+        if: matrix.arch == 'x86_64'
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 \
             /p/appimage/smoke.sh "/dist/appimage/Hyperbox-$VERSION-linux-${{ matrix.arch }}.AppImage"

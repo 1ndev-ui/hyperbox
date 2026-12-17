@@ -1,6 +1,6 @@
 # Install
 
-Hyperbox runs on Linux (x86_64; aarch64 later), on macOS (Apple silicon and Intel, macOS 15 and later) and on Windows (x64, Windows 10 version 1903 and later; ARM64 in beta). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64; aarch64 in beta), on macOS (Apple silicon and Intel, macOS 15 and later) and on Windows (x64, Windows 10 version 1903 and later; ARM64 in beta). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
 ## One line (Linux and macOS)
 
@@ -10,8 +10,8 @@ curl -fsSL https://hyperbox.email/install.sh | sh
 
 The installer (`packaging/install.sh`, attached to each release; `hyperbox.email/install.sh` sends you to the latest one) does these steps for your user. It never uses `sudo` without asking you, and does not run as root.
 
-1. It finds your system and architecture. On a Mac it installs the DMG's app (see **macOS**). On a Mac it takes the build of the Mac's hardware (Apple silicon or Intel), also from a Terminal that runs under Rosetta. It stops with a clear message on aarch64 Linux (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
-2. It downloads `SHA256SUMS` and the release's AppImage (`Hyperbox-X.Y.Z-linux-x86_64.AppImage`: each release file names its version, and the installer shows it), and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
+1. It finds your system and architecture. On a Mac it installs the DMG's app (see **macOS**). On a Mac it takes the build of the Mac's hardware (Apple silicon or Intel), also from a Terminal that runs under Rosetta. It stops with a clear message on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it; aarch64 needs glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40 and later).
+2. It downloads `SHA256SUMS` and the release's AppImage (`Hyperbox-X.Y.Z-linux-x86_64.AppImage`, or `linux-aarch64` on ARM: each release file names its version, and the installer shows it), and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
 3. It installs the AppImage as `~/Applications/Hyperbox.AppImage` (the usual place for AppImages, a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it. An AppImage that an older installer put in `~/.local/share/hyperbox` moves there. The installer looks only at that file: an older one is updated, the same one repaired, a newer one (an older `--version`) left as it is. It does not look for AppImages in other places: those are yours. An AppImage that you start from any folder adds that path to your launcher.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImages of 0.1.0 and 0.1.1 do not have `--register`; with them, the first start does this.)
 5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`).
@@ -67,7 +67,7 @@ The package holds the same files as the AppImage, with its own Qt, in `/opt/hype
 
 ## AppImage by hand (Ubuntu, Debian, Fedora and others)
 
-1. Download `Hyperbox-X.Y.Z-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases). The file name gives the version.
+1. Download `Hyperbox-X.Y.Z-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases) (`linux-aarch64` on an ARM machine: beta). The file name gives the version.
 2. Put it in a folder that stays, for example `~/Applications`, as `Hyperbox.AppImage`, and make it executable. The app updates this file in place and keeps its name, so a name with a version would soon be wrong:
 
    ```sh

@@ -43,7 +43,7 @@
 curl -fsSL https://hyperbox.email/install.sh | sh
 ```
 
-<sub>Linux x86_64 · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: the installer below</sub>
+<sub>Linux x86_64 and aarch64 (beta) · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: the installer below</sub>
 
 <details>
 <summary><b>Arch Linux</b></summary>
@@ -61,7 +61,7 @@ pacman updates it.
 <summary><b>AppImage</b> · Ubuntu, Debian, Fedora and others</summary>
 <br>
 
-1. Download the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases).
+1. Download the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases) (`linux-aarch64` on an ARM machine: beta, Ubuntu 24.04 or later).
 2. Make it executable and start it once:
 
    ```sh

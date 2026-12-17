@@ -74,6 +74,18 @@ QtObject {
         return "\u200e\u2068" + base + "\u2069" + (dot > 0 ? text.slice(dot) : "")
     }
 
+    // A local path as a `file:` URL, and back. A Windows path (`C:\x\a b.png`) becomes
+    // `file:///C:/x/a%20b.png`; a plain "file://" + path breaks on a drive letter and escapes.
+    function fileUrl(path) {
+        let text = String(path)
+        if (/^[A-Za-z]:[\\/]/.test(text)) text = "/" + text.replace(/\\/g, "/")
+        return "file://" + text.split("/").map(p => encodeURIComponent(p).replace(/%3A/g, ":")).join("/")
+    }
+    function filePath(url) {
+        const path = decodeURIComponent(String(url).replace(/^file:\/\//, ""))
+        return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path
+    }
+
     // A file size as "84 KB" (1 KB = 1024 bytes), with a no-break space before the unit.
     function size(bytes) {
         const units = ["B", "KB", "MB", "GB"]

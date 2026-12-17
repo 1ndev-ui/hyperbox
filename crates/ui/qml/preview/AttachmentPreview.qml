@@ -784,7 +784,7 @@ T.Popup {
             onPreviewRequested: i => {
                 const f = mail.files[i]
                 root.nested = { name: f.name, size: Format.size(f.size), kind: f.info.kind,
-                    source: "file://" + f.path.split("/").map(encodeURIComponent).join("/"),
+                    source: Format.fileUrl(f.path),
                     format: f.info.format, runsCode: f.info.kind === "program", damaged: f.info.damaged }
             }
         }

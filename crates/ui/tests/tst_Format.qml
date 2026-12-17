@@ -16,6 +16,14 @@ Item {
 
     Component.onCompleted: {
         check(Format.locale.name === "en_GB", "the capture tool sets the en_GB format locale")
+        const files = [
+            ["/run/a b/é#1.png", "file:///run/a%20b/%C3%A9%231.png", "a Unix path"],
+            ["C:\\Users\\me\\my logo.png", "file:///C:/Users/me/my%20logo.png", "a Windows path"],
+        ]
+        for (const [path, url, what] of files) {
+            check(Format.fileUrl(path) === url, what + " as a URL: " + Format.fileUrl(path))
+            check(Format.filePath(url) === path.replace(/\\/g, "/"), what + " back: " + Format.filePath(url))
+        }
         const cases = [
             [at(2026, 11, 10, 9, 41), "09:41", "today: the time"],
             [at(2026, 11, 10, 0, 0), "00:00", "today at midnight: the time"],

@@ -8,7 +8,7 @@ use super::*;
 use hyperbox_core::contract::model::{DraftAttachment, MessageMeta};
 use serde_json::Value;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// `Error::NotFound` for a pending original that left the Outbox before its copy is known.
@@ -46,7 +46,7 @@ pub(super) async fn message_file(s: &Service, meta: &MessageMeta) -> Result<Valu
             "name": name,
             "mimeType": "message/rfc822",
             "size": raw.len(),
-            "sourceUrl": file_url(&path.to_string_lossy()),
+            "sourceUrl": file_url(&path),
         }))
     })
     .await
@@ -82,7 +82,7 @@ fn entry(file: DraftAttachment, html: &str) -> std::io::Result<Value> {
         "name": file.name,
         "mimeType": file.mime_type,
         "size": file.data.len(),
-        "sourceUrl": file_url(&path.to_string_lossy()),
+        "sourceUrl": file_url(&path),
     });
     if let Some(id) = file.content_id.filter(|id| shown_inline(id, html)) {
         entry["contentId"] = json!(id);
@@ -99,17 +99,11 @@ fn shown_inline(id: &str, html: &str) -> bool {
         && html.contains(&format!("cid:{id}"))
 }
 
-/// A `file://` URL of a local path, as QML's file dialogs give.
-fn file_url(path: &str) -> String {
-    let mut url = String::from("file://");
-    for b in path.bytes() {
-        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
-            url.push(b as char);
-        } else {
-            url.push_str(&format!("%{b:02X}"));
-        }
-    }
-    url
+/// A `file:` URL of a local path, as QML's file dialogs give (`file:///C:/…` on Windows).
+fn file_url(path: &Path) -> String {
+    url::Url::from_file_path(path)
+        .map(String::from)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -122,7 +116,10 @@ mod tests {
         assert!(shown_inline("logo@example.com", html));
         assert!(!shown_inline("other@example.com", html));
         assert!(!shown_inline("bad id", "cid:bad id"));
-        assert_eq!(file_url("/run/a b/é.png"), "file:///run/a%20b/%C3%A9.png");
+        assert_eq!(
+            file_url(Path::new("/run/a b/é.png")),
+            "file:///run/a%20b/%C3%A9.png"
+        );
     }
 
     #[test]

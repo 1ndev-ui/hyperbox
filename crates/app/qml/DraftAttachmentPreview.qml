@@ -75,7 +75,7 @@ AttachmentPreview {
             delete root.downloaded[k]
             if (error && copy) {
                 error = ""
-                path = decodeURIComponent(copy.slice("file://".length))
+                path = Format.filePath(copy)
             }
             if (!calls.length) return
             if (!error && path) root.localCopies[k] = {path: path, url: desktop.localUrl(path)}

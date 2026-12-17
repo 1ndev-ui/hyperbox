@@ -2028,7 +2028,7 @@ Item {
             delete flow.imageRequests[key]
             const host = flow.hostWhere(s => s.draftId === draftId)
             if (error || !host) return
-            const url = "file://" + path
+            const url = Format.fileUrl(path)
             flow.editorOf(host).format.addImage(id, url)
             const file = (flow.stateOf(host).inlineFiles ?? []).find(f => f.contentId === id)
             if (file && !file.original) flow.pastedImages[id] = { sourceUrl: url, name: file.name }

@@ -25,13 +25,27 @@ use std::sync::Arc;
 
 use hyperbox_core::contract::model::Flags;
 use hyperbox_core::contract::source::{
-    Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, Priority, Progress,
-    PushKind, RemoteFolder, SyncCursor, TokenSource,
+    Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, PasswordSource, Priority,
+    Progress, PushKind, RemoteFolder, SyncCursor, TokenSource,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_net::Lane;
 
 pub use session::{Limits, Session};
+
+/// How the account signs in.
+#[derive(Clone)]
+pub enum SignIn {
+    /// An OAuth access token (Fastmail).
+    Bearer(Arc<dyn TokenSource>),
+    /// HTTP Basic with the user name and the account's password or app password (RFC 8620
+    /// §1.1 leaves the scheme to the server; self-hosted servers such as Stalwart and Cyrus
+    /// take Basic).
+    Password {
+        user: String,
+        password: Arc<dyn PasswordSource>,
+    },
+}
 
 /// One JMAP account.
 pub struct Jmap {
@@ -45,24 +59,21 @@ impl Jmap {
     /// `session`: the HTTPS URL of the session resource. `hosts`: the only hosts the token may
     /// go to, from the provider profile (Fastmail: the API host and the download host); with
     /// none, only the host of `session`. A `session` off these hosts is `Invalid`.
-    pub fn new(token: Arc<dyn TokenSource>, session: &str, hosts: &[&str]) -> Result<Self> {
-        Ok(Self::with_api(api::Api::new(token, session, hosts, None)?))
+    pub fn new(sign_in: SignIn, session: &str, hosts: &[&str]) -> Result<Self> {
+        Ok(Self::with_api(api::Api::new(
+            sign_in, session, hosts, None,
+        )?))
     }
 
     /// For a test fake (feature `fake`): every request goes to `origin`, also over plain
     /// HTTP. Every check of the session still uses `session` and `hosts`, so the fake writes
     /// its URLs on those hosts.
     #[cfg(feature = "fake")]
-    pub fn routed(
-        token: Arc<dyn TokenSource>,
-        session: &str,
-        hosts: &[&str],
-        origin: &str,
-    ) -> Result<Self> {
+    pub fn routed(sign_in: SignIn, session: &str, hosts: &[&str], origin: &str) -> Result<Self> {
         let origin = reqwest::Url::parse(origin)
             .map_err(|_| hyperbox_core::contract::Error::Invalid("bad fake JMAP address".into()))?;
         Ok(Self::with_api(api::Api::new(
-            token,
+            sign_in,
             session,
             hosts,
             Some(origin),

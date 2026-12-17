@@ -1,17 +1,29 @@
 //! `hyperbox-jmap` against the fake JMAP server (`hyperbox_conformance::jmap`). Nothing here
 //! contacts a real server.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use hyperbox_conformance::gmail::FakeToken;
-use hyperbox_conformance::jmap::{self, ACCOUNT, FakeJmap, Fault, HOST, SESSION, TOKEN, mailbox};
-use hyperbox_core::contract::Error;
+use hyperbox_conformance::jmap::{
+    self, ACCOUNT, FakeJmap, Fault, HOST, PASSWORD, SESSION, TOKEN, USER, mailbox,
+};
 use hyperbox_core::contract::model::FolderRole;
-use hyperbox_jmap::{Jmap, Limits};
+use hyperbox_core::contract::source::PasswordSource;
+use hyperbox_core::contract::{BoxFuture, Error, Result};
+use hyperbox_jmap::{Jmap, Limits, SignIn};
 use serde_json::{Value, json};
 
 mod sync;
 
 fn client(fake: &FakeJmap) -> Jmap {
-    Jmap::routed(FakeToken::new(TOKEN), SESSION, &[], &fake.uri()).unwrap()
+    Jmap::routed(
+        SignIn::Bearer(FakeToken::new(TOKEN)),
+        SESSION,
+        &[],
+        &fake.uri(),
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -107,7 +119,13 @@ async fn pinned_hosts_allow_the_providers_other_hosts_and_nothing_else() {
     let download = "https://download.example.com/jmap/download/{accountId}/{blobId}/{name}";
     fake.state().session["downloadUrl"] = json!(download);
     let pins = [HOST, "download.example.com"];
-    let jmap = Jmap::routed(FakeToken::new(TOKEN), SESSION, &pins, &fake.uri()).unwrap();
+    let jmap = Jmap::routed(
+        SignIn::Bearer(FakeToken::new(TOKEN)),
+        SESSION,
+        &pins,
+        &fake.uri(),
+    )
+    .unwrap();
     assert_eq!(jmap.connect().await.unwrap().download, download);
     // Without the pin, the session's own host only.
     assert!(matches!(
@@ -116,7 +134,7 @@ async fn pinned_hosts_allow_the_providers_other_hosts_and_nothing_else() {
     ));
     // A session URL off the pins is never asked.
     let off = Jmap::routed(
-        FakeToken::new(TOKEN),
+        SignIn::Bearer(FakeToken::new(TOKEN)),
         SESSION,
         &["api.example.com"],
         &fake.uri(),
@@ -124,7 +142,7 @@ async fn pinned_hosts_allow_the_providers_other_hosts_and_nothing_else() {
     assert!(matches!(off, Err(Error::Invalid(_))));
     for bad in ["http://jmap.example.com/jmap/session", "not a url"] {
         assert!(matches!(
-            Jmap::new(FakeToken::new(TOKEN), bad, &[]),
+            Jmap::new(SignIn::Bearer(FakeToken::new(TOKEN)), bad, &[]),
             Err(Error::Invalid(_))
         ));
     }
@@ -308,18 +326,62 @@ async fn http_failures_map_to_the_contract_kinds() {
     }
 }
 
+/// Counts its reads: a password sign-in reads the password for each request.
+struct Reads(&'static str, AtomicUsize);
+
+impl PasswordSource for Reads {
+    fn password(&self) -> BoxFuture<'_, Result<String>> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ok(self.0.to_owned()) })
+    }
+}
+
+fn password(fake: &FakeJmap, secret: &'static str) -> (Jmap, Arc<Reads>) {
+    let reads = Arc::new(Reads(secret, AtomicUsize::new(0)));
+    let sign_in = SignIn::Password {
+        user: USER.into(),
+        password: reads.clone(),
+    };
+    (
+        Jmap::routed(sign_in, SESSION, &[], &fake.uri()).unwrap(),
+        reads,
+    )
+}
+
+#[tokio::test]
+async fn a_password_signs_in_with_basic_and_is_read_for_each_request() {
+    let fake = FakeJmap::start().await;
+    let (jmap, reads) = password(&fake, PASSWORD);
+    jmap.connect().await.unwrap();
+    jmap.folders().await.unwrap();
+    let requests = {
+        let state = fake.state();
+        state.session_reads + state.requests.len()
+    };
+    assert_eq!(reads.1.load(Ordering::SeqCst), requests);
+}
+
+#[tokio::test]
+async fn a_refused_password_is_auth_at_once() {
+    let fake = FakeJmap::start().await;
+    let (jmap, reads) = password(&fake, "wrong-password");
+    assert!(matches!(jmap.connect().await, Err(Error::Auth(_))));
+    // No second try: a new read gives the same password.
+    assert_eq!(reads.1.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn a_refused_token_is_refreshed_once() {
     let fake = FakeJmap::start().await;
     // The first token is refused; the refresh gives the good one.
     let token = FakeToken::rotating(&["old-token", TOKEN]);
-    let jmap = Jmap::routed(token.clone(), SESSION, &[], &fake.uri()).unwrap();
+    let jmap = Jmap::routed(SignIn::Bearer(token.clone()), SESSION, &[], &fake.uri()).unwrap();
     jmap.connect().await.unwrap();
     assert_eq!(token.invalidated(), ["old-token"]);
 
     // A second 401 is `Auth`, and nothing more is asked.
     let token = FakeToken::new("bad-token");
-    let jmap = Jmap::routed(token.clone(), SESSION, &[], &fake.uri()).unwrap();
+    let jmap = Jmap::routed(SignIn::Bearer(token.clone()), SESSION, &[], &fake.uri()).unwrap();
     assert!(matches!(jmap.folders().await, Err(Error::Auth(_))));
     assert_eq!(fake.state().session_reads, 1);
 }
@@ -356,7 +418,7 @@ async fn a_server_that_cannot_be_reached_is_offline() {
         listener.local_addr().unwrap().port()
     };
     let jmap = Jmap::routed(
-        FakeToken::new(TOKEN),
+        SignIn::Bearer(FakeToken::new(TOKEN)),
         SESSION,
         &[],
         &format!("http://127.0.0.1:{port}"),

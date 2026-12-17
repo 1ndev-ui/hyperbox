@@ -22,12 +22,14 @@
 //!   server forgot ([`JmapState::forgot_before`]), a clamped query limit
 //!   ([`JmapState::max_query`]), a download that redirects ([`JmapState::download_redirect`]).
 //!
-//! A request without `Authorization: Bearer` [`TOKEN`] gets a 401. Every address is
-//! example.com and the token is a test value.
+//! A request without `Authorization: Bearer` [`TOKEN`] or Basic [`USER`] and [`PASSWORD`] gets
+//! a 401. Every address is example.com and the secrets are test values.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -37,6 +39,9 @@ pub const HOST: &str = "jmap.example.com";
 pub const SESSION: &str = "https://jmap.example.com/jmap/session";
 /// The access token the fake takes.
 pub const TOKEN: &str = "fake-jmap-token";
+/// The user name and the password the fake takes over HTTP Basic.
+pub const USER: &str = "ada@example.com";
+pub const PASSWORD: &str = "fake-jmap-password";
 /// The primary mail account.
 pub const ACCOUNT: &str = "u1a2b3c4";
 
@@ -296,11 +301,12 @@ struct Responder(Arc<Mutex<JmapState>>);
 impl Respond for Responder {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let mut state = self.0.lock().unwrap();
-        let bearer = request
+        let auth = request
             .headers
             .get("authorization")
             .and_then(|v| v.to_str().ok());
-        if bearer != Some(&format!("Bearer {TOKEN}")) {
+        let basic = format!("Basic {}", BASE64.encode(format!("{USER}:{PASSWORD}")));
+        if auth != Some(&format!("Bearer {TOKEN}")) && auth != Some(&basic) {
             return ResponseTemplate::new(401);
         }
         if let Some(fault) = state.faults.pop_front() {

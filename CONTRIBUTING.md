@@ -79,6 +79,14 @@ python3 tools/hb.py run --fresh             # first-run setup, in a temp folder 
 
 QML changes need no build: run the command again. Only Rust changes need a build. QML tests, captures and `hb.py run` use a private D-Bus session, so they never meet a Hyperbox that runs on your desktop.
 
+The JMAP backend also has tests against a real server: Stalwart in Docker, with two test accounts and fixture mail. Without the server they do nothing.
+
+```sh
+eval "$(python3 tools/jmap_server.py up)"   # a fresh server, about 2 s; prints the test environment
+python3 tools/hb.py test hyperbox-jmap stalwart
+python3 tools/jmap_server.py down
+```
+
 The README film and screenshots come from capture drivers, so they stay true to the app:
 
 ```sh

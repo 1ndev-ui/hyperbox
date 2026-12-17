@@ -1,20 +1,27 @@
-# The AppImage build environment: Ubuntu 22.04 (glibc 2.35), so the AppImage runs on Ubuntu 22.04
-# and later, Debian 12, Fedora and current Arch. Qt comes from Qt's own builds (aqtinstall): no
-# Ubuntu release has Qt 6.12. Qt 6.12.0, not 6.12.1: Qt has no 6.12.1 WebEngine build yet.
+# The AppImage build environment. x86_64: Ubuntu 22.04 (glibc 2.35), so the AppImage runs on Ubuntu
+# 22.04 and later, Debian 12, Fedora and current Arch. aarch64: Ubuntu 24.04 (BASE; glibc 2.39), as
+# Qt's aarch64 build of 6.12 needs glibc 2.38: that AppImage runs on Ubuntu 24.04, Debian 13,
+# Fedora 40 and later. Qt comes from Qt's own builds (aqtinstall): no Ubuntu release has Qt 6.12.
+# Qt 6.12.0, not 6.12.1: Qt has no 6.12.1 WebEngine build yet.
 # One image for each architecture (x86_64, aarch64), built on a machine of that architecture.
 # Build: docker build -t hyperbox-appimage packaging/appimage
-FROM ubuntu:22.04
+#        (aarch64: --build-arg BASE=ubuntu:24.04)
+ARG BASE=ubuntu:22.04
+FROM ${BASE}
 ARG QT_VERSION=6.12.0
 # Docker sets it: amd64 or arm64.
 ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive
 # Build tools and headers, then the libraries that Qt's plugins and WebEngine load: linuxdeploy
-# reads each one's dependencies and copies them, so they must be on this system.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# reads each one's dependencies and copies them, so they must be on this system. Ubuntu 24.04 calls
+# libasound2 libasound2t64.
+RUN apt-get update \
+  && asound=$(apt-cache show libasound2t64 >/dev/null 2>&1 && echo libasound2t64 || echo libasound2) \
+  && apt-get install -y --no-install-recommends "$asound" \
       build-essential pkg-config curl ca-certificates git file python3 python3-venv \
       libicu-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev \
       libfreetype6-dev libdbus-1-3 libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 \
-      libxtst6 libxkbfile1 libasound2 libdrm2 libgbm1 libxshmfence1 libxkbcommon-x11-0 \
+      libxtst6 libxkbfile1 libdrm2 libgbm1 libxshmfence1 libxkbcommon-x11-0 \
       libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
       libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-glx0 libxcb-xfixes0 \
       libxcb-sync1 libxcb-util1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \

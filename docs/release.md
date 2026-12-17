@@ -1,6 +1,6 @@
 # Make a release
 
-The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it tags the next version, builds Hyperbox once for each architecture, each on a native runner (Linux x86_64 and macOS arm64 now; Linux aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
+The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it tags the next version, builds Hyperbox once for each architecture, each on a native runner (Linux x86_64 and aarch64, macOS arm64 and x86_64, Windows x64 and ARM64). Each Linux build job runs **one** cargo build in an Ubuntu 22.04 container (24.04 for aarch64, see below) with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
 
 | File | For |
 | --- | --- |
@@ -145,9 +145,9 @@ If a build fails after `prepare` pushed the tag, the tag and the draft stay (a d
 
 Nothing remains by hand: the `aur` job updates the AUR package `hyperbox-bin` after `publish` (below). A release is one click.
 
-## aarch64 (off)
+## aarch64 (beta)
 
-The matrix has an aarch64 entry, commented out. Qt's aarch64 build of 6.12 (from aqtinstall) needs glibc 2.38, and the build image is Ubuntu 22.04 (glibc 2.35): qmake does not start there (seen in the first dry run, 2026-11-29). To turn it on: give the Dockerfile an Ubuntu 24.04 base for arm64 (its package names differ, for example `libasound2t64`), then remove the `#` from the two matrix lines. An aarch64 AppImage then needs Ubuntu 24.04, Debian 13 or later. The scripts, the channels (`linux-aarch64`) and the PKGBUILD already handle it.
+The aarch64 entry of the matrix builds on GitHub's free ARM runner (`ubuntu-24.04-arm`, or `RUNNER_ARM64`). Qt's aarch64 build of 6.12 (from aqtinstall) needs glibc 2.38, and qmake does not start on Ubuntu 22.04 (glibc 2.35; seen in the first dry run, 2026-11-29), so its build image is Ubuntu 24.04 (the Dockerfile's `BASE`; it installs `libasound2t64` where 22.04 has `libasound2`). The aarch64 AppImage needs glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40 or later (`install.sh` checks it). It is a beta: built only, with no smoke check and no run on an ARM machine yet (the owner, 2026-12-17). The channel is `linux-aarch64`; the AUR package takes its tarball (`publish.sh`).
 
 ## Runners and caches
 

@@ -28,8 +28,9 @@ REPO="daedlock/hyperbox"
 APP_ID="email.hyperbox.Hyperbox"
 # The first version whose AppImage has `--register`. An older one starts the whole app with it.
 REGISTER_SINCE="0.1.2"
-# The AppImage is built on Ubuntu 22.04.
+# The AppImage is built on Ubuntu 22.04 (x86_64) and Ubuntu 24.04 (aarch64: Qt's build needs it).
 GLIBC_MIN="2.35"
+GLIBC_MIN_AARCH64="2.39"
 # The line that the app writes in a desktop entry it owns (crates/app/src/appimage.rs).
 MARKER="X-Hyperbox-AppImage=true"
 
@@ -688,7 +689,7 @@ main() {
     case "$(uname -m)" in
         x86_64 | amd64) arch=x86_64 ;;
         aarch64 | arm64) arch=aarch64 ;;
-        *) err "Hyperbox has no build for $(uname -m)." "It runs on x86_64 Linux and on Macs. Tell us what you use: https://github.com/$REPO/issues" ;;
+        *) err "Hyperbox has no build for $(uname -m)." "It runs on x86_64 and aarch64 Linux and on Macs. Tell us what you use: https://github.com/$REPO/issues" ;;
     esac
     # A shell under Rosetta says x86_64 on Apple silicon: the hardware gets the native build.
     if [ "$os" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
@@ -880,10 +881,7 @@ macos_uninstall() {
 }
 
 linux_main() {
-    if [ "$arch" != x86_64 ]; then
-        err "Hyperbox for ARM Linux (aarch64) is not out yet; it is coming." \
-            "Follow the releases: https://github.com/$REPO/releases"
-    fi
+    [ "$arch" = x86_64 ] || GLIBC_MIN=$GLIBC_MIN_AARCH64
     data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
     config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
     install_dir=$(dir_path HYPERBOX_INSTALL_DIR "${HYPERBOX_INSTALL_DIR:-$HOME/Applications}") || exit 1

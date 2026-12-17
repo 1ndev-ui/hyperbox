@@ -448,8 +448,8 @@ jobs:
           if-no-files-found: error
 
   # Windows, built on Linux (docs/adr/0028): the cross toolchain of packaging/windows/cross-setup.sh,
-  # then packaging/windows/build.sh makes Setup.exe and the update packages, signed when the
-  # "release" environment has a certificate.
+  # then packaging/windows/build.sh makes Setup.exe, the portable zip and the update packages,
+  # signed when the "release" environment has a certificate.
   build-windows:
     needs: prepare
     name: build (windows-x86_64)
@@ -464,6 +464,11 @@ jobs:
       HYPERBOX_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_SECRET }}
       HYPERBOX_MICROSOFT_CLIENT_ID: ${{ secrets.HYPERBOX_MICROSOFT_CLIENT_ID }}
       HYPERBOX_LOGO_DEV_TOKEN: ${{ secrets.HYPERBOX_LOGO_DEV_TOKEN }}
+      # sccache keeps compiled Rust and the clang-cl C++ in the GitHub Actions cache, as in the
+      # Linux build: a cold compile took 27 min (2026-12-17).
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_BUILD_RUSTC_WRAPPER: sccache
+      RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -473,6 +478,16 @@ jobs:
         with:
           key: windows-x86_64
           cache-targets: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.21.0"
+      # cargo-xwin's MSVC CRT and Windows SDK: the download from Microsoft took 15 min
+      # (2026-12-17). A new key downloads them again.
+      - name: MSVC CRT and Windows SDK (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-1
       # The build tools (moc, rcc, qmlcachegen, qsb) come from the Linux Qt of the same version.
       - name: Qt for Linux (the build tools)
         uses: jurplel/install-qt-action@v4
@@ -526,7 +541,7 @@ jobs:
         env:
           HYPERBOX_VERSION: ${{ needs.prepare.outputs.version }}
           PREVIOUS_RELEASES: https://github.com/${{ github.repository }}
-        run: CROSS="$HOME/qt-win" packaging/windows/build.sh
+        run: CROSS="$HOME/qt-win" packaging/windows/build.sh && sccache --show-stats
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/windows.pfx" "$RUNNER_TEMP/windows.pfx.password"
@@ -535,7 +550,6 @@ jobs:
           mkdir files
           for f in dist/windows/*; do
             case "$(basename "$f")" in
-              *-Portable.zip) continue ;;
               *.nupkg) [[ "$(basename "$f")" == Hyperbox-"$VERSION"-* ]] || continue ;;
             esac
             cp "$f" files/

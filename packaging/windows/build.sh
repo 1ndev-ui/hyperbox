@@ -6,6 +6,9 @@
 #                                             person only (no administrator), with the Microsoft
 #                                             C++ runtime when the PC lacks it, and a Start menu
 #                                             and desktop shortcut
+#   dist/windows/Hyperbox-<version>-windows-x86_64-Portable.zip
+#                                             the same app with no install: unzip and start
+#                                             Hyperbox.exe; it updates itself in its folder
 #   dist/windows/Hyperbox-*-windows-x86_64-full.nupkg, releases.windows-x86_64.json, assets…
 #                                             the app's own updates (Velopack), as on Linux and macOS
 # Needs: the cross toolchain (packaging/windows/cross-setup.sh; CROSS names its prefix, default
@@ -35,7 +38,8 @@ mkdir -p dist/symbols
 cp "$target/hyperbox.pdb" dist/symbols/
 
 work=$(mktemp -d)
-python3 packaging/windows/deploy.py "$target/hyperbox.exe" "$cross/msvc2022_64" "$work/Hyperbox"
+python3 packaging/windows/deploy.py "$target/hyperbox.exe" "$cross/msvc2022_64" "$work/Hyperbox" \
+  "$cross/vc-runtime"
 
 mkdir -p "$out"
 # vpk adds its updater (Update.exe) and makes the installer, the portable zip, the full package,
@@ -58,5 +62,6 @@ vpk "[win]" pack --yes --packId Hyperbox --packTitle Hyperbox --packAuthors Hype
   ${sign_args[@]+"${sign_args[@]}"}
 # Every file people download names its version (owner, 2026-12-05).
 mv -f "$out/Hyperbox-$channel-Setup.exe" "$out/Hyperbox-$version-$channel-Setup.exe"
+mv -f "$out/Hyperbox-$channel-Portable.zip" "$out/Hyperbox-$version-$channel-Portable.zip"
 rm -rf "$work"
 echo "built $out/Hyperbox-$version-$channel-Setup.exe"

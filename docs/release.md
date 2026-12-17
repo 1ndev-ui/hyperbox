@@ -274,10 +274,11 @@ Intel Macs: the matrix takes a second entry (`arch: x86_64`, a `macos-15-intel` 
 
 ## Windows
 
-The Windows release builds on Linux (docs/adr/0028); no Windows machine is necessary. The release workflow's `build-windows` job runs it on an `ubuntu-latest` runner (Qt for Linux for the tools, `packaging/windows/cross-setup.sh` for Qt for Windows, cached between runs). `packaging/windows/build.sh` makes, in `dist/windows/`:
+The Windows release builds on Linux (docs/adr/0028); no Windows machine is necessary. The release workflow's `build-windows` job runs it on an `ubuntu-latest` runner (Qt for Linux for the tools, `packaging/windows/cross-setup.sh` for Qt for Windows, cached between runs). sccache keeps the compiled Rust and C++ in the GitHub Actions cache, and the job caches cargo-xwin's MSVC CRT and Windows SDK (`~/.cache/cargo-xwin`): without the two caches the job took 44 min (a 15 min download from Microsoft and a 27 min compile). `packaging/windows/build.sh` makes, in `dist/windows/`:
 
 - `Hyperbox-<version>-windows-x86_64-Setup.exe`: the installer. It installs for the person only (`%LocalAppData%\Hyperbox`, no administrator), installs the Microsoft C++ runtime when the PC lacks it, and adds a Start menu and a desktop shortcut.
-- The portable zip, the full package and `releases.windows-x86_64.json`: the app's own updates (Velopack), as on Linux and macOS. The channel is `windows-x86_64`.
+- `Hyperbox-<version>-windows-x86_64-Portable.zip`: the same app with no install. Unzip it anywhere and start `Hyperbox.exe`; it updates itself in its folder. The Microsoft C++ runtime DLLs are in the app folder (`packaging/windows/vc-runtime.py`, from Visual Studio's CRT redist), so it starts on a PC that does not have the runtime. The mail and settings are in the same place as for an installed Hyperbox.
+- The full package and `releases.windows-x86_64.json`: the app's own updates (Velopack), as on Linux and macOS. The channel is `windows-x86_64`.
 - `dist/symbols/hyperbox.pdb`: the line tables, for the symbol upload.
 
 **On a Linux machine by hand** (agent-env has it all): `clang`, `lld` and LLVM's tools (`apt install clang lld llvm`), `7z`, Rust from rustup, the .NET 10 SDK and `dotnet tool install -g vpk --version 1.3.39-g8d2844f`, then once `packaging/windows/cross-setup.sh ~/Qt/6.12.0/gcc_64` (the Linux Qt of the same version; it makes `~/qt-win`: Qt for Windows, `qmake-cross`, `env.sh`), then `HYPERBOX_VERSION=0.0.1-dev packaging/windows/build.sh`. A debug build for a quick look: `source ~/qt-win/env.sh && cargo xwin build --target x86_64-pc-windows-msvc -p hyperbox --bin hyperbox`, then `packaging/windows/deploy.py target/x86_64-pc-windows-msvc/debug/hyperbox.exe ~/qt-win/msvc2022_64 <folder>`, and copy the folder to the PC.

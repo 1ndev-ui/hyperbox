@@ -89,6 +89,8 @@ ColumnLayout {
         held = null
         following = true
         place()
+        // The bar shows how long the thread is (it stays hidden when the thread fits).
+        bar.peek()
     }
     // The page stays where the person is: it holds the item at the top of the pane, so cards
     // made above it later (the older cards of a long thread) do not push the page down.

@@ -7,7 +7,8 @@ import Hyperbox.Ui
 // demo's "Q4 offsite" thread (26 messages, in Gmail's Travel folder) in the whole app. The out file's name
 // picks the scenario, and the driver saves its stills and motion frames next to it:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/LongThread.qml /tmp/lt/<scenario>.png 1280 800 dark
-// Scenarios: states (folded, hover, focus, pressed, step, all; a frame each), step (Show 10 more),
+// Scenarios: states (folded, hover, focus, pressed, step, all; a frame each), scrollbar (peek, rest,
+// near, hot), step (Show 10 more),
 // last and lastmouse (the step that empties the fold, by Enter and by a click on the chevron: the
 // crossfade, over duration-base), showall (Show all), bottom (a fold in the reader's bottom 64 px;
 // run it at 1280 × 240). Motion frames run at 1/8 speed, so each grab lands at its point of the
@@ -153,6 +154,17 @@ Item {
                 { wait: Theme.timing.delayTooltip + 300, run: () => save(test.Window.window.contentItem, "after") },
             ]),
             showall: [{ run: () => Theme.motionScale = slow }].concat(motion(() => click(showAll()))),
+            // The reader's scroll bar: its peek when the thread opens, the pointer near the
+            // reader's right edge, then on the bar (its thumb widens).
+            scrollbar: [
+                { run: () => save(test.Window.window.contentItem, "peek") },
+                { run: () => { fold().forceActiveFocus(Qt.TabFocusReason); input.keyClick(Qt.Key_Return, Qt.ShiftModifier, -1) } },
+                { wait: 1600, run: () => save(test.Window.window.contentItem, "rest") },
+                { run: () => { const r = shell.readerPane; input.mouseMove(r, r.width - 24, r.height / 2, -1, Qt.NoButton, Qt.NoModifier) } },
+                { wait: 300, run: () => save(test.Window.window.contentItem, "near") },
+                { run: () => { const r = shell.readerPane; input.mouseMove(r, r.width - 5, r.height / 2, -1, Qt.NoButton, Qt.NoModifier) } },
+                { wait: 300, run: () => save(test.Window.window.contentItem, "hot") },
+            ],
             bottom: [
                 // The first message opens, so the page is taller than the reader; then the page
                 // scrolls until the fold's top is 50 px above the reader's bottom.

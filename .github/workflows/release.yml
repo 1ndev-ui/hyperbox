@@ -473,11 +473,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The self-hosted runner keeps the target folder (outside the checkout, which the checkout
-      # cleans) and sccache's local cache between runs, as the Mac mini does.
+      # cleans) and sccache's local cache between runs, as the Mac mini does. Its sccache server
+      # has a port of its own: on the default port, a server that another user (root) started
+      # would compile the job's code as that user.
       - name: The self-hosted runner's caches
         if: runner.environment == 'self-hosted'
         run: |
           echo "SCCACHE_GHA_ENABLED=false" >> "$GITHUB_ENV"
+          echo "SCCACHE_SERVER_PORT=4237" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$HOME/hyperbox-target/windows-qt-6.12.0" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -506,6 +509,8 @@ jobs:
           arch: linux_gcc_64
           modules: qtshadertools
           cache: true
+          # Qt's system libraries come with apt and sudo; the self-hosted runner has them and no sudo.
+          install-deps: ${{ runner.environment == 'github-hosted' }}
       - name: Tools
         run: |
           # The self-hosted runner has them and no sudo.

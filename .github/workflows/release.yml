@@ -482,6 +482,9 @@ jobs:
           echo "SCCACHE_GHA_ENABLED=false" >> "$GITHUB_ENV"
           echo "SCCACHE_SERVER_PORT=4237" >> "$GITHUB_ENV"
           echo "SCCACHE_CACHE_SIZE=10G" >> "$GITHUB_ENV"
+          # vpk's work folder (/tmp/velopack) and mktemp go in the job's temp folder: another user's
+          # /tmp/velopack stopped the pack, and the runner cleans its temp folder after each job.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           # The disk is shared with other work: the target folder of another Qt version goes, and
           # this one goes when it grows past 30 GB (cargo keeps every old build) or when the disk
           # has less than 40 GB free. sccache then fills it again in a few minutes.

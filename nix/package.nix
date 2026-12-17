@@ -83,6 +83,11 @@ rustPlatform.buildRustPackage {
 
   env = {
     HYPERBOX_VERSION = version;
+    # The Microsoft sign-in client of the release builds (crates/auth/build.rs): an application
+    # ID, public by design (a public client with no secret). The Google client has a secret, and
+    # secrets stay out of the repo (OWASP ASVS), so Gmail here signs in with the person's own
+    # client (docs/install.md, "Nix").
+    HYPERBOX_MICROSOFT_CLIENT_ID = "68589adb-2028-4f73-8ea5-a3f38cf4715e";
     HYPERBOX_UPDATE_EXPLANATION = "Hyperbox came from Nix. Update it with Nix: nix profile upgrade, or update your flake inputs.";
     # .cargo/config.toml names sccache for local builds.
     RUSTC_WRAPPER = "";

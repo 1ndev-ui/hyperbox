@@ -76,6 +76,15 @@ pub const KEYS: &[Key] = &[
         about: "Reduced stops movement; system follows the desktop.",
     },
     Key {
+        name: "smooth_scrolling",
+        needs: Action::Appearance,
+        category: "appearance",
+        stored: "smoothScrolling",
+        kind: Kind::Bool,
+        default: "true",
+        about: "A mouse wheel step glides; off moves it at once.",
+    },
+    Key {
         name: "theme",
         needs: Action::Appearance,
         category: "appearance",

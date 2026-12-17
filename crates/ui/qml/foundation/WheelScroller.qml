@@ -8,6 +8,8 @@ import Hyperbox.Ui
 //   fingers that stop before they lift do not glide;
 // - a mouse wheel moves one step per notch (GTK's step: the view height to the power 2/3, scaled
 //   by the desktop's wheel lines), eased over duration-fast; more notches extend the same move;
+//   with Smooth scrolling off (`Theme.smoothScrolling`), each notch and reading key moves at once,
+//   as in a browser with its smooth scrolling off; the touchpad does not change;
 // - reduced motion: no easing and no glide;
 // - `overscroll`, on a platform whose scroll views are `elastic` (macOS; GNOME and KDE stop at the
 //   edge): a touchpad past the start or the end moves the content on with resistance, as AppKit's
@@ -244,7 +246,7 @@ Item {
     function scrollBy(dy) {
         glide.stop()
         home.stop()
-        if (Theme.motionScale === 0) {
+        if (Theme.motionScale === 0 || !Theme.smoothScrolling) {
             step.stop()
             moveBy(dy)
             return

@@ -164,6 +164,24 @@ Item {
                 scroller.scrollToStart()
                 check(view.contentY === 0, `reduced motion jumps to the top, got ${view.contentY}`)
             } },
+            { what: "a notch with smooth scrolling off", then: () => {
+                Theme.motionScale = 1
+                Theme.smoothScrolling = false
+                view.contentY = 0
+                input.mouseWheel(root, 300, 300, 0, -120)
+                check(Math.abs(view.contentY - root.notch) < 0.5, `the notch moves at once, got ${view.contentY}`)
+                view.contentY = 0
+                finger(0, Qt.ScrollBegin)
+                for (let i = 0; i < 5; i++) finger(-40, Qt.ScrollUpdate)
+                root.mark = view.contentY
+                finger(0, Qt.ScrollEnd)
+            } },
+            { what: "the touchpad still glides", then: () => {
+                check(view.contentY > root.mark + 50, `a fast lift glides on, from ${root.mark} to ${view.contentY}`)
+                input.mousePress(root, 300, 300)
+                input.mouseRelease(root, 300, 300)
+                Theme.smoothScrolling = true
+            } },
             { what: "motion back to off", then: () => Theme.motionScale = 0 },
         ]
     }

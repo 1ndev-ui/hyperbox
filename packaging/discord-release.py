@@ -19,21 +19,23 @@ import urllib.request
 REPO = os.environ.get("GITHUB_REPOSITORY", "daedlock/hyperbox")
 SITE = "https://hyperbox.email"
 INSTALL = f"curl -fsSL {SITE}/install.sh | sh"
-SLOGAN = "Hyper fast email client for the modern human, written in Rust."
-ACCENT = 0x5A49F0
 # Each post names its sender, so an edit of the webhook's profile in Discord changes nothing.
 AVATAR = f"https://raw.githubusercontent.com/{REPO}/main/crates/desktop/data/icons/hicolor/256x256/apps/email.hyperbox.Hyperbox.png"
-# Discord limits an embed's description to 4096 characters; keep room for the last line.
-DESCRIPTION_MAX = 3800
+# Server emoji of the Hyperbox Discord (Server Settings → Emoji).
+HYPERBOX = "<:hyperbox:1583200313953755298>"
+GITHUB = "<:github:1583202579305734275>"
+MERGED = "<:pr_merged:1583201559347601600>"
+# Discord limits a message to 2000 characters; keep room for the last line.
+CONTENT_MAX = 1800
+SUPPRESS_EMBEDS = 1 << 2
 
 # A line of GitHub's generated notes: "* Title by @user in https://github.com/o/r/pull/N".
 CHANGE = re.compile(r"^\* (?P<title>.+?) by @\S+ in (?P<url>https://\S+/pull/(?P<number>\d+))$")
-FULL = re.compile(r"\*\*Full Changelog\*\*: (?P<url>https://\S+)")
 
 
 def release(tag: str) -> dict:
     out = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", REPO, "--json", "tagName,name,body,url,publishedAt"],
+        ["gh", "release", "view", tag, "--repo", REPO, "--json", "tagName,body,url"],
         check=True,
         capture_output=True,
         text=True,
@@ -46,51 +48,35 @@ def changes(body: str) -> list[str]:
     for line in body.splitlines():
         m = CHANGE.match(line.strip())
         if m:
+            # The area before a colon ("Release: ") is for the repo, not for people who use the app.
+            title = re.sub(r"^[A-Za-z][\w /&-]{0,24}: ", "", m["title"])
+            title = title[:1].upper() + title[1:]
             # The title is the PR's own text: keep Discord from reading it as markup or a mention.
-            title = re.sub(r"([\\*_`~|>\[\]])", r"\\\1", m["title"]).replace("@", "@​")
-            lines.append(f"• {title} ([#{m['number']}]({m['url']}))")
+            title = re.sub(r"([\\*_`~|>\[\]<#])", r"\\\1", title).replace("@", "@\u200b")
+            lines.append(f"{MERGED} {title} [#{m['number']}](<{m['url']}>)")
     return lines
 
 
 def message(rel: dict) -> dict:
     version = rel["tagName"].removeprefix("v")
-    body = rel.get("body") or ""
-    full = FULL.search(body)
-    tail = f"\n\n[Full changelog]({full['url']})" if full else ""
+    head = (
+        f"{HYPERBOX} **Hyperbox {version}**\n"
+        f"-# [{GITHUB} Release notes](<{rel['url']}>) · Linux, macOS and Windows · an installed Hyperbox updates itself\n"
+    )
+    tail = f"\n-# Install: `{INSTALL}` · [hyperbox.email](<{SITE}>)"
 
-    items = changes(body)
-    description = "**What is new**\n"
+    items = changes(rel.get("body") or "")
+    body = ""
     for shown, item in enumerate(items):
-        if len(description) + len(item) + len(tail) > DESCRIPTION_MAX:
-            description += f"…and {len(items) - shown} more on the [release page]({rel['url']})"
+        if len(head) + len(body) + len(item) + len(tail) > CONTENT_MAX:
+            body += f"-# …and {len(items) - shown} more in the release notes\n"
             break
-        description += item + "\n"
-    if not items:
-        description += f"See the [release page]({rel['url']}).\n"
-    description = description.rstrip() + tail
-
-    embed = {
-        "title": f"Hyperbox {version}",
-        "url": rel["url"],
-        "color": ACCENT,
-        "description": description,
-        "fields": [
-            {"name": "Install", "value": f"```sh\n{INSTALL}\n```", "inline": False},
-            {
-                "name": "Downloads",
-                "value": f"[Linux AppImage, macOS DMG and Windows installer]({rel['url']}) · [hyperbox.email]({SITE})",
-                "inline": False,
-            },
-            {"name": "Update", "value": "An installed Hyperbox updates itself.", "inline": False},
-        ],
-        "footer": {"text": SLOGAN},
-    }
-    if rel.get("publishedAt"):
-        embed["timestamp"] = rel["publishedAt"]
+        body += item + "\n"
     return {
         "username": "Hyperbox",
         "avatar_url": AVATAR,
-        "embeds": [embed],
+        "content": (head + body).rstrip() + tail,
+        "flags": SUPPRESS_EMBEDS,
         # The notes name GitHub users and PR titles: never ping anyone.
         "allowed_mentions": {"parse": []},
     }

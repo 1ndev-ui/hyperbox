@@ -95,10 +95,19 @@ impl Instance {
         ffi::hyperbox_app_watch_launcher(engine, -1);
         let pipe = self.pipe.0 as usize;
         let stopped = std::sync::Arc::clone(&self.stopped);
-        let reader = std::thread::Builder::new()
+        let reader = match std::thread::Builder::new()
             .name("launcher".into())
             .spawn(move || serve(pipe as HANDLE, &stopped))
-            .ok();
+        {
+            Ok(reader) => Some(reader),
+            Err(e) => {
+                // With no reader, a later start would hand its launch to no one: close the pipe,
+                // so that start finds none and says so.
+                log::error!("the launcher thread did not start: {e}");
+                self.pipe.close();
+                None
+            }
+        };
         *self.reader.lock().unwrap_or_else(|e| e.into_inner()) = reader;
     }
 

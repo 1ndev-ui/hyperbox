@@ -428,7 +428,7 @@ AppFrame {
     Shortcut { sequence: "Ctrl+-"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
     Shortcut { sequence: "Ctrl+0"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
     Shortcut { sequence: "E"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    Shortcut { sequence: "#"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
+    Shortcut { sequences: ["#", "Delete"]; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
     Shortcut { sequence: "S"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
     Shortcut { sequence: "U"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
     Shortcut { sequence: "V"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
@@ -2138,7 +2138,7 @@ AppFrame {
         }
     }
     Shortcut {
-        sequence: "#"
+        sequences: ["#", "Delete"]
         enabled: root.mailKeys && root.outboxView && outboxReader.message !== null && !outboxReader.busy
         onActivated: root.compose.deleteOutbox(outboxReader.message.id)
     }

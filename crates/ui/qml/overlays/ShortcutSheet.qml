@@ -24,7 +24,7 @@ T.Popup {
             [qsTr("Go to Archive"), "G A"]] },
         { title: qsTr("Act"), rows: [
             [qsTr("Archive"), "E"], [qsTr("Move to folder"), "V"], [qsTr("Star"), "S"],
-            [qsTr("Mark as read or unread"), "U"], [qsTr("Delete"), "#"], [qsTr("Select"), "X"], [qsTr("Undo"), "Z"],
+            [qsTr("Mark as read or unread"), "U"], [qsTr("Delete"), "# Del"], [qsTr("Select"), "X"], [qsTr("Undo"), "Z"],
             [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
         { title: qsTr("Write"), rows: [
             [qsTr("Compose"), "C"], [qsTr("Reply"), control.replyAllFirst ? "Shift R" : "R"],

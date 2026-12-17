@@ -444,17 +444,7 @@ Item {
                     description: root.summaries[modelData]
                     clickable: true
                     onClicked: root.openSection(modelData)
-                    leading: Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.radiusMd
-                        color: Theme.islands ? (Theme.current.endsWith("light") ? Theme.chrome : Theme.island) : Theme.surfaceSelected
-                        Icon {
-                            anchors.centerIn: parent
-                            name: root.icons[sectionRow.modelData]
-                            size: 16
-                            color: Theme.fgMuted
-                        }
-                    }
+                    leading: RowIcon { name: root.icons[sectionRow.modelData] }
                 }
             }
         }
@@ -628,7 +618,7 @@ Item {
                                 spacing: 6
                                 Repeater {
                                     model: [
-                                        qsTr("The app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker."),
+                                        qsTr("The app version and your system: Linux, macOS or Windows, its version and architecture, the desktop, the screen scale and the GPU maker."),
                                         qsTr("A random install ID that is not linked to any account. Hyperbox makes a new one each time you turn this on again."),
                                         qsTr("Your country. The server reads it, then drops your IP address."),
                                         qsTr("The type of each account you add (Gmail, Microsoft, IMAP), never its address or domain."),
@@ -1488,6 +1478,7 @@ Item {
                 SettingRow {
                     title: qsTr("Version %1").arg(aboutPage.flow.version)
                     description: qsTr("Give this number when you report a problem.")
+                    leading: RowIcon { name: "info" }
                     // The kit CopyField swap: "Copied" with a check for duration-copied, at the
                     // same width, the focus kept; no toast.
                     Button {
@@ -1512,6 +1503,7 @@ Item {
                 SettingRow {
                     title: qsTr("What is new in %1").arg(aboutPage.flow.version)
                     description: aboutPage.notes.length === 0 ? qsTr("The release notes are on GitHub.") : ""
+                    leading: RowIcon { name: "book-open" }
                     details: Repeater {
                         model: aboutPage.notes.length
                         RowLayout {
@@ -1548,7 +1540,9 @@ Item {
                 SettingRow {
                     title: qsTr("Free software")
                     description: qsTr("Hyperbox is under the GNU General Public License, version 3 or later.")
+                    leading: RowIcon { name: "code" }
                     ExternalLink {
+                        logo: "github"
                         text: "github.com/daedlock/hyperbox"
                         onClicked: root.openUrl("https://github.com/daedlock/hyperbox")
                     }
@@ -1556,6 +1550,7 @@ Item {
                 SettingRow {
                     title: qsTr("Report a problem")
                     description: qsTr("Hyperbox opens a GitHub page where you can report the problem. Attach the log files from %1.").arg(AppInfo.logsFolder)
+                    leading: RowIcon { name: "alert" }
                     ExternalLink {
                         text: qsTr("New issue")
                         onClicked: root.openUrl(AppInfo.reportUrl.toString())
@@ -1567,23 +1562,53 @@ Item {
             title: qsTr("Community")
             SettingCard {
                 SettingRow {
+                    title: qsTr("Star Hyperbox on GitHub")
+                    description: qsTr("Hyperbox is free and open source. A star helps more people find it.")
+                    leading: RowIcon { name: "star-fill" }
+                    Button {
+                        objectName: "starOnGitHub"
+                        icon.name: "star"
+                        trailingIcon: "external"
+                        text: qsTr("Star")
+                        onClicked: root.openUrl("https://github.com/daedlock/hyperbox")
+                    }
+                }
+                SettingRow {
                     title: qsTr("Discord")
                     description: qsTr("Ask a question, or talk with other people who use Hyperbox.")
-                    ExternalLink {
-                        text: "discord.gg/SWndJDP7tn"
+                    leading: RowIcon { name: "discord" }
+                    Button {
+                        objectName: "joinDiscord"
+                        trailingIcon: "external"
+                        text: qsTr("Join")
                         onClicked: root.openUrl("https://discord.gg/SWndJDP7tn")
                     }
                 }
             }
         }
     }
-    // A link that opens the browser: the text and the external mark.
+    // A row's leading icon on a tile, as in the narrow section list.
+    component RowIcon: Rectangle {
+        property string name
+        anchors.fill: parent
+        radius: Theme.radiusMd
+        color: Theme.islands ? (Theme.current.endsWith("light") ? Theme.chrome : Theme.island) : Theme.surfaceSelected
+        Icon {
+            anchors.centerIn: parent
+            name: parent.name
+            size: 16
+            color: Theme.fgMuted
+        }
+    }
+    // A link that opens the browser: the site's logo when it has one, the text and the external mark.
     component ExternalLink: RowLayout {
         id: link
         property alias text: linkText.text
+        property string logo
         signal clicked()
         function forceActiveFocus(reason) { linkText.forceActiveFocus(reason) }
         spacing: 4
+        Icon { visible: link.logo !== ""; name: link.logo; size: 14; color: Theme.fg; Layout.rightMargin: 2 }
         TextLink { id: linkText; onClicked: link.clicked() }
         Icon { name: "external"; size: 12; color: Theme.accent }
     }

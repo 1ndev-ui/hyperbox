@@ -1074,9 +1074,10 @@ void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
     // first answer; once all have answered, it runs after a short settle.
     const bool outstanding = std::any_of(m_requested.cbegin(), m_requested.cend(),
                                          [this](const QString& asked) { return !m_sources.contains(asked); });
-    if (raw.isEmpty()) {
-        // An image that could not be fetched draws nothing: no layout for it alone, and a layout
-        // that waits for the others comes sooner when it was the last one on its way.
+    if (raw.isEmpty() && !key.startsWith(QLatin1String("cid:"), Qt::CaseInsensitive)) {
+        // A remote image that could not be fetched draws nothing: no layout for it alone, and a
+        // layout that waits for the others comes sooner when it was the last one on its way. A
+        // part the host could not find lays out with the rest: it draws a placeholder.
         if (!outstanding && m_imagesSettle->isActive()) m_imagesSettle->start(IMAGES_SETTLE);
         return;
     }

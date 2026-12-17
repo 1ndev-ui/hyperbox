@@ -263,9 +263,9 @@ Item {
         function onLinkClicked(link) { root.linkActivated(link) }
         function onContextMenu(x, y, menu) { root.contextRequested(root.page, x, y, menu) }
         function onHoveredLinkChanged() { root.hoveredLink = root.page.hoveredLink }
-        // A remote image the page may show (`images`): the reader fetches it, and the page draws it
-        // when the bytes come (ThreadReader.imageReady).
-        function onImageRequested(url) { if (root.reader) root.reader.fetchImage(url) }
+        // A remote image the page may show (`images`) or a part of the mail (`cid:`): the reader
+        // fetches it, and the page draws it when the bytes come (ThreadReader.imageReady).
+        function onImageRequested(url) { if (root.reader) root.reader.fetchImage(url, root.messageId) }
     }
     Connections {
         target: root.reader

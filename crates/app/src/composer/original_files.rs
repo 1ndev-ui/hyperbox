@@ -7,9 +7,7 @@ use super::original::Original;
 use super::*;
 use hyperbox_core::contract::model::{DraftAttachment, MessageMeta};
 use serde_json::Value;
-use std::fs::OpenOptions;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -70,10 +68,9 @@ fn eml_name(subject: &str) -> String {
 fn private_file(name: &str, data: &[u8]) -> std::io::Result<PathBuf> {
     let dir = crate::attachment_files::open_dir(&Uuid::new_v4().to_string())?;
     let path = dir.join(hyperbox_sync::safe_name(name));
-    OpenOptions::new()
+    hyperbox_core::private_fs::file_options()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&path)?
         .write_all(data)?;
     Ok(path)

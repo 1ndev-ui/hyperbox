@@ -3,6 +3,7 @@
 //! person's own Messages while they leave (`previews`).
 
 mod documents;
+mod parts;
 mod previews;
 
 #[cxx_qt::bridge]
@@ -138,12 +139,13 @@ pub mod qobject {
         #[cxx_name = "hasDesign"]
         fn has_design(self: &ThreadReader, message: f64) -> bool;
 
-        /// Fetches a remote image a page shows (the user allowed remote images for its sender):
-        /// `imageReady` brings the bytes. One request per URL and page; nothing but `http:` and
-        /// `https:`, at most 5 redirects, at most 8 MiB.
+        /// Fetches an image the page of `message` shows: `imageReady` brings the bytes. One
+        /// request per URL and page. A remote one (the user allowed remote images for its
+        /// sender): nothing but `http:` and `https:`, at most 5 redirects, at most 8 MiB. A part
+        /// of the mail (`cid:`): from the mail, or from an earlier mail of its thread.
         #[qinvokable]
         #[cxx_name = "fetchImage"]
-        fn fetch_image(self: Pin<&mut ThreadReader>, url: &QUrl);
+        fn fetch_image(self: Pin<&mut ThreadReader>, url: &QUrl, message: f64);
 
         /// The bytes of an image `fetchImage` asked for (empty when it could not be fetched).
         #[qsignal]
@@ -475,10 +477,28 @@ impl cxx_qt::Initialize for qobject::ThreadReader {
 
 impl qobject::ThreadReader {
     /// `fetchImage`: see the bridge.
-    pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl) {
+    pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl, message: f64) {
         let url = url.clone();
         let qt = self.qt_thread();
         let target = url.to_string();
+        if target
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("cid:"))
+        {
+            if message < 0.0 {
+                return;
+            }
+            let s = service();
+            s.spawn(async move {
+                let bytes = parts::image(s, MessageId(message as i64), &target)
+                    .await
+                    .unwrap_or_default();
+                let _ = qt.queue(move |reader| {
+                    reader.image_ready(url, QByteArray::from(bytes.as_slice()))
+                });
+            });
+            return;
+        }
         if !(target.starts_with("https://") || target.starts_with("http://")) {
             return;
         }

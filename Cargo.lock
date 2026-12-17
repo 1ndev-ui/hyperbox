@@ -1724,6 +1724,7 @@ dependencies = [
  "url",
  "uuid",
  "velopack",
+ "windows-sys 0.61.2",
  "wiremock",
  "x11rb",
  "zip",
@@ -1739,6 +1740,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1777,6 +1779,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
  "wiremock",
  "zeroize",
 ]
@@ -1899,6 +1902,7 @@ version = "0.0.0-dev"
 dependencies = [
  "findshlibs",
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1932,6 +1936,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "windows",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 

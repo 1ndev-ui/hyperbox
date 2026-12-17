@@ -114,7 +114,7 @@ Hyperbox for Windows is an installer, `Hyperbox-X.Y.Z-windows-x86_64-Setup.exe`,
 
 The installer puts Hyperbox in your user's folder (no administrator) and adds it to the Start menu and the desktop.
 
-**One line in PowerShell** (`packaging/install.ps1`, a file of each release; Windows PowerShell 5.1, which Windows 10 and 11 have, or PowerShell 7):
+**One line in PowerShell** (`packaging/install.ps1`, a file of each release; Windows PowerShell 5.1, which Windows 10 and 11 have):
 
 ```powershell
 irm https://hyperbox.email/install.ps1 | iex

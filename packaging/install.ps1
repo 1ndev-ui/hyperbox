@@ -22,7 +22,7 @@ param(
 )
 
 $Repo = 'daedlock/hyperbox'
-# Setup.exe's install: its folder and its entry in Settings › Apps (Velopack, packaging/windows).
+# Setup.exe's install: its folder and its entry in Settings > Apps (Velopack, packaging/windows).
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Hyperbox'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Hyperbox'
 
@@ -47,6 +47,17 @@ function Get-HyperboxArch {
     }
 }
 
+# A text file of the release. GitHub serves release files as bytes, which Content then is.
+function Get-Text([string]$Uri) {
+    $content = (Invoke-WebRequest -UseBasicParsing -Uri $Uri).Content
+    if ($content -is [byte[]]) { return [Text.Encoding]::UTF8.GetString($content) }
+    return [string]$content
+}
+
+function Find-Line([string]$Text, [string]$Pattern) {
+    return ($Text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match $Pattern } | Select-Object -First 1)
+}
+
 function Get-InstalledVersion {
     $entry = Get-ItemProperty -Path $UninstallKey -ErrorAction SilentlyContinue
     if ($entry -and $entry.DisplayVersion) { return [string]$entry.DisplayVersion }
@@ -56,7 +67,7 @@ function Get-InstalledVersion {
 function Install-Hyperbox {
     Write-Host ''
     Write-Host '  Hyperbox' -ForegroundColor Magenta -NoNewline
-    Write-Host ' · hyper fast email client for the modern human, written in Rust'
+    Write-Host ' - hyper fast email client for the modern human, written in Rust'
     Write-Host ''
 
     # Windows PowerShell 5.1 offers TLS 1.0 first, and GitHub needs 1.2. Its download progress bar
@@ -74,7 +85,7 @@ function Install-Hyperbox {
         Step 'Removing Hyperbox'
         $p = Start-Process -FilePath $update -ArgumentList 'uninstall', '--silent' -Wait -PassThru
         if ($p.ExitCode -ne 0) {
-            Fail "Hyperbox's uninstaller stopped with code $($p.ExitCode)." 'Remove it in Settings › Apps › Installed apps › Hyperbox.'
+            Fail "Hyperbox's uninstaller stopped with code $($p.ExitCode)." 'Remove it in Settings > Apps > Installed apps > Hyperbox.'
         }
         Done 'Hyperbox is removed.'
         Step "Your mail and settings stay in $env:USERPROFILE\.hyperbox; the secrets stay in the Credential Manager."
@@ -109,14 +120,17 @@ function Install-Hyperbox {
 
     Step 'Finding the release'
     try {
-        $sums = (Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS").Content
+        $sums = Get-Text "$base/SHA256SUMS"
     } catch {
         if ($wanted) { Fail "Hyperbox could not download release $wanted." "Check the version on https://github.com/$Repo/releases and your network, then run this again." }
         Fail "Hyperbox could not download the list of files from $releases." 'Check your network, then run this again.'
     }
-    if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
     $pattern = '^([0-9a-fA-F]{64}) +\*?(Hyperbox-(\d+\.\d+\.\d+)-windows-' + $arch + '-Setup\.exe)$'
-    $line = ($sums -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match $pattern } | Select-Object -First 1)
+    $line = Find-Line $sums $pattern
+    # Releases before 0.1.63 kept the Windows sums only in SHA256SUMS-windows-<arch>.
+    if (-not $line) {
+        try { $line = Find-Line (Get-Text "$base/SHA256SUMS-windows-$arch") $pattern } catch { $line = $null }
+    }
     if (-not $line) {
         Fail "This release has no Setup.exe for $arch." "See https://github.com/$Repo/releases"
     }
@@ -129,7 +143,7 @@ function Install-Hyperbox {
     if ($installed -and -not $Force) {
         try { $newer = [version]$release -gt [version]$installed } catch { $newer = $true }
         if (-not $newer) {
-            if ($installed -eq $release) { Done "Hyperbox $installed is installed: the latest." } else { Done "Hyperbox $installed is installed, newer than $release: it stays." }
+            if ($installed -eq $release) { Done "Hyperbox $installed is installed: the latest." } else { Done "Hyperbox $installed is installed, newer than ${release}: it stays." }
             Step 'It updates itself. To install again: $env:HYPERBOX_FORCE = ''1'''
             return
         }
@@ -165,7 +179,7 @@ function Install-Hyperbox {
     Done "Hyperbox $release is installed."
     Step 'It is in the Start menu and on the desktop, and it updates itself.'
     if ($arch -eq 'arm64') { Step "The ARM64 build is a beta: tell us what does not work: https://github.com/$Repo/issues" }
-    Step 'To remove it: Settings › Apps › Installed apps › Hyperbox, or this installer with $env:HYPERBOX_UNINSTALL = ''1'''
+    Step 'To remove it: Settings > Apps > Installed apps > Hyperbox, or this installer with $env:HYPERBOX_UNINSTALL = ''1'''
     Write-Host ''
 }
 

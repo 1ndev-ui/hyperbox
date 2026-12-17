@@ -44,6 +44,16 @@ Item {
     property bool draftShown: false
     readonly property bool draftShows: compose.replyLine !== null || shell.messages.some(m => m.draft === true)
     onDraftShowsChanged: if (test.watching && test.draftShows) test.draftShown = true
+    // The pill as Undo pressed it (the plane starts to turn): the unfold starts at once and closes
+    // the pill, so a later step may find it gone.
+    property var atPress: null
+    Connections {
+        target: test.toast.glyph
+        function onMovingChanged() {
+            if (test.watching && !test.atPress && test.toast.glyph.moving)
+                test.atPress = { shown: test.toast.visible, track: test.toast.track.running || test.toast.track.fading }
+        }
+    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     TestEvent { id: events }
@@ -119,10 +129,10 @@ Item {
             } },
             { what: "Undo presses the pill, which stays", until: () => test.stage.plays[String(test.record()?.key)]?.undoAt > 0,
               layout: false, then: () => {
-                test.check(test.toast.visible, "the pill stays for the unfold")
                 test.check(test.record().undoing === "toast", "taken back with the pill's Undo")
-                test.check(test.toast.glyph.moving, "the plane turns round")
-                test.check(test.toast.track.running, "the time comes back")
+                test.check(test.atPress !== null, "the plane turns round")
+                test.check(test.atPress?.shown, "the pill stays for the unfold")
+                test.check(test.atPress?.track, "the time comes back")
             } },
             { what: "the box is back under the shell", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.check(compose.replying && reply.editor.content().text.startsWith("Undo me."), "the composer has the text as sent")

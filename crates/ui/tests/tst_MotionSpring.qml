@@ -56,7 +56,9 @@ Item {
     }
 
     Component.onCompleted: {
-        const designed = { smooth: 620, snappy: 530, bouncy: 590, quick: 445, shell: 670 }
+        // Each spring settles in one of the app's motion durations.
+        const designed = { smooth: Theme.duration.settle, snappy: Theme.duration.push, bouncy: Theme.duration.push,
+                           quick: Theme.duration.base, shell: Theme.duration.settle }
         for (const name in designed) {
             const spring = Theme.spring[name]
             const curve = spring.curve
@@ -70,7 +72,7 @@ Item {
         }
 
         const quick = Motion.springAt("quick", 0.9)
-        check(Math.abs(quick - 186) <= 2, "quick reaches 90 % at about 186 ms, got " + quick)
+        check(Math.abs(quick - 58) <= 2, "quick reaches 90 % at about 58 ms, got " + quick)
         for (const [name, share] of [["quick", 0.9], ["smooth", 0.5], ["bouncy", 0.5], ["bouncy", 1], ["snappy", 1], ["shell", 0.25]]) {
             const at = Motion.springAt(name, share), want = firstReach(Theme.spring[name], share)
             check(Math.abs(at - want) < 0.02, name + " first reaches " + share + " at " + want + " ms, got " + at)

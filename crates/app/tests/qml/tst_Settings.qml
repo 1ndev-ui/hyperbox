@@ -177,7 +177,8 @@ Item {
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
               then: () => {
                   test.undoSend = test.named("undoSendSelect")
-                  check(test.undoSend.value === "10", "Undo send is 10 seconds by default, got " + test.undoSend.value)
+                  check(test.undoSend.value === String(Theme.timing.durationUndoSend / 1000),
+                        "Undo send lasts duration-undo-send by default, got " + test.undoSend.value)
                   test.click(test.undoSend.trigger)
               } },
             { what: "the Undo send list opens", until: () => test.undoSend.list?.opened,

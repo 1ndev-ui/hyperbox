@@ -135,8 +135,9 @@ Item {
                   check(scale.length === 2 && scale[0].to === 0.95 && scale[0].duration === 70
                         && test.sameCurve(scale[0].easing.bezierCurve, [0, 0, 0.58, 1, 1, 1]),
                         "the button gives to 0.95 in 70 ms")
-                  check(scale[1].from === 0.95 && scale[1].to === 1 && scale[1].duration === 610
-                        && test.sameCurve(scale[1].easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 20, 610)),
+                  const comeBack = 20 + Theme.spring.bouncy.duration
+                  check(scale[1].from === 0.95 && scale[1].to === 1 && scale[1].duration === comeBack
+                        && test.sameCurve(scale[1].easing.bezierCurve, Motion.delayed(Theme.spring.bouncy.curve, 20, comeBack)),
                         "and comes back on the bouncy spring at 90 ms")
                   const plane = test.named("sendPlane")
                   const hop = parts.filter(a => a.target === plane)

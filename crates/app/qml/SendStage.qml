@@ -69,6 +69,8 @@ Item {
     // Starts the next step of each send that has none.
     function sync() {
         due = false
+        // Each sync asks again for the waits it still has: a wait whose fact came keeps no wake.
+        wake.stop()
         if (!tracker) return
         const live = new Set()
         for (const r of tracker.records) {

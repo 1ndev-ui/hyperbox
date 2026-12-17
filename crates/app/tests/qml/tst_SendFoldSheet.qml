@@ -40,6 +40,17 @@ Item {
     // then), -1 for none.
     property real dimAtLanding: -2
     property bool unfoldLanded: false
+    property bool undoing: false
+    // The pill as Undo pressed it (the plane starts to turn): the unfold starts at once and closes
+    // the pill, so a later step may find it gone.
+    property var atPress: null
+    Connections {
+        target: test.toast.glyph
+        function onMovingChanged() {
+            if (test.undoing && !test.atPress && test.toast.glyph.moving)
+                test.atPress = { shown: test.toast.visible, track: test.toast.track.running || test.toast.track.fading }
+        }
+    }
     Connections {
         target: test.stage
         function onCarriedChanged() { if (test.stage.carried === null && test.sheet.visible) test.unfoldLanded = true }
@@ -150,11 +161,12 @@ Item {
                   test.check(test.toast.parent === shell.listPane, "the pill sits over the compact list")
                   test.check(test.toast.action === "Undo" && test.toast.countdownWindow === 5000, "the pill counts down with Undo")
                   test.pressedAt = Date.now()
+                  test.undoing = true
                   test.key_(Qt.Key_Z)
               } },
             { what: "Undo presses the pill", until: () => test.stage.plays[String(test.record()?.key)]?.undoAt > 0, then: () => {
-                test.check(test.toast.track.running || test.toast.track.fading || Theme.motionScale === 0, "the track rewinds")
-                test.check(test.toast.glyph.moving, "the plane turns round")
+                test.check(test.atPress !== null, "the plane turns round")
+                test.check(test.atPress?.track, "the track rewinds")
             } },
             { what: "the pill opens back into the sheet", until: () => test.stage.carried?.went === true, layout: false, then: () => {
                 test.check(sheet.visible && !sheet.dim, "the sheet is there, under the shell, with no dim of its own")

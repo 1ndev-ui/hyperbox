@@ -101,6 +101,7 @@ Item {
     property real key0: -1
     property real firstThread: -1
     property real outbox0: -1
+    property real sheetOutbox: -1
 
     StepDriver {
         id: driver
@@ -129,11 +130,14 @@ Item {
             { what: "both reach the Outbox", until: () => test.waiting.length === 2 && !sheet.visible && !compose.replying, then: () => {
                 test.check(test.most === 2 && test.refusals === 0, "two records and no refusal, got " + test.most + ", " + test.refusals)
                 test.check(test.sends.records.every(r => r.outbox >= 0 && r.slot === compose), "both linked, in the app's toast")
-                // The reply first: it opens in its thread only while the sheet is closed.
+                // The reply first: it opens in its thread only while the sheet is closed. Each
+                // composer has its send back as soon as the engine answers, so the sheet's Undo
+                // waits for the reply.
                 const replied = test.waiting.find(m => m.subject.startsWith("Re: "))
+                test.sheetOutbox = test.waiting.find(m => m !== replied).id
                 compose.undo(replied.id)
-                compose.undo(test.waiting.find(m => m !== replied).id)
             } },
+            { what: "the reply comes back", until: () => compose.replying, then: () => compose.undo(test.sheetOutbox) },
             { what: "both come back", until: () => test.waiting.length === 0 && compose.replying && sheet.opened && test.sends.records.length === 0,
               then: () => {
                   test.check(test.text().startsWith("Both at once."), "the reply's text, got " + test.text())

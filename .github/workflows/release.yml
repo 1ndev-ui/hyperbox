@@ -261,6 +261,12 @@ jobs:
       matrix:
         include:
           - arch: arm64
+            target: aarch64-apple-darwin
+            runner: ${{ vars.RUNNER_MACOS_ARM64 || 'macos-15' }}
+          # Intel Macs: built on the same Apple silicon Mac (Qt's frameworks hold both
+          # architectures); ICU is built for x86_64 under Rosetta, and the smoke check runs there.
+          - arch: x86_64
+            target: x86_64-apple-darwin
             runner: ${{ vars.RUNNER_MACOS_ARM64 || 'macos-15' }}
     name: build (macos-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -290,6 +296,8 @@ jobs:
           echo "CARGO_TARGET_DIR=$HOME/hyperbox-target/qt-$QT_VERSION" >> "$GITHUB_ENV"
           echo "SCCACHE_GHA_ENABLED=false" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         if: runner.environment != 'self-hosted'
         with:
@@ -386,9 +394,18 @@ jobs:
           else
             echo "::warning::no notary credentials: the app is signed but not notarized"
           fi
+      # The x86_64 ICU (packaging/macos/icu.sh, about 10 min under Rosetta); the Mac mini keeps
+      # it in ~/hyperbox-icu.
+      - name: ICU for x86_64 (cache)
+        if: matrix.arch == 'x86_64' && runner.environment == 'github-hosted'
+        uses: actions/cache@v4
+        with:
+          path: ~/hyperbox-icu
+          key: icu-79.1-x86_64-${{ hashFiles('packaging/macos/icu.sh') }}
       - name: Build
         env:
           HYPERBOX_VERSION: ${{ needs.prepare.outputs.version }}
+          HYPERBOX_MAC_ARCH: ${{ matrix.arch }}
           PREVIOUS_RELEASES: https://github.com/${{ github.repository }}
           QMAKE: ${{ env.QT_ROOT_DIR }}/bin/qmake
         run: packaging/macos/build.sh && sccache --show-stats

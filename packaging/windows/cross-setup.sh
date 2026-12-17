@@ -92,10 +92,27 @@ EOF
 chmod +x "$PREFIX/qmake-cross"
 
 LLVM=$(dirname "$(realpath "$(command -v llvm-readobj || command -v clang)")")
+# ring compiles its arm64 Windows code with plain clang, not clang-cl (its build.rs), and gets
+# cargo-xwin's clang-cl flags: clang reads `/imsvc <dir>` as a file. A clang first on PATH turns
+# them into `-isystem <dir>` (the same: a system include folder); clang-cl is not touched.
+shim=
+if [ "$ARCH" = arm64 ]; then
+    mkdir -p "$PREFIX/clang-shim"
+    cat >"$PREFIX/clang-shim/clang" <<SHIM
+#!/bin/sh
+for arg do
+    shift
+    if [ "\$arg" = /imsvc ]; then set -- "\$@" -isystem; else set -- "\$@" "\$arg"; fi
+done
+exec $(printf '%q' "$LLVM/clang") "\$@"
+SHIM
+    chmod +x "$PREFIX/clang-shim/clang"
+    shim="$(printf '%q' "$PREFIX/clang-shim"):"
+fi
 cat >"$PREFIX/env.sh" <<EOF
 # The Windows cross build (packaging/windows/cross-setup.sh). sccache (.cargo/config.toml)
 # caches the Rust and the clang-cl C++ as in the Linux build.
-export PATH=$(printf '%q' "$LLVM"):\$PATH
+export PATH=$shim$(printf '%q' "$LLVM"):\$PATH
 export QMAKE=$(printf '%q' "$PREFIX/qmake-cross") XWIN_ACCEPT_LICENSE=1
 export HYPERBOX_WIN_ARCH=$ARCH HYPERBOX_WIN_TARGET=$TARGET HYPERBOX_QT_WIN=$(printf '%q' "$WIN")
 EOF

@@ -1461,3 +1461,62 @@ async fn fastmail_caldav_reads_with_the_mail_token_and_refreshes_a_refused_one()
     assert!(!calendars.is_empty());
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }
+
+const JMAP_SESSION: &str = "https://mail.example.com/jmap/session";
+
+fn jmap(credential: CredentialRef) -> Account {
+    account(
+        ProfileId::Generic,
+        MailBackend::Jmap {
+            session: JMAP_SESSION.into(),
+        },
+        SubmitBackend::Jmap,
+        credential,
+    )
+}
+
+#[test]
+fn jmap_with_a_password_reads_and_sends_on_its_session() {
+    assert_eq!(
+        Plan::of(&jmap(CredentialRef::Password)).unwrap(),
+        Plan {
+            mail: Mail::Jmap {
+                session: JMAP_SESSION.into(),
+                window: SyncWindow::Days(30),
+            },
+            calendar: None,
+        }
+    );
+    assert!(
+        backends(MemorySecrets::new())
+            .build(&jmap(CredentialRef::Password))
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_jmap_record_that_does_not_fit_builds_nothing() {
+    // A token from an issuer goes only to that issuer's servers, never to a session URL.
+    assert!(invalid(&jmap(google_oauth())));
+    // JMAP mail with SMTP sending, or SMTP mail with JMAP sending.
+    let half = Account {
+        submit: imap(
+            ProfileId::Generic,
+            "imap.example.com",
+            "smtp.example.com",
+            false,
+        )
+        .submit,
+        ..jmap(CredentialRef::Password)
+    };
+    assert!(invalid(&half));
+    // A session that is not HTTPS never connects.
+    let mut plain = jmap(CredentialRef::Password);
+    plain.mail.backend = MailBackend::Jmap {
+        session: "http://mail.example.com/jmap/session".into(),
+    };
+    assert!(matches!(
+        backends(MemorySecrets::new()).build(&plain),
+        Err(Error::Invalid(_))
+    ));
+}

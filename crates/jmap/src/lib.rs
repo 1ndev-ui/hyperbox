@@ -36,7 +36,7 @@ use hyperbox_core::contract::source::{
     Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, MailSubmission,
     PasswordSource, Priority, Progress, PushKind, RemoteFolder, SentCopy, SyncCursor, TokenSource,
 };
-use hyperbox_core::contract::{BoxFuture, Error, Result};
+use hyperbox_core::contract::{BoxFuture, Result};
 use hyperbox_net::Lane;
 
 pub use session::{Limits, Session};
@@ -79,7 +79,7 @@ impl Jmap {
     #[cfg(feature = "fake")]
     pub fn routed(sign_in: SignIn, session: &str, hosts: &[&str], origin: &str) -> Result<Self> {
         let origin = reqwest::Url::parse(origin)
-            .map_err(|_| Error::Invalid("bad fake JMAP address".into()))?;
+            .map_err(|_| hyperbox_core::contract::Error::Invalid("bad fake JMAP address".into()))?;
         Ok(Self::with_api(api::Api::new(
             sign_in,
             session,

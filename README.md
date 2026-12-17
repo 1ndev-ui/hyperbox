@@ -206,26 +206,32 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) �
 
 ## How Hyperbox compares
 
-Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU itself; Flectar Mail also skips the browser, with Blitz.
+Hyperbox is the only one here with booking links, and its AI agents can work on your calendar and settings too, not only your mail. With Flectar Mail, it is one of two that show HTML mail without a browser engine: Hyperbox lays mail out with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU.
 
-| | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Windows | Free and open source |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Hyperbox** | ✅ | ✅ Qt Quick | ✅ | ✅ | ✅ ¹ | ✅ | ✅ | ✅ | ✅ | ✅ GPL |
-| Thunderbird | ❌ Gecko | ❌ | ✅ | ✅ | paid web service | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Evolution | ❌ WebKitGTK | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
-| KMail | ❌ Qt WebEngine | ✅ Qt Widgets | ✅ | in Kontact | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
-| Geary | ❌ WebKitGTK | ✅ GTK | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ |
-| Mailspring | ❌ Chromium | ❌ Electron | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Godwit | ❌ system web view | ✅ ² | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Nimbra | ❌ system web view | ✅ GPUI | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Penguin Mail | ❌ WebKitGTK, WebView2 | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Flectar Mail | ✅ Blitz | ✅ Slint | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Superhuman | ❌ Chromium | ❌ Electron | ✅ | ✅ | paid | partly ³ | ❌ | ✅ | ✅ | ❌ |
-| Spark Desktop | ❌ Chromium | ❌ Electron | ✅ | ✅ | | ❌ ⁴ | ❌ | ✅ | ✅ | ❌ |
-| Notion Calendar | | ❌ Electron | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Morgen | | ❌ Electron | ❌ | ✅ | paid | ❌ | ✅ | ✅ | ✅ | ❌ |
+<table>
+  <thead>
+    <tr><th></th><th colspan="2">Mail rendering</th><th colspan="2">AI</th><th colspan="2">Calendar</th><th colspan="1">Privacy</th><th colspan="2">Platforms and license</th></tr>
+    <tr><th></th><th>No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub></th><th>Native app<br><sub>not Electron or a web page</sub></th><th>AI agents (MCP)<br><sub>what an agent can do</sub></th><th>Built-in AI</th><th>Calendar</th><th>Booking links</th><th>Mail on your computer<br><sub>works offline</sub></th><th>Linux, macOS, Windows</th><th>Free and open source</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>Hyperbox</b></td><td align="center">✅ litehtml</td><td align="center">✅ Qt Quick</td><td align="center">✅ mail, calendar, settings, with Undo</td><td align="center">✅ signatures, with your Claude Code or Codex</td><td align="center">✅</td><td align="center">✅ ¹</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅ GPL</td></tr>
+    <tr><td>Flectar Mail</td><td align="center">✅ Blitz</td><td align="center">✅ Slint</td><td align="center">✅ reads mail and events</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌</td><td align="center">✅</td><td align="center">✅ and phones</td><td align="center">✅ AGPL</td></tr>
+    <tr><td>Nimbra</td><td align="center">❌ system web view</td><td align="center">✅ GPUI</td><td align="center">✅ mail</td><td align="center">✅ ²</td><td align="center">❌</td><td align="center">❌</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅ MIT</td></tr>
+    <tr><td>Penguin Mail</td><td align="center">❌ WebKitGTK, WebView2</td><td align="center">✅ GTK</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅ GPL</td></tr>
+    <tr><td>Mailspring</td><td align="center">❌ Chromium</td><td align="center">❌ Electron</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅ GPL</td></tr>
+    <tr><td>Godwit</td><td align="center">❌ system web view</td><td align="center">✅ ³</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌</td><td align="center">❌</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td></tr>
+    <tr><td>Thunderbird</td><td align="center">❌ Gecko</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">✅</td><td align="center">paid web service</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅ MPL</td></tr>
+    <tr><td>KMail</td><td align="center">❌ Qt WebEngine</td><td align="center">✅ Qt Widgets</td><td align="center">❌</td><td align="center">✅ off by default</td><td align="center">in Kontact</td><td align="center">❌</td><td align="center">✅</td><td align="center">Linux</td><td align="center">✅</td></tr>
+    <tr><td>Evolution</td><td align="center">❌ WebKitGTK</td><td align="center">✅ GTK</td><td align="center">❌</td><td align="center">❌</td><td align="center">✅</td><td align="center">❌</td><td align="center">✅</td><td align="center">Linux</td><td align="center">✅</td></tr>
+    <tr><td>Geary</td><td align="center">❌ WebKitGTK</td><td align="center">✅ GTK</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">✅</td><td align="center">Linux</td><td align="center">✅</td></tr>
+    <tr><td>Superhuman</td><td align="center">❌ Chromium</td><td align="center">❌ Electron</td><td align="center">paid</td><td align="center">✅</td><td align="center">✅</td><td align="center">paid</td><td align="center">partly ⁴</td><td align="center">macOS, Windows</td><td align="center">❌</td></tr>
+    <tr><td>Spark Desktop</td><td align="center">❌ Chromium</td><td align="center">❌ Electron</td><td align="center">❌ ⁵</td><td align="center">paid</td><td align="center">✅</td><td align="center"></td><td align="center">❌ ⁶</td><td align="center">macOS, Windows</td><td align="center">❌</td></tr>
+    <tr><td>Notion Calendar<br><sub>calendar only</sub></td><td align="center"></td><td align="center">❌ Electron</td><td align="center">✅ through Notion</td><td align="center">add-on</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌</td><td align="center">macOS, Windows</td><td align="center">❌</td></tr>
+    <tr><td>Morgen<br><sub>calendar only</sub></td><td align="center"></td><td align="center">❌ Electron</td><td align="center">paid</td><td align="center">paid</td><td align="center">✅</td><td align="center">paid</td><td align="center">❌</td><td align="center">✅</td><td align="center">❌</td></tr>
+  </tbody>
+</table>
 
-<sub>Checked on 2026-12-07 against each app's own site, docs or package; the Windows column and the Nimbra, Penguin Mail and Flectar Mail rows on 2026-12-17. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
+<sub>Checked on 2026-12-07 against each app's own site, docs, package or code; the Windows column and the AI columns, Nimbra, Penguin Mail and Flectar Mail on 2026-12-17. A blank cell is not verified. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² In Nimbra's code on main; not checked in a release. ³ Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ⁴ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁵ Spark has a command-line tool that agents can run, not an MCP server. ⁶ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
 
 ## More
 

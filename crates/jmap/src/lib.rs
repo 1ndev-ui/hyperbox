@@ -6,13 +6,15 @@
 //! - [`Jmap::folders`]: the mailboxes with their roles (`folders.rs`).
 //! - The read sync of [`MailSource`]: the first sync, `Email/changes`, older mail
 //!   (`sync.rs`, `email.rs`), and bodies and attachments from the raw message (`body.rs`).
+//! - [`MailSource::apply`]: flags, moves and trash, each one `Email/set` (`actions.rs`).
 //!
 //! The transport is `hyperbox_net::Http`: rustls and HTTPS only, redirects only on the same
 //! origin, a body-size limit, no URL, id or token in an error's text. The method calls of one
 //! request follow the session's limits, and a rate limiter holds the account (`api.rs`).
-//! Errors are the contract kinds (`error.rs` has the table). The actions, sending and the
-//! EventSource push come later. This crate does not store, sleep or retry.
+//! Errors are the contract kinds (`error.rs` has the table). Sending and the EventSource
+//! push come later. This crate does not store, sleep or retry.
 
+mod actions;
 mod api;
 mod body;
 mod email;
@@ -119,8 +121,8 @@ impl MailSource for Jmap {
         Box::pin(async move {
             Jmap::connect(self).await?;
             Ok(MailCapabilities {
-                // `apply` and the EventSource push come later.
-                moves: false,
+                // The EventSource push comes later.
+                moves: true,
                 object_ids: true,
                 delta: DeltaKind::History,
                 push: PushKind::None,
@@ -200,8 +202,8 @@ impl MailSource for Jmap {
         })
     }
 
-    fn apply<'a>(&'a self, _action: &'a Action) -> BoxFuture<'a, Result<Applied>> {
-        Box::pin(std::future::ready(not_yet("Changing a message")))
+    fn apply<'a>(&'a self, action: &'a Action) -> BoxFuture<'a, Result<Applied>> {
+        Box::pin(actions::apply(&self.api, action))
     }
 
     fn append<'a>(

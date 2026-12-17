@@ -9,7 +9,8 @@
 //!   [`JmapState::mailboxes`]; `Email/get`, `Email/query` (newest first, `after` and `before`,
 //!   `position` or `anchor` paging, `calculateTotal`) and `Email/changes` over
 //!   [`JmapState::emails`] and its change log ([`FakeJmap::add_email`],
-//!   [`FakeJmap::update_email`], [`FakeJmap::destroy_email`]). Every request body is kept in
+//!   [`FakeJmap::update_email`], [`FakeJmap::destroy_email`]); `Email/set` updates of
+//!   `keywords` and `mailboxIds` (strict, as `patched` says). Every request body is kept in
 //!   [`JmapState::requests`].
 //! - `GET /jmap/download/{accountId}/{blobId}/{name}`: [`JmapState::blobs`].
 //! - The session's limits hold: a request with more calls than `maxCallsInRequest` or more bytes
@@ -587,6 +588,69 @@ fn method(
                 "destroyed": destroyed,
             }))
         }
+        "Email/set" => {
+            let mut updated = serde_json::Map::new();
+            let mut not_updated = serde_json::Map::new();
+            let updates = args["update"].as_object().cloned().unwrap_or_default();
+            for (id, patch) in updates {
+                let Some(email) = state.emails.iter_mut().find(|e| e["id"] == id) else {
+                    not_updated.insert(id, json!({ "type": "notFound" }));
+                    continue;
+                };
+                match patched(email, &patch) {
+                    Ok(next) => {
+                        *email = next;
+                        state.log(EmailKind::Updated, &id);
+                        updated.insert(id, Value::Null);
+                    }
+                    Err(kind) => {
+                        not_updated.insert(id, json!({ "type": kind }));
+                    }
+                }
+            }
+            Ok(json!({
+                "accountId": ACCOUNT,
+                "newState": format!("e{}", state.email_state),
+                "updated": updated,
+                "notUpdated": not_updated,
+            }))
+        }
         _ => Err("unknownMethod".into()),
     }
+}
+
+/// `email` after an `Email/set` patch (RFC 8620 §5.3): whole `keywords` or `mailboxIds`, or one
+/// path in them (`keywords/$seen`), set to `true` or removed with `null`. As a strict server
+/// does, `false` and an Email in no mailbox are `invalidProperties`.
+fn patched(email: &Value, patch: &Value) -> Result<Value, String> {
+    let invalid = || "invalidProperties".to_owned();
+    let mut next = email.clone();
+    for (path, value) in patch.as_object().ok_or_else(invalid)? {
+        let (property, key) = match path.split_once('/') {
+            Some((property, key)) => (property, Some(key)),
+            None => (path.as_str(), None),
+        };
+        if property != "keywords" && property != "mailboxIds" {
+            return Err(invalid());
+        }
+        match key {
+            None if value
+                .as_object()
+                .is_some_and(|m| m.values().all(|v| *v == true)) =>
+            {
+                next[property] = value.clone();
+            }
+            Some(key) if *value == true => next[property][key] = Value::Bool(true),
+            Some(key) if value.is_null() => {
+                if let Some(map) = next[property].as_object_mut() {
+                    map.remove(key);
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    if next["mailboxIds"].as_object().is_none_or(|m| m.is_empty()) {
+        return Err(invalid());
+    }
+    Ok(next)
 }

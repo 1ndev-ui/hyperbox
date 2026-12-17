@@ -431,9 +431,13 @@ raw_declaration css_parser::consume_declaration()
 
 	trim_whitespace(value); // deviation from standard: removing leading whitespace as well
 
-	if (at(value, -1).ident() == "important" && at(value, -2).ch == '!')
+	// Hyperbox: the two tokens are the last two that are not whitespace, so whitespace may stand
+	// between them: mail writes `color:#545459 ! important`, and the declaration was dropped.
+	int bang = (int)value.size() - 2;
+	while (bang >= 0 && value[bang].type == ' ') bang--;
+	if (at(value, -1).ident() == "important" && bang >= 0 && value[bang].ch == '!')
 	{
-		remove(value, -2, 2);
+		value.erase(value.begin() + bang, value.end());
 		decl.important = true;
 	}
 

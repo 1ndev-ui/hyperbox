@@ -7,15 +7,15 @@ import "../../../ui/tests/support"
 // MailDocument, the app's own mail page (docs/adr/0022): a document lays out at the item's width
 // in the app's font and measures itself; a page wider than the item scales down to fit; a blocked
 // image draws nothing; a link hovers and clicks; text selects by the pointer and by text; a folded
-// quote opens on a click of its summary; align=center and cell widths lay out as in browsers; a
-// right-to-left block starts its lines, blocks and columns at the right; empty blocks, keyword
-// font sizes and the root's padding lay out as in browsers; a word wider than its line breaks
-// inside (overflow-wrap, word-break), a compound or an address breaks after its hyphens and
-// slashes as in browsers, a double click selects a word and a triple click a paragraph, Shift
-// and a click extends, the copy key copies once a click gave the page the focus, one page holds a
-// selection at a time, a right-to-left list keeps its bullets at the right, a
-// missing `cid:` image shows its alt text, and a font list with no font to be had reads in the
-// browser's standard font.
+// quote opens on a click of its summary; `! important` with a space is important; align=center and
+// cell widths lay out as in browsers; a right-to-left block starts its lines, blocks and columns
+// at the right; empty blocks, keyword font sizes and the root's padding lay out as in browsers; a
+// word wider than its line breaks inside (overflow-wrap, word-break), a compound or an address
+// breaks after its hyphens and slashes as in browsers, a double click selects a word and a triple
+// click a paragraph, Shift and a click extends, the copy key copies once a click gave the page the
+// focus, one page holds a selection at a time, a right-to-left list keeps its bullets at the
+// right, a missing `cid:` image shows its alt text, and a font list with no font to be had reads
+// in the browser's standard font.
 Item {
     id: test
     width: 600
@@ -35,7 +35,8 @@ Item {
     readonly property string wideBody: "<table width='900' style='width:900px'><tr><td style='width:900px;background:#333'>A wide table of 900 px.</td></tr></table>"
     readonly property string imageBody: "<p>Before.</p><img src='https://example.com/logo.png' width='120' height='40'><p>After.</p>"
     // A rule with var() and an inline declaration after it; a one-column table with a heading that wraps.
-    readonly property string cascadeBody: "<style>td{border-color:var(--hb-hover)}</style><table width='100%' style='max-width:300px;border-collapse:collapse'><tr><td style='border:2px solid #ff0000;padding:4px;font-size:24px'>A long heading that wraps inside the table over several lines of text.</td></tr></table>"
+    readonly property string cascadeBody: "<style>td{border-color:var(--hb-hover)}.marked{background-color:#0000ff ! important}</style>"
+        + "<div class='marked' style='background-color:#00ff00;height:10px'></div><table width='100%' style='max-width:300px;border-collapse:collapse'><tr><td style='border:2px solid #ff0000;padding:4px;font-size:24px'>A long heading that wraps inside the table over several lines of text.</td></tr></table>"
     // A table centered by align=center on its row (not its parent); a nested table whose cell asks
     // for more than its outer table has; a padded table whose max-width holds its border box.
     readonly property string legacyBody: "<table width='100%'><tr align='center'><td><table style='width:300px'><tr><td>Centered block</td></tr></table></td></tr></table>"
@@ -157,7 +158,10 @@ Item {
                 const red = fills.filter(o => o.color.r > 0.9 && o.color.g < 0.1)
                 check(red.length > 0, "the inline red border draws, not the var() rule's gray")
                 check(red.every(o => o.width <= 301), "a table with a wrapped heading keeps its 300 px max-width: " + JSON.stringify(red.map(o => o.width)))
-            
+                const blue = fills.filter(o => o.color.b > 0.9 && o.color.r < 0.1 && o.color.g < 0.1)
+                const green = fills.filter(o => o.color.g > 0.9 && o.color.r < 0.1 && o.color.b < 0.1)
+                check(blue.length > 0 && green.length === 0, "'! important' with a space wins over the inline style")
+
                 page.html = test.doc(test.legacyBody)
             } },
             { what: "align=center centers a block below it; a cell's width gives way", until: () => page.measured && page.loaded === test.doc(test.legacyBody), then: () => {

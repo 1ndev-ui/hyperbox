@@ -8,19 +8,97 @@ use hyperbox_tokens::color::{Oklch, contrast};
 use lol_html::html_content::{ContentType, Element};
 use lol_html::{RewriteStrSettings, element, rewrite_str, text};
 
-use crate::mail_theme::{MailTheme, Poles, Role, TEXT_CONTRAST, composite, parse_color};
+use crate::mail_theme::{
+    MailTheme, Poles, Role, TEXT_CONTRAST, composite, parse_color, solid_background,
+};
 
 pub(super) enum Page {
     Original,
-    OwnScheme(String),
     /// The mail with its colors mapped to the theme. `painted`: it paints a ground of its own
-    /// (`MailTheme::painted`), so it has a design to show as sent.
+    /// (`MailTheme::painted`), so it has a design to show as sent. `ink`: the text colors that
+    /// the mail's elements set, as written.
     Themed {
         html: String,
         painted: bool,
+        ink: Ink,
     },
 }
 
+/// The mail with its `prefers-color-scheme` queries pinned to the reader's scheme. `own`: the
+/// mail names a dark scheme of its own (a `color-scheme` meta or a dark query). `dark_grounds`
+/// and `light_grounds` count the backgrounds its dark rules paint in a dark reader.
+pub(super) struct Pinned {
+    pub html: String,
+    pub own: bool,
+    dark_grounds: usize,
+    light_grounds: usize,
+}
+
+impl Pinned {
+    /// In a dark reader, the mail's own scheme draws it dark, so it already reads in the theme.
+    /// Many mails name a dark scheme only to keep their white grounds (so that no client inverts
+    /// their pictures): those are light. The grounds its dark rules paint decide; with none, the
+    /// mail shows its one design, and its text colors tell whether that is dark.
+    pub fn dark_design(&self, page: &Page) -> bool {
+        if !self.own {
+            return false;
+        }
+        if self.dark_grounds + self.light_grounds > 0 {
+            return self.dark_grounds > self.light_grounds;
+        }
+        matches!(page, Page::Themed { ink, .. } if ink.light > ink.dark)
+    }
+}
+
+/// How many text colors a mail's elements set (style and presentation attributes) are light,
+/// and how many dark.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Ink {
+    light: usize,
+    dark: usize,
+}
+
+impl Ink {
+    /// Body text on a dark page is near white, on a light page near black; a link or an accent
+    /// in between says neither.
+    fn with(mut self, color: Oklch) -> Self {
+        if color.alpha > 0.0 && color.l >= 0.75 {
+            self.light += 1
+        } else if color.alpha > 0.0 && color.l < 0.45 {
+            self.dark += 1
+        }
+        self
+    }
+}
+
+/// What pinning reads of the mail's own scheme.
+#[derive(Default)]
+struct Scheme {
+    own: Cell<bool>,
+    dark_grounds: Cell<usize>,
+    light_grounds: Cell<usize>,
+}
+
+impl Scheme {
+    /// A declaration that applies in the reader's dark scheme by the mail's own dark rules.
+    fn dark_rule(&self, raw: &str) {
+        let Some((name, value, ..)) = fields(raw) else {
+            return;
+        };
+        if let Some(color) = solid_background(name, value).filter(|c| c.alpha > 0.0) {
+            let count = if color.l < 0.5 {
+                &self.dark_grounds
+            } else {
+                &self.light_grounds
+            };
+            count.set(count.get() + 1);
+        }
+    }
+}
+
+/// Map the mail's colors to the theme. Run it on the pinned mail ([`pin_scheme`]): a mail with
+/// its own dark scheme is mapped as its dark rules draw it, so a dark design stays dark and a
+/// "dark" scheme that keeps white grounds (to stop a client's inversion) joins the card.
 pub(super) fn page(html: &str, look: &str) -> Page {
     let property = |name| {
         look.split(';')
@@ -40,13 +118,13 @@ pub(super) fn page(html: &str, look: &str) -> Page {
         link,
         dark: property("--hb-scheme") == Some("dark"),
     }));
-    let own = Cell::new(false);
     let ground = Rc::new(Cell::new(surface));
     // Still at the page's level: every element above that painted a background was a page
     // wrapper (MailTheme::page).
     let page_level = Rc::new(Cell::new(true));
     let mut style_text = String::new();
     let html_style = Cell::new(false);
+    let ink = Cell::new(Ink::default());
     let result = rewrite_str(
         html,
         RewriteStrSettings {
@@ -60,25 +138,7 @@ pub(super) fn page(html: &str, look: &str) -> Page {
                     if !html || name == "img" {
                         return Ok(());
                     }
-                    if name == "meta"
-                        && el
-                            .get_attribute("name")
-                            .is_some_and(|n| n.trim().eq_ignore_ascii_case("color-scheme"))
-                        && el.get_attribute("content").is_some_and(|v| {
-                            v.split_ascii_whitespace()
-                                .any(|s| s.eq_ignore_ascii_case("dark"))
-                        })
-                    {
-                        own.set(true);
-                    }
-                    if name == "style" && el.get_attribute("media").is_some_and(|v| dark_query(&v))
-                    {
-                        own.set(true);
-                    }
-                    if !own.get() {
-                        attributes(el, &mut palette.borrow_mut(), &ground, &page_level)?;
-                    }
-                    Ok(())
+                    attributes(el, &mut palette.borrow_mut(), &ground, &page_level, &ink)
                 }),
                 text!("style", |chunk| {
                     if !html_style.get() {
@@ -95,16 +155,14 @@ pub(super) fn page(html: &str, look: &str) -> Page {
                         &css,
                         &mut palette.borrow_mut(),
                         ground.get(),
-                        &own,
                         0,
                         &mut mapped,
                     );
                     // CSS in a style element is raw HTML text. Never synthesize a closing tag.
-                    if own.get()
-                        || mapped
-                            .as_bytes()
-                            .windows(7)
-                            .any(|w| w.eq_ignore_ascii_case(b"</style"))
+                    if mapped
+                        .as_bytes()
+                        .windows(7)
+                        .any(|w| w.eq_ignore_ascii_case(b"</style"))
                     {
                         chunk.set_str(css);
                     } else {
@@ -116,19 +174,12 @@ pub(super) fn page(html: &str, look: &str) -> Page {
             ..RewriteStrSettings::default()
         },
     );
-    if own.get() {
-        pin_author_scheme(html, property("--hb-scheme") == Some("dark"))
-            .map_or(Page::Original, Page::OwnScheme)
-    } else {
-        let painted = palette.borrow().painted;
-        result.map_or(Page::Original, |html| Page::Themed { html, painted })
-    }
-}
-
-/// The reader's scheme written into the mail's `prefers-color-scheme` queries (litehtml knows
-/// no such feature, and a web view asked the desktop); `look` names it (`--hb-scheme`).
-pub(super) fn pin_scheme(html: &str, look: &str) -> Option<String> {
-    pin_author_scheme(html, dark_look(look))
+    let painted = palette.borrow().painted;
+    result.map_or(Page::Original, |html| Page::Themed {
+        html,
+        painted,
+        ink: ink.get(),
+    })
 }
 
 /// The reader's scheme is dark (`--hb-scheme` in `look`).
@@ -138,22 +189,42 @@ pub(super) fn dark_look(look: &str) -> bool {
         .any(|(key, value)| key.trim() == "--hb-scheme" && value.trim() == "dark")
 }
 
-/// Every `prefers-color-scheme` query is pinned to the reader's scheme (`(min-width:0px)` for
-/// a match, `(min-width:99999px)` for the other). Keep every other authored feature, breakpoint
-/// and color.
-fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
+/// The reader's scheme written into the mail's `prefers-color-scheme` queries (litehtml knows
+/// no such feature, and a web view asked the desktop): `(min-width:0px)` for a match,
+/// `(min-width:99999px)` for the other. Keep every other authored feature, breakpoint and color.
+pub(super) fn pin_scheme(html: &str, dark: bool) -> Option<Pinned> {
     let mut css = String::new();
     let html_style = Cell::new(false);
-    rewrite_str(
+    // The style element's own query applies in the reader's dark scheme.
+    let dark_sheet = Cell::new(false);
+    let scheme = Scheme::default();
+    let own = &scheme.own;
+    let html = rewrite_str(
         html,
         RewriteStrSettings {
             element_content_handlers: vec![
+                element!("meta", |el| {
+                    if el
+                        .get_attribute("name")
+                        .is_some_and(|n| n.trim().eq_ignore_ascii_case("color-scheme"))
+                        && el.get_attribute("content").is_some_and(|v| {
+                            v.split_ascii_whitespace()
+                                .any(|s| s.eq_ignore_ascii_case("dark"))
+                        })
+                    {
+                        own.set(true);
+                    }
+                    Ok(())
+                }),
                 element!("style", |el| {
                     let html = el.namespace_uri() == "http://www.w3.org/1999/xhtml";
                     html_style.set(html);
+                    dark_sheet.set(false);
                     // litehtml reads no `media` attribute on a style element: its sheet goes
                     // inside an `@media` block of the same query.
                     if html && let Some(media) = el.get_attribute("media") {
+                        own.set(own.get() || dark_query(&media));
+                        dark_sheet.set(dark && dark_query(&media));
                         el.remove_attribute("media");
                         el.prepend(
                             &format!("@media {}{{", pin_query(&media, dark)),
@@ -170,7 +241,8 @@ fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
                     css.push_str(chunk.as_str());
                     if chunk.last_in_text_node() {
                         let mut result = String::with_capacity(css.len());
-                        pin_stylesheet(&css, dark, 0, &mut result);
+                        let active = dark_sheet.get();
+                        pin_stylesheet(&css, dark, active, &scheme, 0, &mut result);
                         chunk.set_str(result);
                         css.clear();
                     } else {
@@ -182,30 +254,53 @@ fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
             ..Default::default()
         },
     )
-    .ok()
+    .ok()?;
+    Some(Pinned {
+        html,
+        own: scheme.own.get(),
+        dark_grounds: scheme.dark_grounds.get(),
+        light_grounds: scheme.light_grounds.get(),
+    })
 }
 
-fn pin_stylesheet(css: &str, dark: bool, depth: usize, out: &mut String) {
+/// `active`: the sheet is inside a dark query that applies in a dark reader.
+fn pin_stylesheet(
+    css: &str,
+    dark: bool,
+    active: bool,
+    scheme: &Scheme,
+    depth: usize,
+    out: &mut String,
+) {
     if depth >= 24 {
         out.push_str(css);
         return;
     }
     for part in parts(css) {
         match part {
-            Part::Declaration(raw) => out.push_str(raw),
+            Part::Declaration(raw) => {
+                if active {
+                    scheme.dark_rule(raw);
+                }
+                out.push_str(raw)
+            }
             Part::Block {
                 prelude,
                 body,
                 closed,
                 ..
             } => {
-                if media_prelude(prelude).is_some() {
+                let mut inner = active;
+                if let Some(media) = media_prelude(prelude) {
+                    let wants_dark = dark_query(media);
+                    scheme.own.set(scheme.own.get() || wants_dark);
+                    inner |= dark && wants_dark;
                     out.push_str(&pin_query(prelude, dark))
                 } else {
                     out.push_str(prelude)
                 }
                 out.push('{');
-                pin_stylesheet(body, dark, depth + 1, out);
+                pin_stylesheet(body, dark, inner, scheme, depth + 1, out);
                 if closed {
                     out.push('}')
                 }
@@ -314,11 +409,13 @@ fn page_wrapper(el: &Element) -> bool {
         })
 }
 
+/// `ink`: the text colors as written ([`Page::Themed`]).
 fn attributes(
     el: &mut Element,
     theme: &mut MailTheme,
     inherited: &Rc<Cell<Oklch>>,
     page_level: &Rc<Cell<bool>>,
+    ink: &Cell<Ink>,
 ) -> lol_html::HandlerResult {
     let parent = inherited.get();
     let mut ground = parent;
@@ -351,7 +448,15 @@ fn attributes(
         let mut result = String::with_capacity(style.len());
         for part in parts(&style) {
             match part {
-                Part::Declaration(raw) => declaration(raw, theme, ground, &mut result),
+                Part::Declaration(raw) => {
+                    if let Some((name, value, ..)) = fields(raw)
+                        && name.eq_ignore_ascii_case("color")
+                        && let Some(color) = parse_color(value)
+                    {
+                        ink.set(ink.get().with(color));
+                    }
+                    declaration(raw, theme, ground, &mut result)
+                }
                 Part::Block { raw, .. } => result.push_str(raw),
             }
         }
@@ -361,6 +466,9 @@ fn attributes(
     }
     for attr in ["color", "text", "link", "vlink", "alink"] {
         if let Some(color) = el.get_attribute(attr).and_then(|s| parse_color(s.trim())) {
+            if matches!(attr, "color" | "text") {
+                ink.set(ink.get().with(color));
+            }
             let fg = theme.map(color, Role::Text);
             el.set_attribute(attr, &legacy_text(theme.readable(fg, ground), ground))?;
         }
@@ -653,14 +761,7 @@ fn declaration(raw: &str, theme: &mut MailTheme, ground: Oklch, out: &mut String
     out.push_str(suffix);
 }
 
-fn rewrite_css(
-    css: &str,
-    theme: &mut MailTheme,
-    parent: Oklch,
-    own: &Cell<bool>,
-    depth: usize,
-    out: &mut String,
-) {
+fn rewrite_css(css: &str, theme: &mut MailTheme, parent: Oklch, depth: usize, out: &mut String) {
     // Bound stack use and parsing work on adversarial nested media queries.
     if depth >= 24 {
         out.push_str(css);
@@ -676,12 +777,9 @@ fn rewrite_css(
                 closed,
                 ..
             } => {
-                if media_prelude(prelude).is_some_and(dark_query) {
-                    own.set(true);
-                }
                 out.push_str(prelude);
                 out.push('{');
-                rewrite_css(body, theme, ground, own, depth + 1, out);
+                rewrite_css(body, theme, ground, depth + 1, out);
                 if closed {
                     out.push('}');
                 }
@@ -805,28 +903,108 @@ mod tests {
     }
 
     #[test]
-    fn themed_mail_with_its_own_scheme_keeps_all_sender_rules() {
+    fn a_mail_with_its_own_scheme_keeps_its_rules_as_sent_and_joins_the_theme_when_matched() {
         for css in [
             r#"<style>@MEDIA screen and ( Prefers-Color-Scheme /* email */ : DARK ){p{color:white}}</style>"#,
             r#"<meta content="light DARK" name='color-scheme'>"#,
             r#"<STYLE media="(prefers-color-scheme: dark)">p{color:white}</STYLE>"#,
         ] {
             let source = format!("<table bgcolor='white'><tr><td>Hello</td></tr></table>{css}");
-            let doc = document(&source, false, DARK, true);
-            assert!(doc.contains("<table bgcolor='white'>"), "{doc}");
+            let sent = document(&source, false, DARK, false);
+            assert!(sent.contains("<table bgcolor='white'>"), "{sent}");
+            assert!(sent.contains("html{color-scheme:var(--hb-scheme);color:#fff}"));
             if css.to_ascii_lowercase().contains("prefers-color") {
-                assert!(doc.contains("(min-width:0px)"), "{doc}");
+                assert!(sent.contains("(min-width:0px)"), "{sent}");
                 assert!(
-                    document(&source, false, &DARK.replace(":dark", ":light"), true)
+                    document(&source, false, &DARK.replace(":dark", ":light"), false)
                         .contains("(min-width:99999px)")
                 );
             } else {
-                assert!(doc.ends_with(&source));
+                assert!(sent.ends_with(&source));
             }
-            assert!(doc.contains("html{color-scheme:var(--hb-scheme);color:#fff}"));
+            let matched = document(&source, false, DARK, true);
+            assert!(
+                matched.contains(THEMED) && !matched.contains("bgcolor='white'"),
+                "{matched}"
+            );
         }
         let label = "<table bgcolor='white'><style>p:before{content:'(prefers-color-scheme:dark)'}</style></table>";
-        assert!(!document(label, false, DARK, true).ends_with(label));
+        assert!(
+            !document(label, false, DARK, false).contains("html{color-scheme:var(--hb-scheme)")
+        );
+    }
+
+    /// The color a declaration of `property` gets right after `after` in a page.
+    fn declared(page: &str, after: &str, property: &str) -> Oklch {
+        let rest = &page[page
+            .find(after)
+            .unwrap_or_else(|| panic!("{after} in {page}"))..];
+        let value = &rest[rest.find(property).unwrap() + property.len()..];
+        let end = value.find(['!', ';', '}', '"']).unwrap();
+        parse_color(value[..end].trim()).unwrap_or_else(|| panic!("a color in {value}"))
+    }
+
+    #[test]
+    fn a_dark_scheme_that_keeps_white_grounds_reads_in_the_dark_theme() {
+        // A "dark" scheme that pins white grounds so that no client inverts the design.
+        let mail = r#"<meta name="color-scheme" content="light dark">
+            <style>.card{background-color:#ffffff;color:#000000}
+            @media (prefers-color-scheme: dark){.card{background-color:#FEFEFE !important}}</style>
+            <body style="background-color:#f3f3f3"><table class="card" width="600">
+            <tr><td style="color:#000000">Send and receive</td></tr></table></body>"#;
+        let page = document(mail, false, DARK, true);
+        let ground = declared(&page, "(min-width:0px)", "background-color:");
+        assert!(ground.l < 0.4, "{page}");
+        let text = declared(&page, "<td style=", "color:");
+        assert!(
+            contrast(text.srgb(), ground.srgb()) >= TEXT_CONTRAST,
+            "{page}"
+        );
+        assert!(page.contains(THEMED), "{page}");
+        // A scheme named with no dark rules: the text it writes is dark, so the page is light
+        // (its blue links count for neither).
+        let named = r##"<meta name="color-scheme" content="light dark"><table bgcolor="#ffffff">
+            <tr><td style="color:#2e2638">Terms <a style="color:#067df7">one</a>
+            <a style="color:#067df7">two</a> <a style="color:#067df7">three</a></td></tr></table>"##;
+        let page = crate::html::page(named, false, DARK, true);
+        assert!(page.designed && page.html.contains(THEMED), "{}", page.html);
+        // Shown as sent, the mail keeps the white it asked for.
+        let sent = document(mail, false, DARK, false);
+        assert!(
+            sent.contains("#FEFEFE !important") && !sent.contains(THEMED),
+            "{sent}"
+        );
+    }
+
+    #[test]
+    fn a_dark_design_of_its_own_shows_as_its_sender_made_it_in_a_dark_reader() {
+        let ruled = r##"<meta name="color-scheme" content="light dark">
+            <style>.card{background-color:#ffffff;color:#222222}
+            @media (prefers-color-scheme: dark){.card{background-color:#14213d !important;color:#e8e8e8 !important}
+            .head{background-color:#0b132b !important}.cta{background-color:#ffffff !important}}</style>
+            <table bgcolor="#ffffff"><tr><td class="card">Weekly digest <a class="cta">Read</a></td></tr></table>"##;
+        // Dark in every scheme, with no dark rules.
+        let always = r##"<meta name="color-scheme" content="light dark">
+            <body style="background:#000000"><table width="600" bgcolor="#111111"><tr>
+            <td style="color:#ffffff;border:1px solid #ffffff">Listing</td></tr></table></body>"##;
+        for (mail, kept) in [
+            (ruled, "background-color:#14213d !important"),
+            (always, "bgcolor=\"#111111\""),
+        ] {
+            for themed in [false, true] {
+                let page = crate::html::page(mail, false, DARK, themed);
+                assert!(!page.designed, "nothing to switch: {mail}");
+                assert!(page.html.contains(crate::html::OWN_DARK), "{}", page.html);
+                assert!(page.html.contains(kept), "{}", page.html);
+            }
+            // A light reader maps the light design, as for any designed mail.
+            let light = crate::html::page(mail, false, &DARK.replace(":dark", ":light"), true);
+            assert!(
+                light.designed && light.html.contains(THEMED),
+                "{}",
+                light.html
+            );
+        }
     }
 
     #[test]
@@ -900,7 +1078,7 @@ mod tests {
                 include_str!("../../../demo/mail/storage-reminder.html"),
                 false,
                 &look,
-                true,
+                false,
             );
             let (query, text, main) = if dark {
                 ("(min-width:0px)", "#edf4fb", "#1b3042")

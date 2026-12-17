@@ -36,6 +36,10 @@ install -Dm755 "$target/release/hyperbox" "$appdir/usr/bin/hyperbox"
 install -Dm644 "$data/email.hyperbox.Hyperbox.desktop" "$appdir/usr/share/applications/email.hyperbox.Hyperbox.desktop"
 mkdir -p "$appdir/usr/share/icons"
 cp -r "$data/icons/hicolor" "$appdir/usr/share/icons/"
+# The AppStream entry with this build's release, for software centers and package managers.
+install -d "$appdir/usr/share/metainfo"
+sed "s|<releases>|&\n    <release version=\"$version\" date=\"$(date -u +%F)\"/>|" \
+  "$data/email.hyperbox.Hyperbox.metainfo.xml" > "$appdir/usr/share/metainfo/email.hyperbox.Hyperbox.metainfo.xml"
 install -Dm644 LICENSE "$appdir/usr/share/licenses/hyperbox/LICENSE"
 
 # The QML is compiled into the binary; the plugin reads the sources to find the Qt modules they

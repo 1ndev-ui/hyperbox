@@ -10,9 +10,14 @@
 //!   `position` or `anchor` paging, `calculateTotal`) and `Email/changes` over
 //!   [`JmapState::emails`] and its change log ([`FakeJmap::add_email`],
 //!   [`FakeJmap::update_email`], [`FakeJmap::destroy_email`]); `Email/set` updates of
-//!   `keywords` and `mailboxIds` (strict, as `patched` says). Every request body is kept in
+//!   `keywords` and `mailboxIds` (strict, as `patched` says) and destroys; `Email/import` of
+//!   uploaded blobs; `Identity/get` ([`JmapState::identities`]) and `EmailSubmission/set`
+//!   with creation ids (`#m`) and `onSuccessUpdateEmail` ([`JmapState::submissions`],
+//!   [`JmapState::refuse_submission`]), only with the submission capability in `using`.
+//!   Every request body is kept in
 //!   [`JmapState::requests`].
-//! - `GET /jmap/download/{accountId}/{blobId}/{name}`: [`JmapState::blobs`].
+//! - `GET /jmap/download/{accountId}/{blobId}/{name}`: [`JmapState::blobs`]. `POST
+//!   /jmap/upload/{accountId}/` adds one (`u1`, `u2`, …).
 //! - The session's limits hold: a request with more calls than `maxCallsInRequest` or more bytes
 //!   than `maxSizeRequest` is a 400 `limit` problem; a `/get` with more ids than
 //!   `maxObjectsInGet` is a `requestTooLarge` method error.
@@ -85,6 +90,15 @@ pub struct JmapState {
     pub blobs: HashMap<String, Vec<u8>>,
     /// A download answers 302 to this URL.
     pub download_redirect: Option<String>,
+    /// Identity objects (`id`, `email`) for `Identity/get`.
+    pub identities: Vec<Value>,
+    /// The submissions made: each `EmailSubmission` with its `emailId` and `envelope`.
+    pub submissions: Vec<Value>,
+    /// `EmailSubmission/set` refuses every create with this SetError type.
+    pub refuse_submission: Option<String>,
+    /// A request with `EmailSubmission/set` gets this HTTP status and an empty body, after
+    /// the fake did its work (a server that failed after it sent).
+    pub submit_status: Option<u16>,
 }
 
 /// One entry of the Email change log.
@@ -225,6 +239,10 @@ impl FakeJmap {
             max_query: None,
             blobs: HashMap::new(),
             download_redirect: None,
+            identities: vec![json!({ "id": "id-lina", "email": "lina@example.com" })],
+            submissions: Vec::new(),
+            refuse_submission: None,
+            submit_status: None,
         };
         let server = MockServer::start().await;
         let state = Arc::new(Mutex::new(state));
@@ -328,6 +346,16 @@ impl Respond for Responder {
                 }
             }
             ("POST", "/jmap/api/") => api(&mut state, &request.body),
+            ("POST", path) if path == format!("/jmap/upload/{ACCOUNT}/") => {
+                let blob = format!("u{}", state.blobs.len() + 1);
+                state.blobs.insert(blob.clone(), request.body.clone());
+                ResponseTemplate::new(201).set_body_json(json!({
+                    "accountId": ACCOUNT,
+                    "blobId": blob,
+                    "type": "message/rfc822",
+                    "size": request.body.len(),
+                }))
+            }
             ("GET", path) if path.starts_with("/jmap/download/") => download(&state, path),
             _ => ResponseTemplate::new(404),
         }
@@ -383,6 +411,9 @@ fn api(state: &mut JmapState, body: &[u8]) -> ResponseTemplate {
     if let Some(raw) = &state.raw_api {
         return ResponseTemplate::new(200).set_body_raw(raw.clone(), "application/json");
     }
+    let sends = request_sends(&state.requests);
+    let mut created = HashMap::new();
+    let submits = calls.iter().any(|c| c[0] == "EmailSubmission/set");
     let mut responses = Vec::new();
     for call in calls {
         let (name, args, id) = (
@@ -390,14 +421,20 @@ fn api(state: &mut JmapState, body: &[u8]) -> ResponseTemplate {
             &call[1],
             call[2].clone(),
         );
+        let needs_submission =
+            name.starts_with("Identity/") || name.starts_with("EmailSubmission/");
         let answer = match state.method_errors.get(&name) {
             Some(kind) => Err(kind.clone()),
-            None => method(state, &name, args, limit("maxObjectsInGet")),
+            None if needs_submission && !sends => Err("unknownMethod".into()),
+            None => method(state, &name, args, limit("maxObjectsInGet"), &mut created),
         };
         responses.push(match answer {
             Ok(args) => json!([name, args, id]),
             Err(kind) => json!(["error", { "type": kind }, id]),
         });
+    }
+    if let Some(status) = state.submit_status.filter(|_| submits) {
+        return ResponseTemplate::new(status);
     }
     let session_state = state.session["state"].clone();
     ResponseTemplate::new(200).set_body_json(json!({
@@ -406,11 +443,22 @@ fn api(state: &mut JmapState, body: &[u8]) -> ResponseTemplate {
     }))
 }
 
+/// The last request names the submission capability in `using`.
+fn request_sends(requests: &[Value]) -> bool {
+    requests.last().is_some_and(|r| {
+        r["using"]
+            .as_array()
+            .is_some_and(|u| u.iter().any(|c| c == "urn:ietf:params:jmap:submission"))
+    })
+}
+
+/// `created`: the ids of the objects this request made, by creation id (`#m` refers to `m`).
 fn method(
     state: &mut JmapState,
     name: &str,
     args: &Value,
     max_objects: usize,
+    created: &mut HashMap<String, String>,
 ) -> Result<Value, String> {
     if args["accountId"] != ACCOUNT {
         return Err("accountNotFound".into());
@@ -588,7 +636,114 @@ fn method(
                 "destroyed": destroyed,
             }))
         }
+        "Email/import" => {
+            let mut made = serde_json::Map::new();
+            let mut not_made = serde_json::Map::new();
+            let emails = args["emails"].as_object().cloned().unwrap_or_default();
+            for (creation, wanted) in emails {
+                let blob = wanted["blobId"].as_str().unwrap_or_default().to_owned();
+                if !state.blobs.contains_key(&blob) {
+                    not_made.insert(creation, json!({ "type": "blobNotFound" }));
+                    continue;
+                }
+                let id = format!("i{}", state.emails.len() + 1);
+                let mut new = email(&id, "", "2026-11-21T09:00:00Z");
+                new["blobId"] = json!(blob);
+                new["mailboxIds"] = wanted["mailboxIds"].clone();
+                new["keywords"] = wanted["keywords"].clone();
+                if new["mailboxIds"].as_object().is_none_or(|m| m.is_empty()) {
+                    not_made.insert(creation, json!({ "type": "invalidProperties" }));
+                    continue;
+                }
+                state.emails.push(new);
+                state.log(EmailKind::Created, &id);
+                created.insert(creation.clone(), id.clone());
+                made.insert(creation, json!({ "id": id, "blobId": blob }));
+            }
+            Ok(json!({
+                "accountId": ACCOUNT,
+                "newState": format!("e{}", state.email_state),
+                "created": made,
+                "notCreated": not_made,
+            }))
+        }
+        "Identity/get" => Ok(json!({
+            "accountId": ACCOUNT,
+            "state": "i1",
+            "list": state.identities,
+            "notFound": [],
+        })),
+        "EmailSubmission/set" => {
+            let mut made = serde_json::Map::new();
+            let mut not_made = serde_json::Map::new();
+            let mut updates = serde_json::Map::new();
+            let creates = args["create"].as_object().cloned().unwrap_or_default();
+            for (creation, wanted) in creates {
+                let email_id = match wanted["emailId"].as_str() {
+                    Some(reference) if reference.starts_with('#') => {
+                        created.get(&reference[1..]).cloned()
+                    }
+                    Some(id) => Some(id.to_owned()),
+                    None => None,
+                };
+                let known = email_id
+                    .as_ref()
+                    .is_some_and(|id| state.emails.iter().any(|e| e["id"] == id.as_str()));
+                let identity = state
+                    .identities
+                    .iter()
+                    .any(|i| i["id"] == wanted["identityId"]);
+                let refusal = match (&state.refuse_submission, known, identity) {
+                    (Some(kind), _, _) => Some(kind.clone()),
+                    (None, false, _) => Some("invalidProperties".to_owned()),
+                    (None, true, false) => Some("forbiddenFrom".to_owned()),
+                    (None, true, true) => None,
+                };
+                if let Some(kind) = refusal {
+                    not_made.insert(creation, json!({ "type": kind }));
+                    continue;
+                }
+                let email_id = email_id.unwrap();
+                let id = format!("s{}", state.submissions.len() + 1);
+                state.submissions.push(json!({
+                    "id": id,
+                    "emailId": email_id,
+                    "identityId": wanted["identityId"],
+                    "envelope": wanted["envelope"],
+                }));
+                if let Some(patch) = args["onSuccessUpdateEmail"].get(format!("#{creation}")) {
+                    updates.insert(email_id, patch.clone());
+                }
+                made.insert(creation, json!({ "id": id }));
+            }
+            for (email_id, patch) in updates {
+                let email = state
+                    .emails
+                    .iter_mut()
+                    .find(|e| e["id"] == email_id.as_str());
+                if let Some(email) = email {
+                    *email = patched(email, &patch)?;
+                    state.log(EmailKind::Updated, &email_id);
+                }
+            }
+            Ok(json!({
+                "accountId": ACCOUNT,
+                "newState": format!("s{}", state.submissions.len()),
+                "created": made,
+                "notCreated": not_made,
+            }))
+        }
         "Email/set" => {
+            let mut destroyed = Vec::new();
+            for id in args["destroy"].as_array().cloned().unwrap_or_default() {
+                let before = state.emails.len();
+                state.emails.retain(|e| e["id"] != id);
+                if state.emails.len() < before {
+                    let id = id.as_str().unwrap_or_default().to_owned();
+                    state.log(EmailKind::Destroyed, &id);
+                    destroyed.push(id);
+                }
+            }
             let mut updated = serde_json::Map::new();
             let mut not_updated = serde_json::Map::new();
             let updates = args["update"].as_object().cloned().unwrap_or_default();
@@ -613,6 +768,7 @@ fn method(
                 "newState": format!("e{}", state.email_state),
                 "updated": updated,
                 "notUpdated": not_updated,
+                "destroyed": destroyed,
             }))
         }
         _ => Err("unknownMethod".into()),

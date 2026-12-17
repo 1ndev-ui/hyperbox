@@ -4,9 +4,9 @@ use hyperbox_core::contract::model::{Flags, FolderRole};
 use hyperbox_core::contract::source::DraftMirror;
 use hyperbox_core::contract::{Error, Result};
 
-use crate::headers;
 use crate::session::{Budget, Command, Session};
 use crate::uidset::UidSet;
+use hyperbox_mime::headers;
 
 pub(crate) async fn mirror(
     session: &mut Session,

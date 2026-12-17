@@ -1,6 +1,6 @@
-//! The few RFC 5322 header facts the source needs without a MIME parser: the Message-ID (one
-//! Message across mailboxes), the envelope addresses for SMTP, and Bcc removal before DATA.
-//! Full parsing is `hyperbox-mime`'s job, in the sync engine.
+//! The few RFC 5322 header facts that the mail backends need without a full parse: the
+//! Message-ID (one Message across mailboxes), the envelope addresses of a submission, and Bcc
+//! removal before the message leaves. The full parse is [`crate::parse`]'s job.
 
 use std::ops::Range;
 
@@ -58,7 +58,7 @@ fn named<'a>(
 }
 
 /// The unfolded values of every field called `name`.
-pub(crate) fn values(raw: &[u8], name: &str) -> Vec<String> {
+pub fn values(raw: &[u8], name: &str) -> Vec<String> {
     named(raw, name)
         .map(|(n, field)| {
             let text = String::from_utf8_lossy(&raw[n.end + 1..field.end]);
@@ -72,7 +72,7 @@ pub(crate) fn values(raw: &[u8], name: &str) -> Vec<String> {
 }
 
 /// The Message-ID, without angle brackets.
-pub(crate) fn message_id(raw: &[u8]) -> Option<String> {
+pub fn message_id(raw: &[u8]) -> Option<String> {
     let value = values(raw, "Message-ID").into_iter().next()?;
     let bracketed = value
         .split_once('<')
@@ -89,7 +89,7 @@ pub fn from_address(raw: &[u8]) -> Option<String> {
 }
 
 /// The addresses (`local@domain`) in every field called `name`, in order.
-pub(crate) fn addresses(raw: &[u8], name: &str) -> Vec<String> {
+pub fn addresses(raw: &[u8], name: &str) -> Vec<String> {
     values(raw, name)
         .iter()
         .flat_map(|v| address_list(v))
@@ -158,8 +158,26 @@ fn address_list(value: &str) -> Vec<String> {
     out
 }
 
+/// The envelope of a submission from the message's own header: the sender from `Sender`, else
+/// `From`; the recipients from `To`, `Cc` and `Bcc`, each once whatever its case.
+pub fn envelope(raw: &[u8]) -> (Option<String>, Vec<String>) {
+    let sender = addresses(raw, "Sender")
+        .into_iter()
+        .chain(addresses(raw, "From"))
+        .next();
+    let mut recipients: Vec<String> = Vec::new();
+    for field in ["To", "Cc", "Bcc"] {
+        for address in addresses(raw, field) {
+            if !recipients.iter().any(|r| r.eq_ignore_ascii_case(&address)) {
+                recipients.push(address);
+            }
+        }
+    }
+    (sender, recipients)
+}
+
 /// The message without its `Bcc` fields, so blind recipients stay hidden from the others.
-pub(crate) fn without_bcc(raw: &[u8]) -> Vec<u8> {
+pub fn without_bcc(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len());
     let mut kept_from = 0;
     for (_, field) in named(raw, "Bcc") {
@@ -174,10 +192,29 @@ pub(crate) fn without_bcc(raw: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// Seeded random bytes from an alphabet of syntax characters: many near-valid shapes.
+    fn inputs(alphabet: &[u8], count: usize) -> Vec<Vec<u8>> {
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        (0..count)
+            .map(|_| {
+                let len = (next() % 200) as usize;
+                (0..len)
+                    .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])
+                    .collect()
+            })
+            .collect()
+    }
+
     #[test]
     fn survives_garbage_headers() {
         let alphabet = b"Bcc:To:Message-ID<>@\"(),;:\\ \t\r\n\xc3\xa9x";
-        for input in crate::fuzz::inputs(alphabet, 5000) {
+        for input in inputs(alphabet, 5000) {
             let _ = message_id(&input);
             let _ = addresses(&input, "To");
             let out = without_bcc(&input);

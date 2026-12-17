@@ -268,7 +268,11 @@ pub(crate) async fn run(
         let candidate_ids: BTreeSet<_> = hits
             .iter()
             .filter(|(loc, _, _)| !state.is_known(*loc))
-            .filter_map(|(_, meta, _)| meta.header.as_deref().and_then(crate::headers::message_id))
+            .filter_map(|(_, meta, _)| {
+                meta.header
+                    .as_deref()
+                    .and_then(hyperbox_mime::headers::message_id)
+            })
             .collect();
         if !candidate_ids.is_empty() {
             let ids: Vec<_> = candidate_ids.iter().map(String::as_str).collect();
@@ -276,7 +280,10 @@ pub(crate) async fn run(
             looked_for_copies = true;
             for (loc, meta, remote_id) in &mut hits {
                 if !state.is_known(*loc)
-                    && let Some(id) = meta.header.as_deref().and_then(crate::headers::message_id)
+                    && let Some(id) = meta
+                        .header
+                        .as_deref()
+                        .and_then(hyperbox_mime::headers::message_id)
                     && let Some(copy) = copies.get(&id)
                 {
                     let canonical = state.canonical(*copy);
@@ -331,7 +338,11 @@ pub(crate) async fn run(
     if !excluded_folders.is_empty() {
         let ids: BTreeSet<_> = headers
             .values()
-            .filter_map(|h| h.header.as_deref().and_then(crate::headers::message_id))
+            .filter_map(|h| {
+                h.header
+                    .as_deref()
+                    .and_then(hyperbox_mime::headers::message_id)
+            })
             .collect();
         if !ids.is_empty() {
             let ids: Vec<_> = ids.iter().map(String::as_str).collect();
@@ -347,7 +358,7 @@ pub(crate) async fn run(
             headers.retain(|_, h| {
                 !h.header
                     .as_deref()
-                    .and_then(crate::headers::message_id)
+                    .and_then(hyperbox_mime::headers::message_id)
                     .is_some_and(|id| excluded.contains(&id))
             });
         }

@@ -2003,6 +2003,7 @@ dependencies = [
  "flate2",
  "hyperbox-conformance",
  "hyperbox-core",
+ "hyperbox-mime",
  "hyperbox-net",
  "hyperbox-providers",
  "hyperbox-sync",

@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use hyperbox_core::contract::model::{FlagChanges, FolderRole};
 use hyperbox_core::contract::source::{
-    Action, Applied, Change, MailSource, PasswordSource, RemoteSummary, SyncCursor,
+    Action, Applied, Change, MailSource, MailSubmission, PasswordSource, RemoteSummary, SentCopy,
+    SyncCursor,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_jmap::{Jmap, SignIn};
@@ -22,6 +23,9 @@ struct Server {
     session: String,
     user: String,
     password: String,
+    /// The second account: it starts with no mail.
+    user2: String,
+    password2: String,
 }
 
 impl Server {
@@ -36,12 +40,18 @@ impl Server {
             session: var("HYPERBOX_JMAP_SESSION")?,
             user: var("HYPERBOX_JMAP_USER")?,
             password: var("HYPERBOX_JMAP_PASSWORD")?,
+            user2: var("HYPERBOX_JMAP_USER2")?,
+            password2: var("HYPERBOX_JMAP_PASSWORD2")?,
         })
     }
 
     fn client(&self, password: &str) -> Jmap {
+        self.client_of(&self.user, password)
+    }
+
+    fn client_of(&self, user: &str, password: &str) -> Jmap {
         let sign_in = SignIn::Password {
-            user: self.user.clone(),
+            user: user.to_owned(),
             password: Arc::new(Secret(password.to_owned())),
         };
         Jmap::routed(sign_in, &self.session, &[], &self.origin).unwrap()
@@ -75,12 +85,29 @@ impl PasswordSource for Secret {
     }
 }
 
-fn subject(summary: &RemoteSummary) -> String {
+fn subject_of(summary: &RemoteSummary) -> String {
     String::from_utf8_lossy(&summary.headers)
         .lines()
         .find_map(|l| l.strip_prefix("Subject: "))
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Every Summary of a first sync, also two with one subject.
+async fn all_summaries(jmap: &Jmap) -> Vec<RemoteSummary> {
+    let mut all = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = jmap.sync(cursor.as_ref(), 50).await.unwrap();
+        all.extend(page.changes.into_iter().filter_map(|c| match c {
+            Change::Summary(s) => Some(s),
+            _ => None,
+        }));
+        if !page.more {
+            return all;
+        }
+        cursor = Some(page.cursor);
+    }
 }
 
 /// The first sync to its end: every Summary by subject, and the cursor after it.
@@ -91,7 +118,7 @@ async fn first_sync(jmap: &Jmap) -> (BTreeMap<String, RemoteSummary>, SyncCursor
         let page = jmap.sync(cursor.as_ref(), 2).await.unwrap();
         for change in page.changes {
             if let Change::Summary(s) = change {
-                all.insert(subject(&s), s);
+                all.insert(subject_of(&s), s);
             }
         }
         if !page.more {
@@ -262,4 +289,52 @@ async fn stalwart_takes_flags_moves_and_trash() {
     // Back where the fixture had it.
     apply(moved(&inbox, &trash)).await;
     assert_eq!(stored("mailboxIds").await, json!({ &inbox: true }));
+}
+
+#[tokio::test]
+async fn stalwart_sends_and_keeps_the_sent_copy() {
+    let Some(server) = Server::from_env() else {
+        return;
+    };
+    // Bob writes to himself: Ada's fixture mail stays as the other tests expect it.
+    let bob = server.client_of(&server.user2, &server.password2);
+    // A subject of its own, so a run finds its own message among earlier runs'.
+    let subject = format!("Sent by the test at {}", std::process::id());
+    let raw = format!(
+        "From: Bob <{0}>\r\nTo: Bob <{0}>\r\nSubject: {subject}\r\n\
+         Message-ID: <{1}@example.com>\r\n\r\nHello.\r\n",
+        server.user2,
+        std::process::id()
+    );
+    let sent = bob.send(raw.as_bytes(), None).await.unwrap();
+    let SentCopy::ServerKept(Some(id)) = sent else {
+        panic!("{sent:?}");
+    };
+    let folders = bob.folders().await.unwrap();
+    let role = |role| {
+        folders
+            .iter()
+            .find(|f| f.role == Some(role))
+            .unwrap()
+            .remote_id
+            .clone()
+    };
+    let (sent_folder, inbox) = (role(FolderRole::Sent), role(FolderRole::Inbox));
+
+    // Delivery is local but not at once.
+    for _ in 0..50 {
+        let mine: Vec<RemoteSummary> = all_summaries(&bob)
+            .await
+            .into_iter()
+            .filter(|s| subject_of(s) == subject)
+            .collect();
+        let copy = mine.iter().find(|s| s.remote_id == id).unwrap();
+        assert_eq!(copy.folders, [sent_folder.clone()]);
+        assert!(!copy.flags.draft);
+        if mine.iter().any(|s| s.folders.contains(&inbox)) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("the message never came to the Inbox");
 }

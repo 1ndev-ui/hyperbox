@@ -39,6 +39,11 @@ RUN case "$TARGETARCH" in \
   && ln -s /opt/qt/${QT_VERSION}/gcc_* /opt/qt/current \
   # The GPS-over-serial position plugin needs QtSerialPort; nothing in Hyperbox uses it.
   && rm /opt/qt/current/plugins/position/libqtposition_nmea.so
+  # Qt's aarch64 build ships its ICU 73 with the link names (libicuuc.so), which come first on the
+  # link line: the app then linked Qt's ICU 73 against the system's ICU headers (74 on Ubuntu 24.04)
+  # and missed every symbol. Qt keeps its versioned files; the app links the system's ICU, as the
+  # x86_64 build does (Qt's x86_64 build ships no link names).
+  && rm -f /opt/qt/current/lib/libicuuc.so /opt/qt/current/lib/libicui18n.so /opt/qt/current/lib/libicudata.so
 # vpk (Velopack's packer, docs/adr/0017) makes the AppImage, the update packages and the feed.
 # The same version as the velopack crate in crates/app/Cargo.toml.
 ARG VPK_VERSION=1.3.39-g8d2844f

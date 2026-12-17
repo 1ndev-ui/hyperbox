@@ -302,6 +302,12 @@ Every event is a typed value in the code, and the server drops any field it does
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
 
+## Google security audit (CASA)
+
+To let you sign in to Gmail with Google, an app that reads your mail must pass Google's verification, and that includes an independent security audit: [CASA](https://appdefensealliance.dev/casa) (Cloud Application Security Assessment). Until it passes, Google limits the app to 100 people.
+
+I paid for the audit with my own money. An authorized lab tests Hyperbox's source code against the CASA requirements, and Google then reviews its report. The audit is in progress now. Until then, new Gmail and Google Workspace accounts connect with an [app password](https://myaccount.google.com/apppasswords); after it passes, Google sign-in comes back for everyone.
+
 ## Support Hyperbox
 
 Hyperbox is free and open source, and it always will be. I build it alone, with no investors and no ads. If Hyperbox makes your mail a little better, a donation gives me more time to work on it: new features, faster fixes, and the costs of keeping it running. Every donation helps, big or small. Thank you!

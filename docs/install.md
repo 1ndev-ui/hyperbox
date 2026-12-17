@@ -53,9 +53,10 @@ The other ways:
 | System | Package |
 | --- | --- |
 | Arch Linux and Arch-based (Manjaro, EndeavourOS, CachyOS) | AUR: `hyperbox-bin` |
+| NixOS, or Nix on any Linux | The flake (see **Nix**) |
 | Ubuntu 22.04 and later, Debian 12 and later, Fedora, openSUSE, others | AppImage, by hand |
-| macOS 15 and later, Apple silicon or Intel | DMG (see **macOS**) |
-| Windows 10 (1903) and later, x64 | Installer (see **Windows**) |
+| macOS 15 and later, Apple silicon or Intel | Homebrew or the DMG (see **macOS**) |
+| Windows 10 (1903) and later, x64 | Installer or Scoop (see **Windows**) |
 
 ## Arch Linux (AUR)
 
@@ -64,6 +65,26 @@ yay -S hyperbox-bin        # or: paru -S hyperbox-bin
 ```
 
 The package holds the same files as the AppImage, with its own Qt, in `/opt/hyperbox`, and installs the desktop entry, the D-Bus service file and the icons. pacman updates it; the app does not update itself.
+
+## Nix
+
+```sh
+nix profile install github:daedlock/hyperbox
+```
+
+The repo is a flake (`flake.nix`, `nix/package.nix`) for x86_64 and aarch64 Linux. Nix builds Hyperbox from source with the Qt of nixpkgs (nixos-unstable, Qt 6.12), so the first install compiles for a while. The build has no updater: `nix profile upgrade hyperbox` updates it, and About says so. To install a release (0.1.65 and later), name its tag: `github:daedlock/hyperbox/v0.1.65`.
+
+On NixOS, add the flake to your configuration's inputs:
+
+```nix
+inputs.hyperbox.url = "github:daedlock/hyperbox";
+# in your configuration:
+environment.systemPackages = [ inputs.hyperbox.packages.${pkgs.system}.default ];
+```
+
+On a Linux that is not NixOS, a program from Nix does not find the system's graphics drivers, and Hyperbox needs the GPU (it ends at start without it): start it through [nixGL](https://github.com/nix-community/nixGL), for example `nix run --impure github:nix-community/nixGL -- hyperbox`, or use the AppImage there.
+
+`overlays.default` adds `pkgs.hyperbox` for an overlay setup. The package installs the desktop entry, the D-Bus service file, the icons and the AppStream entry.
 
 ## AppImage by hand (Ubuntu, Debian, Fedora and others)
 
@@ -98,6 +119,7 @@ Your mail data and settings stay in `~/.hyperbox`.
 Hyperbox for macOS is a disk image with `Hyperbox.app` inside: `Hyperbox-X.Y.Z-macos-arm64.dmg` for Apple silicon, `Hyperbox-X.Y.Z-macos-x86_64.dmg` for an Intel Mac. It brings its own Qt. It needs macOS 15 or later.
 
 - **One line:** `curl -fsSL https://hyperbox.email/install.sh | sh` downloads the DMG, checks it against `SHA256SUMS`, copies `Hyperbox.app` to `/Applications` and links `~/.local/bin/hyperbox` to it. `sh -s -- --uninstall` removes both.
+- **Homebrew:** `brew install --cask daedlock/tap/hyperbox` takes the cask from Hyperbox's tap ([daedlock/homebrew-tap](https://github.com/daedlock/homebrew-tap)); each release updates it. The app updates itself, so `brew upgrade` leaves it alone; `brew uninstall --cask hyperbox` removes it, and `--zap` also removes your mail and settings (`~/.hyperbox`). Homebrew downloads with a quarantine mark, so the first open asks as below.
 - **By hand:** open the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases) and drag Hyperbox to Applications.
 
 The first open: the releases are signed with Hyperbox's own certificate, but not notarized by Apple (the Apple Developer Program is an open point in [ADR 0017](adr/0017-distribution-and-updates.md)). The one-line installer downloads with `curl`, which sets no download quarantine, so the app opens at once. A DMG from the browser is quarantined: the DMG opens, and at the app's first open macOS says it cannot verify it. Click Done, then allow it in System Settings › Privacy & Security › Open Anyway, and open it again. To skip this, run the one-line installer after the drag: it checks the installed copy and takes the quarantine off. This happens once: the app's own updates need no second allow, and they keep the keychain access and the permissions you gave.
@@ -125,6 +147,15 @@ irm https://hyperbox.email/install.ps1 | iex
 3. It runs Setup.exe with no dialogs (`--silent`). An installed Hyperbox of the same or a newer version stays as it is.
 
 The options are environment variables, because `iex` passes no arguments: `$env:HYPERBOX_VERSION = 'X.Y.Z'` installs that release, `$env:HYPERBOX_UNINSTALL = '1'` removes Hyperbox (the mail, settings and secrets stay), `$env:HYPERBOX_FORCE = '1'` installs again, `$env:HYPERBOX_RELEASE_BASE_URL` names a mirror of the releases. A Setup.exe that the script downloads has no "downloaded from the internet" mark, so SmartScreen does not ask.
+
+**Scoop:** the portable build from Hyperbox's bucket ([daedlock/scoop-bucket](https://github.com/daedlock/scoop-bucket)); each release updates it. It adds Hyperbox to the Start menu (Scoop Apps) and a `hyperbox` command.
+
+```powershell
+scoop bucket add hyperbox https://github.com/daedlock/scoop-bucket
+scoop install hyperbox/hyperbox
+```
+
+The app updates itself in its folder; `scoop update hyperbox` also updates it, and `scoop uninstall hyperbox` removes it (your mail and settings stay).
 
 To use Hyperbox with no install, download `Hyperbox-X.Y.Z-windows-x86_64-Portable.zip` (or `windows-arm64`) from the same page, unzip it to a folder you can write to, and start `Hyperbox.exe`. It updates itself in that folder.
 

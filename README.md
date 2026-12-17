@@ -58,6 +58,18 @@ pacman updates it.
 </details>
 
 <details>
+<summary><b>Nix</b> · NixOS and Nix on Linux</summary>
+<br>
+
+```sh
+nix profile install github:daedlock/hyperbox
+```
+
+The flake builds Hyperbox from source with the Qt of nixpkgs. `nix profile upgrade hyperbox` updates it. In a NixOS configuration, add the flake as an input and `inputs.hyperbox.packages.${pkgs.system}.default` to `environment.systemPackages`.
+
+</details>
+
+<details>
 <summary><b>AppImage</b> · Ubuntu, Debian, Fedora and others</summary>
 <br>
 
@@ -76,8 +88,16 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 </details>
 
 <details>
-<summary><b>macOS</b> · DMG</summary>
+<summary><b>macOS</b> · Homebrew or DMG</summary>
 <br>
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask daedlock/tap/hyperbox
+```
+
+Or by hand:
 
 1. Download the DMG for your Mac from the [releases page](https://github.com/daedlock/hyperbox/releases): `macos-arm64` for Apple silicon (M1 and later), `macos-x86_64` for an Intel Mac.
 2. Drag Hyperbox to Applications.
@@ -86,7 +106,7 @@ No start? Install `fuse3`. On a tiling window manager, start a [keyring](docs/in
 </details>
 
 <details>
-<summary><b>Windows</b> · installer</summary>
+<summary><b>Windows</b> · installer or Scoop</summary>
 <br>
 
 In PowerShell:
@@ -95,7 +115,14 @@ In PowerShell:
 irm https://hyperbox.email/install.ps1 | iex
 ```
 
-It takes the installer for your PC (x64, or ARM64: beta), checks it against `SHA256SUMS` and installs Hyperbox for your user. Or by hand:
+It takes the installer for your PC (x64, or ARM64: beta), checks it against `SHA256SUMS` and installs Hyperbox for your user. With [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add hyperbox https://github.com/daedlock/scoop-bucket
+scoop install hyperbox/hyperbox
+```
+
+Or by hand:
 
 1. Download `Hyperbox-<version>-windows-x86_64-Setup.exe` from the [releases page](https://github.com/daedlock/hyperbox/releases) (`windows-arm64` for an ARM PC, such as a Snapdragon laptop: beta, not yet tested on an ARM device).
 2. Open it. It installs Hyperbox for your user only (no administrator) and adds it to the Start menu and the desktop.

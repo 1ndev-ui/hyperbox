@@ -143,7 +143,7 @@ The run does the rest:
 
 If a build fails after `prepare` pushed the tag, the tag and the draft stay (a draft is invisible to installed AppImages): use "Re-run failed jobs" when the cause was outside the code. When the code must change, delete the draft and the tag, merge the fix and run the workflow again.
 
-Nothing remains by hand: the `aur` job updates the AUR package `hyperbox-bin` after `publish` (below). A release is one click.
+Nothing remains by hand: after `publish`, the `aur` job updates the AUR package `hyperbox-bin`, the `manifests` job the Homebrew tap and the Scoop bucket, and the `winget` job opens the winget pull request (below). A release is one click.
 
 ## aarch64 (beta)
 
@@ -243,6 +243,23 @@ A package that a package manager installs writes `package.json` next to `AppRun`
 A deb or rpm package writes the same file with its own values (for example `{"manager":"apt","package":"hyperbox","update":"sudo apt update && sudo apt install hyperbox"}`). The AppImage and the installer (`install.sh`) write no marker: the AppImage updates itself. The app reads the marker in the update screen (not in this release).
 
 `packaging/aur/PKGBUILD.source` is a draft of a source package `hyperbox` that builds against Arch's Qt 6 on the person's machine. It is not published.
+
+## Homebrew, Scoop and winget
+
+After `publish`, the `manifests` job updates the Homebrew tap and the Scoop bucket, and the `winget` job opens a pull request to Microsoft's winget repo. Each one fails alone: the release stays published.
+
+- **Homebrew** ([daedlock/homebrew-tap](https://github.com/daedlock/homebrew-tap), `Casks/hyperbox.rb`) and **Scoop** ([daedlock/scoop-bucket](https://github.com/daedlock/scoop-bucket), `bucket/hyperbox.json`): `packaging/publish-manifest.sh` fills the templates in `packaging/homebrew/` and `packaging/scoop/` with the version and the release's `SHA256SUMS` lines (the two DMGs; the two portable zips), commits in a clone, and the job pushes. The cask says `auto_updates true` and the bucket's app updates itself: both stay the Velopack releases. By hand: `packaging/publish-manifest.sh homebrew 0.1.64 <clone>`, check the commit, push.
+- **winget** (`Hyperbox.Hyperbox` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)): komac copies the last version's manifest with the new Setup.exe files (x64, ARM64) and opens the pull request from the token owner's fork. Microsoft's checks and a reviewer merge it, so a new version reaches `winget install Hyperbox.Hyperbox` some hours or days after the release. The manifest runs Setup.exe with `--silent`, for the user (no administrator); its entry in Settings › Apps (`ProductCode: Hyperbox`) lets winget see an installed copy and its version.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `HOMEBREW_TAP_DEPLOY_KEY` | secret of the `release` environment | The private half of an ed25519 deploy key with write access on `daedlock/homebrew-tap` (its Settings › Deploy keys, "Hyperbox release workflow"). |
+| `SCOOP_BUCKET_DEPLOY_KEY` | secret of the `release` environment | The same for `daedlock/scoop-bucket`. |
+| `WINGET_TOKEN` | secret of the `release` environment | A classic GitHub token with the `public_repo` scope only, of the account whose fork of winget-pkgs gets the branches. |
+
+## Nix
+
+The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit or tag with the Qt of nixpkgs (nixos-unstable): there is no job, and nothing to publish. cxx-qt finds every Qt module through one qmake, and nixpkgs keeps each module in its own prefix, so the package joins them in one tree with a qmake that reports it (`qt.conf`). Qt's setup hook sets `QMAKE` again, so the package sets it in `preBuild`. It builds without the `updater` feature and sets `HYPERBOX_UPDATE_EXPLANATION`. When nixpkgs moves to a Qt that the app does not build with, pin `flake.lock` to an older nixpkgs. To check: `nix build .#hyperbox -L` (agent-env has Nix with flakes).
 
 ## Discord
 

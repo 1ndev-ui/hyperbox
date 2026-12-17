@@ -32,13 +32,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tar xzf "$src" -C "$work"
 rm -rf "$prefix"
-flags="-mmacosx-version-min=$min -O2"
-# The whole build in the architecture's own process, so clang's default target is that
-# architecture and ICU's data tools run as it.
+flags="-arch $arch -mmacosx-version-min=$min -O2"
+# -arch for every compile and link (Apple's clang keeps its own default under `arch`), and the
+# whole build in the architecture's own process, so ICU's data tools run as it (Rosetta).
 arch "-$arch" /bin/bash -c "
   set -euo pipefail
   cd '$work/icu/source'
-  CFLAGS='$flags' CXXFLAGS='$flags' ./runConfigureICU MacOSX --prefix='$prefix' \
+  CFLAGS='$flags' CXXFLAGS='$flags' LDFLAGS='-arch $arch' ./runConfigureICU MacOSX --prefix='$prefix' \
     --enable-static --disable-shared --disable-tests --disable-samples --disable-extras >/dev/null
   make -j\"\$(sysctl -n hw.ncpu)\" >/dev/null
   make install >/dev/null

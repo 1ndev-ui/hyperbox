@@ -175,6 +175,18 @@ The signing keychain of a run is deleted at its end. The setup on the Mac:
 - The Mac's home line loses about one request in fifty to Apple's timestamp server, and codesign asks once for each signed part: vpk's `--deep` sign of the app (about 120 parts) failed in three releases out of three. `build.sh` puts `packaging/macos/codesign-shim/codesign` first on PATH: a `--deep` sign of an app signs its parts itself, six at a time, then the app, and a sign whose timestamp was lost runs again (up to five times). On GitHub's Macs it changes nothing but the order.
 - To go back to GitHub's Macs, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
 
+### The agent-env runner
+
+The Windows job runs on agent-env (the Hetzner VM) when the repo variable `RUNNER_WINDOWS` is `hyperbox-win` (without it, on `RUNNER_X64` or GitHub's `ubuntu-latest`). It then builds at the same time as the Linux job on GitHub's runner, on 12 cores in place of 4. These stay between runs: the target folder (`~/hyperbox-target/windows-qt-<Qt version>`), sccache's local cache (the GitHub cache is off there), cargo-xwin's MSVC CRT and SDK, Qt for Windows (`~/qt-win`), .NET and vpk.
+
+- The runner runs as the user `gha` (no sudo, no docker group), so a job cannot read `/root`, where the Windows signing key is kept. The job gets the key from the release environment's secret, as on GitHub. It is in `/home/gha/runner` (name `agent-env`, label `hyperbox-win`), a systemd service (`actions.runner.daedlock-hyperbox.agent-env`; `./svc.sh status`, `stop`, `start` as root in that folder).
+- The build tools (clang, lld, llvm, 7z, osslsigncode) and jq (which `taiki-e/install-action` needs) are installed on the machine; the job installs the build tools with apt only where they are missing, and a tool that an action installs with sudo must be installed on the machine first.
+- The job's sccache server listens on port 4237 (`SCCACHE_SERVER_PORT`). sccache compiles inside its server, and builds as root on agent-env start one on the default port 4226: a job that used it would compile as root.
+- Qt's system libraries are installed on the machine; `install-qt-action` installs them (apt with sudo) only on GitHub's runners.
+- Only the release workflow names `hyperbox-win`, and pull requests from forks wait for the owner's approval, as for the Mac mini.
+- Disk: each job first removes the target folder of another Qt version, and this one when it is larger than 30 GB or the disk has less than 40 GB free; sccache keeps at most 10 GB. Together the runner holds about 50 GB at most (`/home/gha`). The GitHub cache steps for cargo-xwin and Qt for Windows run only on GitHub's runners.
+- To go back to GitHub's runner, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
+
 Caches keep a release run from compiling everything again:
 
 - **The build image** (Ubuntu 22.04, Qt, linuxdeploy, vpk with .NET; `packaging/appimage/Dockerfile`) is in GHCR: `ghcr.io/daedlock/hyperbox-build:<qt-version>-<arch>-<Dockerfile hash>`. A run pulls it; only a changed Dockerfile builds and pushes a new tag (once for each architecture). vpk and .NET are in the image, so no run downloads them.

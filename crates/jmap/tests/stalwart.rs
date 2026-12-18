@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use hyperbox_core::contract::model::{FlagChanges, FolderRole};
 use hyperbox_core::contract::source::{
-    Action, Applied, Change, MailSource, MailSubmission, PasswordSource, RemoteSummary, SentCopy,
-    SyncCursor,
+    Action, Applied, CALENDAR_PUSH, Change, MailSource, MailSubmission, PasswordSource,
+    RemoteSummary, SentCopy, SyncCursor,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_jmap::{Jmap, SignIn};
@@ -372,5 +372,59 @@ async fn stalwart_pushes_a_change_on_the_event_stream() {
     tokio::select! {
         end = watch => panic!("the stream ended: {end:?}"),
         got = change => assert!(got.is_ok(), "no push in 10 s"),
+    }
+}
+
+#[tokio::test]
+async fn stalwart_pushes_a_caldav_change_as_a_calendar_change() {
+    let Some(server) = Server::from_env() else {
+        return;
+    };
+    let bob = server
+        .client_of(&server.user2, &server.password2)
+        .with_calendar_push();
+    let folders = bob.folders().await.unwrap();
+    let inbox = folders
+        .iter()
+        .find(|f| f.role == Some(FolderRole::Inbox))
+        .unwrap()
+        .remote_id
+        .clone();
+    let calendar = tokio::sync::Notify::new();
+    // The opening catches up once; only a later calendar change counts.
+    let opened = std::sync::atomic::AtomicBool::new(false);
+    let changed = |folder: &str| {
+        if folder == CALENDAR_PUSH && opened.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            calendar.notify_one();
+        }
+    };
+    let watched = [inbox];
+    let watch = bob.watch(&watched, &changed);
+    let change = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let uid = format!("push-{}", std::process::id());
+        let ics = format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Hyperbox test//EN\r\nBEGIN:VEVENT\r\n\
+             UID:{uid}@example.com\r\nDTSTAMP:20261218T100000Z\r\nDTSTART:20261220T100000Z\r\n\
+             DTEND:20261220T110000Z\r\nSUMMARY:Pushed\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let user = server.user2.replace('@', "%40");
+        let put = reqwest::Client::new()
+            .put(format!(
+                "{}/dav/cal/{user}/default/{uid}.ics",
+                server.origin
+            ))
+            .basic_auth(&server.user2, Some(&server.password2))
+            .header("Content-Type", "text/calendar")
+            .body(ics)
+            .send()
+            .await
+            .unwrap();
+        assert!(put.status().is_success(), "{}", put.status());
+        tokio::time::timeout(std::time::Duration::from_secs(10), calendar.notified()).await
+    };
+    tokio::select! {
+        end = watch => panic!("the stream ended: {end:?}"),
+        got = change => assert!(got.is_ok(), "no calendar push in 10 s"),
     }
 }

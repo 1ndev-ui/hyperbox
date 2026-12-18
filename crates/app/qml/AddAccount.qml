@@ -542,6 +542,13 @@ Rectangle {
         return found && found.help ? found.help[name] ?? "" : ""
     }
 
+    // The host of the JMAP server found, which reads and sends on one host; empty when the
+    // person typed servers by hand, or none was found.
+    readonly property string jmapHost: found && found.jmap && step !== "manual" && checkStep !== "manual"
+        ? found.jmap.replace(/^https:\/\/([^/:?#]+).*$/, "$1") : ""
+    readonly property string mailHostShown: jmapHost !== "" ? jmapHost : imapHost
+    readonly property string sendHostShown: jmapHost !== "" ? jmapHost : smtpHost
+
     function serverFact(s) {
         return s.host + " · " + s.port + " · " + (s.security === "tls" ? "TLS" : "STARTTLS")
     }
@@ -549,8 +556,10 @@ Rectangle {
     readonly property var foundInfo: {
         const known = found && found.from === "profile"
         const browser = qsTr("Sign in with %1 in your browser. Hyperbox gets mail, sending and calendar from one sign-in, and never sees your password.")
-        const servers = () => [{ label: qsTr("Mail"), value: serverFact(settings().imap) },
-                               { label: qsTr("Sending"), value: serverFact(settings().smtp) }]
+        const servers = () => jmapHost !== ""
+            ? [{ label: qsTr("Mail"), value: jmapHost + " · JMAP" }, { label: qsTr("Sending"), value: jmapHost + " · JMAP" }]
+            : [{ label: qsTr("Mail"), value: serverFact(settings().imap) },
+               { label: qsTr("Sending"), value: serverFact(settings().smtp) }]
         switch (result) {
         case "provider":
             return {
@@ -992,10 +1001,12 @@ Rectangle {
     }
     // Google shows an app password in four groups: the spaces are not part of it.
     function sentPassword() { return checkStep === "gmailPassword" ? appPasswordText : password }
-    // What AccountSetup.check gets: the settings, and Bridge's certificate the person trusted.
+    // What AccountSetup.check gets: the settings, Bridge's certificate the person trusted, and
+    // the JMAP server found, tried first (not after the person typed servers by hand).
     function checkRequest() {
-        return { settings: settings(), fallback_user: found ? found.fallback_user : null,
-                 certificate: checkStep === "proton" ? bridgeCertificate : null }
+        return { address: address.trim(), settings: settings(), fallback_user: found ? found.fallback_user : null,
+                 certificate: checkStep === "proton" ? bridgeCertificate : null,
+                 jmap: found && found.jmap && checkStep !== "manual" && checkStep !== "proton" ? found.jmap : null }
     }
 
     // The record AccountSetup.save gets: the passed settings, the profile and the calendar.
@@ -1004,7 +1015,8 @@ Rectangle {
             address: address.trim(), name: providerName, settings: checked.settings,
             profile: found && found.profile ? found.profile : "generic",
             calendar: calendar ? { home_set: calendar.home_set, discovered: calendar.discovered } : null,
-            certificate: checkStep === "proton" ? bridgeCertificate : null
+            certificate: checkStep === "proton" ? bridgeCertificate : null,
+            jmap: checked.jmap ?? null
         }
     }
 
@@ -2212,8 +2224,8 @@ Rectangle {
                     steps: {
                         const checking = root.busy === "imap" || root.busy === "smtp"
                         const list = [
-                            { state: root.busy === "imap" ? "run" : "done", label: qsTr("Mail"), meta: root.imapHost },
-                            { state: root.busy === "imap" ? "wait" : root.busy === "smtp" ? "run" : "done", label: qsTr("Sending"), meta: root.smtpHost }
+                            { state: root.busy === "imap" ? "run" : "done", label: qsTr("Mail"), meta: root.mailHostShown },
+                            { state: root.busy === "imap" ? "wait" : root.busy === "smtp" ? "run" : "done", label: qsTr("Sending"), meta: root.sendHostShown }
                         ]
                         if (root.wantsCalendar) {
                             const count = root.calendar ? root.calendar.calendars.length : 0
@@ -2249,7 +2261,7 @@ Rectangle {
                     visible: root.shownView === "limits"
                     Layout.fillWidth: true
                     title: qsTr("Connected to %1").arg(root.domain)
-                    detail: root.imapHost + " · " + root.smtpHost
+                    detail: root.mailHostShown + " · " + root.sendHostShown
                 }
 
                 // The Gmail page: Google's warning, or the person's own Google app.
@@ -2415,8 +2427,8 @@ Rectangle {
                     visible: root.shownView === "gmailCalendar"
                     Layout.fillWidth: true
                     steps: [
-                        { state: "done", label: qsTr("Mail"), meta: root.imapHost },
-                        { state: "done", label: qsTr("Sending"), meta: root.smtpHost },
+                        { state: "done", label: qsTr("Mail"), meta: root.mailHostShown },
+                        { state: "done", label: qsTr("Sending"), meta: root.sendHostShown },
                         root.calendarSignIn === "connected" ? { state: "done", label: qsTr("Calendar"), meta: qsTr("Google Calendar") }
                         : root.calendarSignIn === "waiting" ? { state: "run", label: qsTr("Calendar") }
                         : root.calendarSignIn === "failed" ? { state: "warn", label: qsTr("Calendar"), detail: root.calendarSignInText }

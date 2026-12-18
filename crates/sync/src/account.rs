@@ -97,6 +97,9 @@ impl Signals {
     }
 }
 
+/// The time between syncs while a push stream says every change: a day, which no stream lasts.
+const STREAMED: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub struct Worker {
     pub account: AccountId,
     pub source: Arc<dyn MailSource>,
@@ -112,6 +115,12 @@ pub struct Worker {
     pub capabilities: tokio::sync::watch::Sender<Option<MailCapabilities>>,
     /// The poll of `semantics` when the source can only diff (`DeltaKind::FullDiff`).
     pub full_diff_poll: Mutex<Option<Duration>>,
+    /// An account-wide push stream is open (`PushKind::EventSource`): it says every change, so
+    /// no timed sync runs while it lasts (`watching.rs`).
+    pub streaming: AtomicBool,
+    /// That stream also says the calendar's changes (`CALENDAR_PUSH`): no timed calendar
+    /// refresh runs while it lasts.
+    pub calendar_streamed: AtomicBool,
     pub in_flight: InFlight,
     /// The calendar provider asked the queued changes to wait (`Retry-After`) until this wall
     /// time (Unix milliseconds). It outlives one calendar loop: a new calendar source keeps it.
@@ -357,9 +366,22 @@ impl Worker {
         Ok(())
     }
 
-    /// The time between syncs: the profile's own poll when the server can only diff, else the
-    /// app's.
+    /// The time between calendar refreshes: none while the stream says the calendar's changes,
+    /// else the source's own `poll`.
+    pub(crate) fn calendar_poll(&self, poll: Duration) -> Duration {
+        if self.streaming.load(Ordering::SeqCst) && self.calendar_streamed.load(Ordering::SeqCst) {
+            return STREAMED;
+        }
+        poll
+    }
+
+    /// The time between syncs: none while an account-wide push stream is open (a day stands
+    /// for never: the stream wakes each sync, and its end wakes the loop again); the
+    /// profile's own poll when the server can only diff; else the app's.
     pub(crate) fn poll(&self) -> Duration {
+        if self.streaming.load(Ordering::SeqCst) {
+            return STREAMED;
+        }
         self.full_diff_poll
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

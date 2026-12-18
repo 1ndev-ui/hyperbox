@@ -7,8 +7,8 @@
 //!   sync does not move the pages, and the changes since the saved state give it later. When
 //!   the query ends, `more` stays true: the changes since that state come next, in the same
 //!   round.
-//! - **Changes.** `Email/changes` since the saved state, at most `limit`; `hasMoreChanges` is
-//!   `more`. `created` gives a `Summary` (`arrived` when it is in the Inbox); `updated` gives
+//! - **Changes.** `Email/changes` since the saved state, at most `limit`, and the Emails it
+//!   names by result reference, in one request; `hasMoreChanges` is `more`. `created` gives a `Summary` (`arrived` when it is in the Inbox); `updated` gives
 //!   `Flags` and `Folders` (JMAP does not say which property changed).
 //! - **A delete is checked.** An Email keeps its id when it moves (§4.1.1: `id` is immutable,
 //!   and a move is an update of `mailboxIds`), so `destroyed` names Emails that left the
@@ -26,10 +26,11 @@ use std::collections::HashSet;
 
 use hyperbox_core::contract::source::{Change, Changes, SyncCursor};
 use hyperbox_core::contract::{Error, Result};
+use hyperbox_net::Lane;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::api::{Api, Call};
+use crate::api::{Api, Call, call_id};
 use crate::email::{self, Email};
 use crate::error;
 use crate::session::is_id;
@@ -176,15 +177,32 @@ async fn first_page(api: &Api, mut state: State, first: First, limit: usize) -> 
 
 async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
     let objects = api.session().await?.limits.objects;
-    let call = Call {
-        name: "Email/changes",
+    // One round trip: the changes, then the Emails that `created` and `updated` name, by
+    // result reference. Each list holds at most `maxChanges` ids, so each `Email/get` stays
+    // within `maxObjectsInGet`. `destroyed` is asked apart, and only when it names any: a
+    // server can refuse a reference to it (Stalwart 1.3 does).
+    let of = |path: &str, properties: &[&str]| Call {
+        name: "Email/get",
         args: json!({
             "accountId": state.account,
-            "sinceState": state.email,
-            "maxChanges": limit.clamp(1, objects),
+            "#ids": { "resultOf": call_id(0), "name": "Email/changes", "path": path },
+            "properties": properties,
         }),
     };
-    let answer = api.call(&[call]).await?.remove(0);
+    let calls = [
+        Call {
+            name: "Email/changes",
+            args: json!({
+                "accountId": state.account,
+                "sinceState": state.email,
+                "maxChanges": limit.clamp(1, objects),
+            }),
+        },
+        of("/created", email::SUMMARY),
+        of("/updated", email::STATE),
+    ];
+    let mut answers = api.linked(&calls, Lane::Sync).await?.into_iter();
+    let answer = answers.next().ok_or_else(error::unreadable)?;
     let new_state = state_of(&answer, "newState")?;
     let more = answer
         .get("hasMoreChanges")
@@ -203,36 +221,27 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
         }
         Ok(out)
     };
-    let created = list("created")?;
-    let destroyed = list("destroyed")?;
-    let made: HashSet<&String> = created.iter().collect();
-    let mut rest: Vec<String> = list("updated")?
-        .into_iter()
-        .filter(|id| !made.contains(id))
-        .collect();
-    for id in &destroyed {
-        if !made.contains(id) && !rest.contains(id) {
-            rest.push(id.clone());
-        }
-    }
+    let (created, updated, destroyed) = (list("created")?, list("updated")?, list("destroyed")?);
+    let mut next =
+        |ids: &[String]| -> Result<Got> { got(answers.next().ok_or_else(error::unreadable)?, ids) };
+    let (new, changed) = (next(&created)?, next(&updated)?);
+    let gone = get(api, &state.account, &[(&destroyed, email::STATE)])
+        .await?
+        .pop()
+        .unwrap_or_default();
 
-    let mut got = get(
-        api,
-        &state.account,
-        &[(&created, email::SUMMARY), (&rest, email::STATE)],
-    )
-    .await?
-    .into_iter();
-    let (new, old) = (
-        got.next().unwrap_or_default(),
-        got.next().unwrap_or_default(),
-    );
+    let made: HashSet<&String> = created.iter().collect();
     let mut changes = Vec::new();
     for found in new.found {
         let arrived = state.inbox.as_deref().is_some_and(|i| found.in_folder(i));
         changes.push(Change::Summary(found.summary(arrived)?));
     }
-    for found in old.found {
+    // An Email made in this page is new already; one named twice is told once.
+    let mut told = HashSet::new();
+    for found in changed.found.into_iter().chain(gone.found) {
+        if made.contains(&found.id) || !told.insert(found.id.clone()) {
+            continue;
+        }
         changes.push(Change::Flags {
             remote_id: found.id.clone(),
             flags: found.flags(),
@@ -242,10 +251,11 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
             remote_id: found.id,
         });
     }
-    // A created or updated Email that is gone now was destroyed after `newState`: the next
-    // changes name it.
+    // A destroyed Email the server still has gave its state above; only the server's own
+    // `notFound` is a delete. A created or updated Email that is gone now was destroyed after
+    // `newState`: the next changes name it.
     for id in &destroyed {
-        if new.not_found.contains(id) || old.not_found.contains(id) {
+        if gone.not_found.contains(id) {
             changes.push(Change::Deleted {
                 remote_id: id.clone(),
             });
@@ -377,6 +387,63 @@ async fn query(
     Ok((ids, done))
 }
 
+/// One `Email/get` answer for exactly `ids`.
+fn got(answer: Value, ids: &[String]) -> Result<Got> {
+    let mut reading = Reading::new(ids);
+    reading.add(&answer)?;
+    reading.done()
+}
+
+/// The answers of `Email/get` for a set of asked ids: every one is found or not found, once,
+/// and nothing else comes, else the answer is unreadable.
+struct Reading<'a> {
+    asked: HashSet<&'a String>,
+    answered: HashSet<String>,
+    got: Got,
+}
+
+impl<'a> Reading<'a> {
+    fn new(ids: &'a [String]) -> Self {
+        Self {
+            asked: ids.iter().collect(),
+            answered: HashSet::new(),
+            got: Got::default(),
+        }
+    }
+
+    fn add(&mut self, answer: &Value) -> Result<()> {
+        let list = answer.get("list").and_then(Value::as_array);
+        for value in list.ok_or_else(error::unreadable)? {
+            let email = Email::parse(value)?;
+            if !self.asked.contains(&email.id) || !self.answered.insert(email.id.clone()) {
+                return Err(error::unreadable());
+            }
+            self.got.found.push(email);
+        }
+        match answer.get("notFound") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(missing)) => {
+                for value in missing {
+                    let id = id(value)?;
+                    if !self.asked.contains(&id) || !self.answered.insert(id.clone()) {
+                        return Err(error::unreadable());
+                    }
+                    self.got.not_found.insert(id);
+                }
+            }
+            Some(_) => return Err(error::unreadable()),
+        }
+        Ok(())
+    }
+
+    fn done(self) -> Result<Got> {
+        if self.answered.len() != self.asked.len() {
+            return Err(error::unreadable());
+        }
+        Ok(self.got)
+    }
+}
+
 /// What one `Email/get` group gave.
 #[derive(Default)]
 struct Got {
@@ -407,36 +474,11 @@ async fn get(api: &Api, account: &str, groups: &[(&[String], &[&str])]) -> Resul
     let mut answers = api.call(&calls).await?.into_iter();
     let mut out = Vec::with_capacity(groups.len());
     for ((ids, _), n) in groups.iter().zip(chunks) {
-        let asked: HashSet<&String> = ids.iter().collect();
-        let mut got = Got::default();
-        let mut answered = HashSet::new();
+        let mut reading = Reading::new(ids);
         for answer in answers.by_ref().take(n) {
-            let list = answer.get("list").and_then(Value::as_array);
-            for value in list.ok_or_else(error::unreadable)? {
-                let email = Email::parse(value)?;
-                if !asked.contains(&email.id) || !answered.insert(email.id.clone()) {
-                    return Err(error::unreadable());
-                }
-                got.found.push(email);
-            }
-            match answer.get("notFound") {
-                None | Some(Value::Null) => {}
-                Some(Value::Array(missing)) => {
-                    for value in missing {
-                        let id = id(value)?;
-                        if !asked.contains(&id) || !answered.insert(id.clone()) {
-                            return Err(error::unreadable());
-                        }
-                        got.not_found.insert(id);
-                    }
-                }
-                Some(_) => return Err(error::unreadable()),
-            }
+            reading.add(&answer)?;
         }
-        if answered.len() != asked.len() {
-            return Err(error::unreadable());
-        }
-        out.push(got);
+        out.push(reading.done()?);
     }
     Ok(out)
 }

@@ -24,7 +24,8 @@ pub(super) fn accounts_text(s: &Service) -> String {
 /// `providerName` names a Microsoft one ("Outlook" or "Microsoft 365"), else it is empty.
 /// `signIn`: the OAuth issuer of the mail grant (`google`, `microsoft`), else `password`; a
 /// password Account names its servers in `server`. `mailHost` and `sendHost`: the IMAP and
-/// SMTP hosts, Graph's host for an Account on Graph (empty for the Gmail API), `mailPort` and
+/// SMTP hosts, Graph's host for an Account on Graph, the session's host twice for an Account on
+/// JMAP (empty for the Gmail API), `mailPort` and
 /// `sendPort` their ports (0 for none);
 /// `calendar`: it has a calendar. `help`: the profile's
 /// pages (`settings`, `plans`), each a URL or null. `addresses`: the addresses it sends from,
@@ -35,15 +36,28 @@ fn account_info(a: &Account) -> Value {
         _ => json!("password"),
     };
     let servers = ImapSettings::from_account(a).ok();
+    // A JMAP session URL names the one host that reads and sends.
+    let jmap = match &a.mail.backend {
+        MailBackend::Jmap { session } => url::Url::parse(session)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned)),
+        _ => None,
+    };
     let hosts = match &a.mail.backend {
         MailBackend::Graph => (GRAPH_HOST.to_owned(), GRAPH_HOST.to_owned()),
+        MailBackend::Jmap { .. } => {
+            let host = jmap.clone().unwrap_or_default();
+            (host.clone(), host)
+        }
         _ => servers
             .as_ref()
             .map(|s| (s.imap.host.clone(), s.smtp.host.clone()))
             .unwrap_or_default(),
     };
     let ports = servers.map_or((0, 0), |s| (s.imap.port, s.smtp.port));
-    let server = if sign_in == "password" && !hosts.0.is_empty() {
+    let server = if let Some(host) = &jmap {
+        format!("{host} · JMAP")
+    } else if sign_in == "password" && !hosts.0.is_empty() {
         format!("{} · {}", hosts.0, hosts.1)
     } else {
         String::new()

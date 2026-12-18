@@ -163,6 +163,10 @@ pub enum Applied {
 /// Logical Gmail Archive. The API has no label for mail outside the five standard mailboxes.
 pub const GMAIL_ARCHIVE_VIEW: &str = "\0hyperbox:archive";
 
+/// What an account-wide stream ([`PushKind::EventSource`]) gives `changed` when the Account's
+/// calendar changed on the same server: the engine refreshes the calendar, not the mail.
+pub const CALENDAR_PUSH: &str = "\0hyperbox:calendar";
+
 pub use super::draft::DraftMirror;
 
 /// Who waits for a transfer (contract v11).
@@ -227,8 +231,10 @@ pub enum PushKind {
     },
     /// One stream for the whole account (JMAP EventSource, RFC 8620 §7.3, contract v17).
     /// The engine watches the Inbox only. `watch` calls `changed` with the Inbox's remote id
-    /// for any Email or Mailbox state change, and the engine syncs the account. The stream
-    /// uses one connection, separate from `max_connections`.
+    /// for any Email or Mailbox state change, and the engine syncs the account; with
+    /// [`CALENDAR_PUSH`] for a change of the Account's calendar on the same server, and the
+    /// engine refreshes the calendar. Each new stream calls both once, for what changed while
+    /// none was open. The stream uses one connection, separate from `max_connections`.
     EventSource,
 }
 

@@ -14,6 +14,7 @@
 //!   uploaded blobs; `Identity/get` ([`JmapState::identities`]) and `EmailSubmission/set`
 //!   with creation ids (`#m`) and `onSuccessUpdateEmail` ([`JmapState::submissions`],
 //!   [`JmapState::refuse_submission`]), only with the submission capability in `using`.
+//!   An argument can be a result reference to an earlier call of the request (`#ids`).
 //!   Every request body is kept in
 //!   [`JmapState::requests`].
 //! - `GET /jmap/eventsource/`: [`JmapState::events`], then the end of the stream; each query
@@ -438,10 +439,11 @@ fn api(state: &mut JmapState, body: &[u8]) -> ResponseTemplate {
         );
         let needs_submission =
             name.starts_with("Identity/") || name.starts_with("EmailSubmission/");
-        let answer = match state.method_errors.get(&name) {
-            Some(kind) => Err(kind.clone()),
-            None if needs_submission && !sends => Err("unknownMethod".into()),
-            None => method(state, &name, args, limit("maxObjectsInGet"), &mut created),
+        let answer = match (state.method_errors.get(&name), referenced(args, &responses)) {
+            (Some(kind), _) => Err(kind.clone()),
+            (None, Err(kind)) => Err(kind),
+            (None, _) if needs_submission && !sends => Err("unknownMethod".into()),
+            (None, Ok(args)) => method(state, &name, &args, limit("maxObjectsInGet"), &mut created),
         };
         responses.push(match answer {
             Ok(args) => json!([name, args, id]),
@@ -456,6 +458,31 @@ fn api(state: &mut JmapState, body: &[u8]) -> ResponseTemplate {
         "methodResponses": responses,
         "sessionState": session_state,
     }))
+}
+
+/// `args` with each result reference (`"#ids": {resultOf, name, path}`, RFC 8620 §3.7)
+/// replaced by the value at `path` in that earlier response. A path holds plain names only
+/// (`/created`); a reference to a missing or failed call is `invalidResultReference`.
+fn referenced(args: &Value, responses: &[Value]) -> Result<Value, String> {
+    let invalid = || "invalidResultReference".to_owned();
+    let Some(object) = args.as_object() else {
+        return Ok(args.clone());
+    };
+    let mut out = serde_json::Map::new();
+    for (key, value) in object {
+        let Some(name) = key.strip_prefix('#') else {
+            out.insert(key.clone(), value.clone());
+            continue;
+        };
+        let response = responses
+            .iter()
+            .find(|r| r[2] == value["resultOf"] && r[0] == value["name"])
+            .ok_or_else(invalid)?;
+        let path = value["path"].as_str().ok_or_else(invalid)?;
+        let found = response[1].pointer(path).ok_or_else(invalid)?;
+        out.insert(name.to_owned(), found.clone());
+    }
+    Ok(Value::Object(out))
 }
 
 /// The last request names the submission capability in `using`.

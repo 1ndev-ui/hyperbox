@@ -206,7 +206,18 @@ impl Api {
     /// is read with care: a cut answer, a server error or an unreadable body is
     /// `SendUnconfirmed`. A method error is the method's own (nothing sent).
     pub(crate) async fn submit(&self, calls: &[Call]) -> Result<Vec<Value>> {
-        let session = self.session_in(Lane::Now).await?;
+        self.together(calls, Lane::Now, Purpose::Send).await
+    }
+
+    /// Each call's arguments, in order, from one request: a call may refer to the result of
+    /// an earlier one (`#ids` with `resultOf` [`call_id`]), so one round trip does the work of
+    /// several. The first error in call order stops it.
+    pub(crate) async fn linked(&self, calls: &[Call], lane: Lane) -> Result<Vec<Value>> {
+        self.together(calls, lane, Purpose::Read).await
+    }
+
+    async fn together(&self, calls: &[Call], lane: Lane, purpose: Purpose) -> Result<Vec<Value>> {
+        let session = self.session_in(lane).await?;
         let (body, taken) = batch(calls, &session)?;
         if taken < calls.len() {
             return Err(error::call_too_large());
@@ -218,16 +229,25 @@ impl Api {
                 Some(Body::json(body)),
                 ANSWER_LIMIT,
                 session.limits.concurrent,
-                Lane::Now,
-                Purpose::Send,
+                lane,
+                purpose,
             )
             .await?;
-        if answer.cut || (answer.status.is_server_error() && answer.busy.is_none()) {
+        let sent = purpose == Purpose::Send;
+        if sent && (answer.cut || (answer.status.is_server_error() && answer.busy.is_none())) {
             return Err(Error::SendUnconfirmed);
         }
         let answer = self.success(answer).await?;
-        let answered: Answered =
-            serde_json::from_slice(&answer).map_err(|_| Error::SendUnconfirmed)?;
+        let answered: Answered = serde_json::from_slice(&answer).map_err(|_| {
+            if sent {
+                Error::SendUnconfirmed
+            } else {
+                error::unreadable()
+            }
+        })?;
+        if answered.session_state.as_deref() != Some(session.state.as_str()) {
+            *self.session.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
         calls
             .iter()
             .enumerate()
@@ -465,7 +485,8 @@ fn refused() -> Error {
     Error::Auth("the JMAP server refused the sign-in: sign in again".into())
 }
 
-fn call_id(index: usize) -> String {
+/// The id of the `index`th call of a request: the `resultOf` of a reference to its result.
+pub(crate) fn call_id(index: usize) -> String {
     format!("c{index}")
 }
 

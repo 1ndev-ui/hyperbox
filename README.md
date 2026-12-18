@@ -158,7 +158,7 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) Â
 
 <table>
   <tr>
-    <td width="50%" valign="top"><b>One inbox for every account</b><br>Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP server, each with its own color.</td>
+    <td width="50%" valign="top"><b>One inbox for every account</b><br>Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP or JMAP server, each with its own color.</td>
     <td width="50%" valign="top"><b>Local-first</b><br>Every action changes your computer first and the server after. Press <kbd>Z</kbd> to undo.</td>
   </tr>
   <tr>
@@ -241,9 +241,10 @@ Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](
 | iCloud | App password | IMAP, SMTP | CalDAV |
 | Yahoo, AOL, Zoho, GMX, WEB.DE, Yandex | App password | IMAP, SMTP | CalDAV |
 | Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) password | IMAP, SMTP through Bridge | â€” |
+| A JMAP server, such as Stalwart | Password | JMAP, found from your address, with push | CalDAV, with push when it is on the same server |
 | Any other server | Password | IMAP, SMTP, found from your address | CalDAV, when the server publishes it |
 
-Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records.
+Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records. When a server offers JMAP (`/.well-known/jmap` or a `_jmap._tcp` record), Hyperbox uses it in place of IMAP and SMTP: one connection reads, sends and pushes new mail and calendar changes, so nothing polls.
 
 </details>
 

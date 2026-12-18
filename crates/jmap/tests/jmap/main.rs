@@ -74,6 +74,33 @@ async fn limits_without_a_bound_are_clamped() {
     }
 }
 
+/// A self-hosted server on another port: its own origin is allowed, the default port of the
+/// same host is not.
+#[tokio::test]
+async fn a_session_on_another_port_keeps_its_requests_on_that_port() {
+    let fake = FakeJmap::start().await;
+    let session = format!("https://{HOST}:8443/jmap/session");
+    for field in ["apiUrl", "downloadUrl", "uploadUrl", "eventSourceUrl"] {
+        let url = fake.state().session[field].as_str().unwrap().to_owned();
+        let moved = url.replace(
+            &format!("https://{HOST}/"),
+            &format!("https://{HOST}:8443/"),
+        );
+        fake.state().session[field] = json!(moved);
+    }
+    let jmap = Jmap::routed(
+        SignIn::Bearer(FakeToken::new(TOKEN)),
+        &session,
+        &[],
+        &fake.uri(),
+    )
+    .unwrap();
+    let got = jmap.connect().await.unwrap();
+    assert_eq!(got.api.as_str(), format!("https://{HOST}:8443/jmap/api/"));
+    fake.state().session["apiUrl"] = json!(format!("https://{HOST}/jmap/api/"));
+    assert!(matches!(jmap.connect().await, Err(Error::Server { .. })));
+}
+
 #[tokio::test]
 async fn a_session_url_on_another_host_is_refused_before_any_request() {
     for (field, url) in [

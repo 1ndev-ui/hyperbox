@@ -5,8 +5,9 @@ use crate::account::Worker;
 use crate::clock::Backoff;
 use crate::{AccountState, Event};
 use hyperbox_core::contract::model::FolderRole;
-use hyperbox_core::contract::source::PushKind;
+use hyperbox_core::contract::source::{CALENDAR_PUSH, PushKind};
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -131,6 +132,12 @@ impl Worker {
         let updated = Notify::new();
         let pending = Mutex::new(HashSet::new());
         let changed = |folder: &str| {
+            // The account's calendar changed on the stream's server: a refresh, not a sync.
+            if folder == CALENDAR_PUSH {
+                self.calendar_streamed.store(true, Ordering::SeqCst);
+                self.signals.calendar_online.notify_one();
+                return;
+            }
             pending
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -138,6 +145,13 @@ impl Worker {
             updated.notify_one();
         };
         let mut backoff = Backoff::default();
+        // An account-wide stream replaces the timed sync while it is open; when it ends, the
+        // loop syncs at once and polls until the stream is back.
+        let stream = matches!(
+            self.capabilities.borrow().as_ref().map(|c| c.push),
+            Some(PushKind::EventSource)
+        );
+        let _streaming = Streaming::start(self, stream);
         loop {
             let started = Instant::now();
             let watch = self.source.watch(&watched.folders, &changed);
@@ -146,7 +160,12 @@ impl Worker {
                 tokio::select! {
                     result = &mut watch => match result {
                         Ok(()) => return, // This provider uses normal account polling.
-                        Err(e) if e.is_transient() => break,
+                        Err(e) if e.is_transient() => {
+                            if stream {
+                                self.stream_ended();
+                            }
+                            break;
+                        }
                         Err(_) => return,
                     },
                     () = updated.notified() => {
@@ -169,6 +188,41 @@ impl Worker {
                 backoff.reset();
             }
             tokio::time::sleep(backoff.next(None)).await;
+            if stream {
+                self.streaming.store(true, Ordering::SeqCst);
+            }
         }
+    }
+}
+
+/// Marks the account-wide stream open while the watch runs, and closed when it stops for any
+/// reason (another folder opened, the account offline, dropped).
+struct Streaming<'a>(Option<&'a Worker>);
+
+impl<'a> Streaming<'a> {
+    fn start(worker: &'a Worker, stream: bool) -> Self {
+        if stream {
+            worker.streaming.store(true, Ordering::SeqCst);
+        }
+        Self(stream.then_some(worker))
+    }
+}
+
+impl Drop for Streaming<'_> {
+    fn drop(&mut self) {
+        if let Some(worker) = self.0 {
+            worker.streaming.store(false, Ordering::SeqCst);
+            worker.calendar_streamed.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Worker {
+    /// The stream ended: mail and calendar sync at once, then poll until a new one opens.
+    fn stream_ended(&self) {
+        self.streaming.store(false, Ordering::SeqCst);
+        self.calendar_streamed.store(false, Ordering::SeqCst);
+        self.signals.wake.notify_one();
+        self.signals.calendar_online.notify_one();
     }
 }

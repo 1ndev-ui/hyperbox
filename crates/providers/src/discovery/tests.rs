@@ -563,3 +563,15 @@ fn only_a_jmap_session_body_counts() {
         assert!(!is_session(body));
     }
 }
+
+/// A home router that never answers the SRV question must not lose the well-known session.
+#[tokio::test(start_paused = true)]
+async fn a_hanging_jmap_srv_lookup_keeps_the_well_known_session() {
+    let fake = Fake::default()
+        .http(OWN, autoconfig::FILE)
+        .jmap(JMAP_WELL_KNOWN, JMAP_SESSION)
+        .slow("SRV _jmap._tcp.example.org", Duration::from_secs(15));
+    let found = find(&fake, ADDRESS).await.unwrap();
+    assert_eq!(found.from, Step::DomainAutoconfig);
+    assert_eq!(found.jmap[0].value, JMAP_SESSION);
+}

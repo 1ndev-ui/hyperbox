@@ -180,11 +180,7 @@ impl<N: Net> Ladder<N> {
             return found;
         }
         let domain = domain_of(address).ok_or(Error::NotAnAddress)?;
-        let jmap = async {
-            tokio::time::timeout(TIME_LIMIT, jmap::find(&self.net, &domain))
-                .await
-                .unwrap_or_default()
-        };
+        let jmap = jmap::find(&self.net, &domain, tokio::time::Instant::now() + TIME_LIMIT);
         let (found, jmap) = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(Error::Cancelled),

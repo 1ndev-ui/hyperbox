@@ -6,12 +6,24 @@
 //! challenge, or a session with the core capability). The domain's own HTTPS vouches for its
 //! well-known URL; an SRV target off the domain's site is unverified, as for IMAP.
 
+use tokio::time::{Instant, timeout_at};
+
 use super::{Candidate, Net, same_site};
 
-pub(super) async fn find(net: &impl Net, domain: &str) -> Vec<Candidate<String>> {
+/// Every question ends at `deadline`, each on its own: an SRV lookup that hangs (some home
+/// routers never answer one) must not lose the well-known answer that came in time.
+pub(super) async fn find(
+    net: &impl Net,
+    domain: &str,
+    deadline: Instant,
+) -> Vec<Candidate<String>> {
     let well_known = format!("https://{domain}/.well-known/jmap");
     let srv = format!("_jmap._tcp.{domain}");
-    let (direct, mut records) = tokio::join!(net.jmap(&well_known), net.srv(&srv));
+    let (direct, records) = tokio::join!(
+        timeout_at(deadline, net.jmap(&well_known)),
+        timeout_at(deadline, net.srv(&srv)),
+    );
+    let (direct, mut records) = (direct.ok().flatten(), records.unwrap_or_default());
     let mut found: Vec<Candidate<String>> = direct
         .map(|value| Candidate {
             value,
@@ -31,7 +43,10 @@ pub(super) async fn find(net: &impl Net, domain: &str) -> Vec<Candidate<String>>
             443 => format!("https://{host}/.well-known/jmap"),
             port => format!("https://{host}:{port}/.well-known/jmap"),
         };
-        if let Some(value) = net.jmap(&url).await {
+        let Ok(answer) = timeout_at(deadline, net.jmap(&url)).await else {
+            break;
+        };
+        if let Some(value) = answer {
             if !found.iter().any(|c| c.value == value) {
                 found.push(Candidate {
                     value,

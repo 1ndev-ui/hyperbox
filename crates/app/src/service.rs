@@ -685,6 +685,72 @@ impl Service {
         self.save_accounts(vec![account]).await
     }
 
+    /// Saves a custom avatar for the Account from a local image file.
+    pub async fn set_account_avatar_file(&self, id: AccountId, path: &Path) -> Result<()> {
+        let path = path.to_path_buf();
+        let data_uri =
+            tokio::task::spawn_blocking(move || crate::account_avatar::load_from_file(&path))
+                .await
+                .map_err(|_| Error::Invalid("Could not process the selected image.".into()))?
+                .map_err(Error::Invalid)?;
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::account_avatar::with_avatar(&account.settings, Some(&data_uri));
+        self.save_accounts(vec![account]).await
+    }
+
+    /// Removes the Account's custom or fetched avatar so its icon or letter shows again.
+    pub async fn clear_account_avatar(&self, id: AccountId) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::account_avatar::with_avatar(&account.settings, None);
+        self.save_accounts(vec![account]).await
+    }
+
+    /// Fetches the Account's avatar from Google (when signed in with Google OAuth) or Gravatar.
+    /// Returns `Ok(true)` when an avatar was found and saved, `Ok(false)` when none was found.
+    pub async fn fetch_account_avatar(&self, id: AccountId) -> Result<bool> {
+        let account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let access_token = self.google_access_token(&account).await;
+        let fetched =
+            crate::account_avatar::fetch_remote_avatar(&account.address, access_token.as_deref())
+                .await
+                .map_err(Error::Offline)?;
+        let Some(data_uri) = fetched else {
+            return Ok(false);
+        };
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::account_avatar::with_avatar(&account.settings, Some(&data_uri));
+        self.save_accounts(vec![account]).await?;
+        Ok(true)
+    }
+
+    async fn google_access_token(&self, account: &Account) -> Option<String> {
+        use hyperbox_auth::{Endpoints, GoogleClient, OAuth, SecretKind, Tokens};
+        use hyperbox_core::contract::source::TokenSource;
+        if !hyperbox_backends::signs_in_with_google(account) {
+            return None;
+        }
+        let secrets = self.secrets.as_ref()?;
+        let refresh = secrets
+            .load(account.id, SecretKind::RefreshToken)
+            .await
+            .ok()??;
+        let client = GoogleClient::from_config().ok()?;
+        let oauth = OAuth::new(client, Endpoints::google()).ok()?;
+        let tokens = Tokens::new(oauth, refresh).saving_to(Arc::clone(secrets), account.id);
+        tokens.access_token().await.ok()
+    }
+
     /// Saves whether the Account's mail is in the unified mailboxes (`mailbox::in_unified`).
     pub async fn set_account_unified(&self, id: AccountId, on: bool) -> Result<()> {
         let _changing = self.account_changes.lock().await;

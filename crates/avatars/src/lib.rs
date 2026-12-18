@@ -34,6 +34,7 @@ use tokio::sync::{Mutex, Semaphore};
 
 const THUMB_SIZE: u32 = 96;
 const MAX_BYTES: usize = 1024 * 1024;
+const MAX_ACCOUNT_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
 /// A local address book. Return bytes only for a contact with this exact address.
 /// The resolver calls this on its blocking pool, including in offline mode.
@@ -237,6 +238,42 @@ fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     reader.limits(limits);
     let image = reader.decode().ok()?;
     let thumb = image.thumbnail(THUMB_SIZE, THUMB_SIZE).to_rgba8();
+    let mut output = Cursor::new(Vec::new());
+    thumb.write_to(&mut output, ImageFormat::Png).ok()?;
+    Some(output.into_inner())
+}
+
+/// Center-crops and scales a user-chosen or fetched account avatar to a square PNG thumbnail.
+pub fn account_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_IMAGE_BYTES {
+        return None;
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    if !matches!(
+        reader.format(),
+        Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif)
+    ) {
+        return None;
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
+    let side = image.width().min(image.height());
+    let x = (image.width() - side) / 2;
+    let y = (image.height() - side) / 2;
+    let cropped = image.crop_imm(x, y, side, side);
+    let thumb = cropped
+        .resize_exact(
+            THUMB_SIZE,
+            THUMB_SIZE,
+            image::imageops::FilterType::Lanczos3,
+        )
+        .to_rgba8();
     let mut output = Cursor::new(Vec::new());
     thumb.write_to(&mut output, ImageFormat::Png).ok()?;
     Some(output.into_inner())

@@ -235,6 +235,29 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setAccountIcon"]
         fn set_account_icon(self: &MailService, account: f64, name: &QString);
+        /// Saves a custom avatar for the Account from a local image file URL or path.
+        /// Answers with `accountAvatarResult`.
+        #[qinvokable]
+        #[cxx_name = "setAccountAvatarFile"]
+        fn set_account_avatar_file(self: &MailService, account: f64, file: &QString);
+        /// Removes the Account's avatar so its icon or letter shows again.
+        #[qinvokable]
+        #[cxx_name = "clearAccountAvatar"]
+        fn clear_account_avatar(self: &MailService, account: f64);
+        /// Fetches the Account's avatar from Google or Gravatar. Answers with
+        /// `accountAvatarResult`.
+        #[qinvokable]
+        #[cxx_name = "fetchAccountAvatar"]
+        fn fetch_account_avatar(self: &MailService, account: f64);
+        /// Result of an account avatar change or fetch.
+        #[qsignal]
+        #[cxx_name = "accountAvatarResult"]
+        fn account_avatar_result(
+            self: Pin<&mut MailService>,
+            account: f64,
+            ok: bool,
+            message: QString,
+        );
         /// Saves whether the Account's mail is in the Unified Inbox and the other unified
         /// mailboxes. Answers with `accountUpdated`.
         #[qinvokable]
@@ -654,6 +677,48 @@ impl qobject::MailService {
         let name = name.to_string();
         self.change_sending(account, move |s| async move {
             s.set_account_icon(AccountId(account as i64), &name).await
+        });
+    }
+
+    fn set_account_avatar_file(&self, account: f64, file: &QString) {
+        let qt = self.qt_thread();
+        let s = service();
+        let path = crate::file_url::local_path(&file.to_string());
+        s.spawn(async move {
+            let (ok, message) = match s
+                .set_account_avatar_file(AccountId(account as i64), &path)
+                .await
+            {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.to_string()),
+            };
+            let _ = qt.queue(move |service| {
+                service.account_avatar_result(account, ok, QString::from(message.as_str()));
+            });
+        });
+    }
+
+    fn clear_account_avatar(&self, account: f64) {
+        self.change_sending(account, move |s| async move {
+            s.clear_account_avatar(AccountId(account as i64)).await
+        });
+    }
+
+    fn fetch_account_avatar(&self, account: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let (ok, message) = match s.fetch_account_avatar(AccountId(account as i64)).await {
+                Ok(true) => (true, String::new()),
+                Ok(false) => (
+                    false,
+                    "No remote avatar found. Choose an image from your computer.".into(),
+                ),
+                Err(e) => (false, e.to_string()),
+            };
+            let _ = qt.queue(move |service| {
+                service.account_avatar_result(account, ok, QString::from(message.as_str()));
+            });
         });
     }
 

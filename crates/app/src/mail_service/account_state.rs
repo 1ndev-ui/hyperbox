@@ -67,12 +67,14 @@ fn account_info(a: &Account) -> Value {
         _ => hyperbox_providers::of_account(a).help,
     };
     let (icon, icon_path, letter) = crate::account_icons::mark(a);
+    let avatar = crate::account_avatar::avatar_url(a);
     json!({
         "id": a.id.0,
         "tone": a.tone,
         "icon": icon,
         "iconPath": icon_path,
         "letter": letter,
+        "avatar": avatar,
         "name": a.name,
         "address": a.address,
         "provider": a.profile,

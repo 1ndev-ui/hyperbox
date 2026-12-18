@@ -147,6 +147,7 @@ fn read(
             None => 0,
         };
         let (icon, icon_path, letter) = crate::account_icons::mark(account);
+        let avatar = crate::account_avatar::avatar_url(account);
         list.push(json!({
             "id": account.id.0,
             "name": account.name,
@@ -154,6 +155,7 @@ fn read(
             "icon": icon,
             "iconPath": icon_path,
             "letter": letter,
+            "avatar": avatar,
             "address": account.address,
             "unread": inbox,
             "new": new,

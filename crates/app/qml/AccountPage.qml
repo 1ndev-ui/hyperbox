@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hyperbox.Ui
 
@@ -103,6 +104,16 @@ SettingsPage {
     signal colorChosen(int tone)
     // An icon from the library; "" for the first letter.
     signal iconChosen(string name)
+    property bool avatarFetching: false
+    property string avatarNote: ""
+    readonly property real avatarAccountId: account?.id ?? -1
+    onAvatarAccountIdChanged: {
+        avatarFetching = false
+        avatarNote = ""
+    }
+    signal avatarFileChosen(string file)
+    signal avatarCleared()
+    signal avatarFetchRequested()
     // "Show in Unified Inbox" turned on or off (`account.unified`).
     signal unifiedToggled(bool on)
     // Sending (AccountSending): the name people see, an alias added, renamed or removed, a
@@ -213,8 +224,17 @@ SettingsPage {
         implicitHeight: 40
         radius: 20
         color: Theme.accountColor(root.account.tone)
+        Avatar {
+            visible: (root.account.avatar ?? "") !== ""
+            anchors.fill: parent
+            size: 40
+            name: root.account.name
+            photoSource: root.account.avatar ?? ""
+            border.width: 2
+            border.color: Theme.accountColor(root.account.tone)
+        }
         Icon {
-            visible: (root.account.iconPath ?? "") !== ""
+            visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") !== ""
             anchors.centerIn: parent
             path: root.account.iconPath ?? ""
             size: 20
@@ -222,7 +242,7 @@ SettingsPage {
             color: Theme.pageGround
         }
         Label {
-            visible: (root.account.iconPath ?? "") === ""
+            visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") === ""
             anchors.centerIn: parent
             style: Theme.text.subtitle
             color: Theme.pageGround
@@ -279,6 +299,47 @@ SettingsPage {
                     iconLabel: root.iconLabel(root.account.icon ?? "")
                     search: root.iconSearch
                     onChosen: name => root.iconChosen(name)
+                }
+            }
+            SettingRow {
+                title: qsTr("Avatar")
+                description: qsTr("Fetch your Google or Gravatar photo, or choose an image from your computer.")
+                note: root.avatarNote
+                RowLayout {
+                    spacing: 8
+                    Button {
+                        objectName: "fetchAvatarButton"
+                        text: root.avatarFetching ? qsTr("Fetching…") : qsTr("Fetch avatar")
+                        enabled: !root.avatarFetching
+                        onClicked: {
+                            root.avatarNote = ""
+                            root.avatarFetchRequested()
+                        }
+                    }
+                    Button {
+                        objectName: "chooseAvatarButton"
+                        text: qsTr("Choose image…")
+                        onClicked: avatarFileDialog.open()
+                    }
+                    Button {
+                        objectName: "removeAvatarButton"
+                        visible: (root.account.avatar ?? "") !== ""
+                        text: qsTr("Remove")
+                        onClicked: {
+                            root.avatarNote = ""
+                            root.avatarCleared()
+                        }
+                    }
+                }
+            }
+            FileDialog {
+                id: avatarFileDialog
+                title: qsTr("Choose an account avatar")
+                fileMode: FileDialog.OpenFile
+                nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.gif)")]
+                onAccepted: {
+                    root.avatarNote = ""
+                    root.avatarFileChosen(String(selectedFile))
                 }
             }
             SettingRow {

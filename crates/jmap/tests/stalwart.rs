@@ -428,3 +428,28 @@ async fn stalwart_pushes_a_caldav_change_as_a_calendar_change() {
         got = change => assert!(got.is_ok(), "no calendar push in 10 s"),
     }
 }
+
+#[tokio::test]
+async fn stalwart_pages_a_folder() {
+    let Some(server) = Server::from_env() else {
+        return;
+    };
+    let jmap = server.client(&server.password);
+    let folders = jmap.folders().await.unwrap();
+    let travel = &folders
+        .iter()
+        .find(|f| f.name == "Travel")
+        .unwrap()
+        .remote_id;
+    let page = jmap.folder_page(travel, None, 10).await.unwrap();
+    let subjects: Vec<String> = page
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Summary(s) => Some(subject_of(s)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(subjects, ["Your flight is confirmed"]);
+    assert!(!page.more);
+}

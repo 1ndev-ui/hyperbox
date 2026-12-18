@@ -2261,7 +2261,7 @@ Rectangle {
                     visible: root.shownView === "limits"
                     Layout.fillWidth: true
                     title: qsTr("Connected to %1").arg(root.domain)
-                    detail: root.mailHostShown + " · " + root.sendHostShown
+                    detail: root.jmapHost !== "" ? root.jmapHost + " · JMAP" : root.imapHost + " · " + root.smtpHost
                 }
 
                 // The Gmail page: Google's warning, or the person's own Google app.

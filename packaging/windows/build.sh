@@ -3,8 +3,7 @@
 # binary, and from that folder (docs/adr/0017):
 #   dist/windows/Hyperbox-<version>-windows-<arch>-Setup.exe
 #                                             the installer people download: it installs for the
-#                                             person only (no administrator), with the Microsoft
-#                                             C++ runtime when the PC lacks it, and a Start menu
+#                                             person only (no administrator), with a Start menu
 #                                             and desktop shortcut
 #   dist/windows/Hyperbox-<version>-windows-<arch>-Portable.zip
 #                                             the same app with no install: unzip and start
@@ -25,9 +24,9 @@ version=${HYPERBOX_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | h
 export HYPERBOX_VERSION=$version
 arch=${HYPERBOX_WIN_ARCH:-x86_64}
 case $arch in
-    # vpk's runtime and the Microsoft C++ runtime that Setup.exe installs when the PC lacks it.
-    x86_64) cross=${CROSS:-$HOME/qt-win} runtime=win-x64 vcredist=vcredist143-x64 ;;
-    arm64) cross=${CROSS:-$HOME/qt-win-arm64} runtime=win-arm64 vcredist=vcredist143-arm64 ;;
+    # vpk's runtime.
+    x86_64) cross=${CROSS:-$HOME/qt-win} runtime=win-x64 ;;
+    arm64) cross=${CROSS:-$HOME/qt-win-arm64} runtime=win-arm64 ;;
     *) echo "HYPERBOX_WIN_ARCH is x86_64 or arm64, not $arch" >&2; exit 1 ;;
 esac
 out=${OUT:-dist/windows}
@@ -51,8 +50,10 @@ python3 packaging/windows/deploy.py "$target/hyperbox.exe" "$HYPERBOX_QT_WIN" "$
 mkdir -p "$out"
 # vpk adds its updater (Update.exe) and makes the installer, the portable zip, the full package,
 # a delta from the last release when that release's full package is in the folder, and the feed
-# releases.windows-<arch>.json. The pack ID and the channels name the packages and the updater's
-# folders: never change them.
+# releases.windows-<arch>.json. No --framework: the Microsoft C++ runtime DLLs are in the app
+# folder, and Setup.exe's question for a missing runtime closed itself after 5 minutes as a
+# Cancel, with no message (a person saw a blank box go away, and nothing was installed). The
+# pack ID and the channels name the packages and the updater's folders: never change them.
 if [ -n "${PREVIOUS_RELEASES:-}" ]; then
   vpk "[win]" download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" \
     --outputDir "$out" || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
@@ -65,7 +66,7 @@ fi
 vpk "[win]" pack --yes --packId Hyperbox --packTitle Hyperbox --packAuthors Hyperbox \
   --packVersion "$version" --channel "$channel" --packDir "$work/Hyperbox" \
   --mainExe hyperbox.exe --icon crates/desktop/data/icons/windows/hyperbox.ico \
-  --runtime "$runtime" --framework "$vcredist" --shortcuts Desktop,StartMenuRoot --outputDir "$out" \
+  --runtime "$runtime" --shortcuts Desktop,StartMenuRoot --outputDir "$out" \
   ${sign_args[@]+"${sign_args[@]}"}
 # Every file people download names its version (owner, 2026-12-05).
 mv -f "$out/Hyperbox-$channel-Setup.exe" "$out/Hyperbox-$version-$channel-Setup.exe"

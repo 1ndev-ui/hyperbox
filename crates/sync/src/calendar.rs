@@ -109,7 +109,7 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
                 continue;
             };
             asked = false;
-            sync_at = Instant::now() + poll;
+            sync_at = Instant::now() + worker.calendar_poll(poll);
             // A calendar that failed keeps the account from showing as synced; the changes of
             // the others are saved, and the queued changes still go.
             synced = result.is_ok();

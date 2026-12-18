@@ -61,6 +61,8 @@ pub struct Jmap {
     /// The sync window in days (`with_window`); `None`: a first sync brings all mail.
     window: Option<u32>,
     last: body::LastMessage,
+    /// The stream also says the account's calendar changes (`with_calendar_push`).
+    calendar_push: bool,
 }
 
 impl Jmap {
@@ -93,6 +95,7 @@ impl Jmap {
             api,
             window: None,
             last: body::LastMessage::default(),
+            calendar_push: false,
         }
     }
 
@@ -101,6 +104,16 @@ impl Jmap {
     pub fn with_window(self, days: u32) -> Self {
         Self {
             window: Some(days.max(1)),
+            ..self
+        }
+    }
+
+    /// The push stream also says when the account's calendar changes, with
+    /// [`CALENDAR_PUSH`](hyperbox_core::contract::source::CALENDAR_PUSH): for an Account whose
+    /// CalDAV calendar is on this server, which then needs no timed refresh.
+    pub fn with_calendar_push(self) -> Self {
+        Self {
+            calendar_push: true,
             ..self
         }
     }
@@ -145,7 +158,7 @@ impl MailSource for Jmap {
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             match folders.first() {
-                Some(inbox) => push::watch(&self.api, inbox, changed).await,
+                Some(inbox) => push::watch(&self.api, inbox, self.calendar_push, changed).await,
                 None => Ok(()),
             }
         })

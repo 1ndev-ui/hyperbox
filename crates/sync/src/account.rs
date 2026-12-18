@@ -118,6 +118,9 @@ pub struct Worker {
     /// An account-wide push stream is open (`PushKind::EventSource`): it says every change, so
     /// no timed sync runs while it lasts (`watching.rs`).
     pub streaming: AtomicBool,
+    /// That stream also says the calendar's changes (`CALENDAR_PUSH`): no timed calendar
+    /// refresh runs while it lasts.
+    pub calendar_streamed: AtomicBool,
     pub in_flight: InFlight,
     /// The calendar provider asked the queued changes to wait (`Retry-After`) until this wall
     /// time (Unix milliseconds). It outlives one calendar loop: a new calendar source keeps it.
@@ -361,6 +364,15 @@ impl Worker {
             changed
         });
         Ok(())
+    }
+
+    /// The time between calendar refreshes: none while the stream says the calendar's changes,
+    /// else the source's own `poll`.
+    pub(crate) fn calendar_poll(&self, poll: Duration) -> Duration {
+        if self.streaming.load(Ordering::SeqCst) && self.calendar_streamed.load(Ordering::SeqCst) {
+            return STREAMED;
+        }
+        poll
     }
 
     /// The time between syncs: none while an account-wide push stream is open (a day stands

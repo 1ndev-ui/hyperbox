@@ -615,6 +615,7 @@ impl Engine {
             capabilities: Default::default(),
             full_diff_poll: Default::default(),
             streaming: AtomicBool::new(false),
+            calendar_streamed: AtomicBool::new(false),
             in_flight: self.inner.in_flight.clone(),
             calendar_throttle: Default::default(),
             synced: Arc::clone(&self.inner.synced),

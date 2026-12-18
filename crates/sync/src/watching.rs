@@ -5,7 +5,7 @@ use crate::account::Worker;
 use crate::clock::Backoff;
 use crate::{AccountState, Event};
 use hyperbox_core::contract::model::FolderRole;
-use hyperbox_core::contract::source::PushKind;
+use hyperbox_core::contract::source::{CALENDAR_PUSH, PushKind};
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
@@ -132,6 +132,12 @@ impl Worker {
         let updated = Notify::new();
         let pending = Mutex::new(HashSet::new());
         let changed = |folder: &str| {
+            // The account's calendar changed on the stream's server: a refresh, not a sync.
+            if folder == CALENDAR_PUSH {
+                self.calendar_streamed.store(true, Ordering::SeqCst);
+                self.signals.calendar_online.notify_one();
+                return;
+            }
             pending
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -156,8 +162,7 @@ impl Worker {
                         Ok(()) => return, // This provider uses normal account polling.
                         Err(e) if e.is_transient() => {
                             if stream {
-                                self.streaming.store(false, Ordering::SeqCst);
-                                self.signals.wake.notify_one();
+                                self.stream_ended();
                             }
                             break;
                         }
@@ -207,6 +212,17 @@ impl Drop for Streaming<'_> {
     fn drop(&mut self) {
         if let Some(worker) = self.0 {
             worker.streaming.store(false, Ordering::SeqCst);
+            worker.calendar_streamed.store(false, Ordering::SeqCst);
         }
+    }
+}
+
+impl Worker {
+    /// The stream ended: mail and calendar sync at once, then poll until a new one opens.
+    fn stream_ended(&self) {
+        self.streaming.store(false, Ordering::SeqCst);
+        self.calendar_streamed.store(false, Ordering::SeqCst);
+        self.signals.wake.notify_one();
+        self.signals.calendar_online.notify_one();
     }
 }

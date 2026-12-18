@@ -239,11 +239,20 @@ impl Backends {
                     password,
                 };
                 // No pinned hosts: a password goes only to the session's own host.
-                let jmap = Jmap::new(sign_in, &session, &[])?;
-                let jmap = Arc::new(match window {
-                    SyncWindow::Days(days) => jmap.with_window(days),
-                    SyncWindow::All => jmap,
-                });
+                let mut jmap = Jmap::new(sign_in, &session, &[])?;
+                if let SyncWindow::Days(days) = window {
+                    jmap = jmap.with_window(days);
+                }
+                // A CalDAV calendar on the JMAP server: its push stream says the calendar's
+                // changes too, and the calendar needs no timed refresh.
+                let session_host = Url::parse(&session).ok();
+                let session_host = session_host.as_ref().and_then(Url::host_str);
+                if let Some(Calendar::CalDav { home, .. }) = &plan.calendar
+                    && home.host_str() == session_host
+                {
+                    jmap = jmap.with_calendar_push();
+                }
+                let jmap = Arc::new(jmap);
                 (jmap.clone(), jmap)
             }
             Mail::Graph { window } => {

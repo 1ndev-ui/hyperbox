@@ -29,7 +29,8 @@ async fn each_state_event_calls_changed_with_the_inbox() {
     // The fake ends the stream after its events: a transient end, so the engine opens it again.
     let end = jmap.watch(&folders, &changed).await;
     assert!(matches!(end, Err(Error::Offline(_))), "{end:?}");
-    assert_eq!(*seen.lock().unwrap(), ["mb-inbox", "mb-inbox"]);
+    // The opening, then each state event; the ping and the comment call nothing.
+    assert_eq!(*seen.lock().unwrap(), ["mb-inbox", "mb-inbox", "mb-inbox"]);
     assert_eq!(
         fake.state().streams,
         ["types=Email%2CMailbox&closeafter=no&ping=30"]

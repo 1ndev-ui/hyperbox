@@ -67,7 +67,7 @@ mod watching;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -614,6 +614,7 @@ impl Engine {
             poll,
             capabilities: Default::default(),
             full_diff_poll: Default::default(),
+            streaming: AtomicBool::new(false),
             in_flight: self.inner.in_flight.clone(),
             calendar_throttle: Default::default(),
             synced: Arc::clone(&self.inner.synced),

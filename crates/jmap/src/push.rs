@@ -1,9 +1,10 @@
 //! Push: the session's EventSource (RFC 8620 §7.3), one stream for the whole account.
 //!
 //! The stream asks for Email and Mailbox changes, never closes after a change
-//! (`closeafter=no`), and asks for a ping every [`PING`] seconds. Each `state` event calls
-//! `changed` once with the Inbox's id: the engine then syncs the account, and
-//! `Email/changes` brings what changed in every mailbox. No ping or event for [`SILENT`]
+//! (`closeafter=no`), and asks for a ping every [`PING`] seconds. Its opening and each `state`
+//! event call `changed` once with the Inbox's id: the engine then syncs the account (the
+//! opening catches up what changed while no stream was open), and `Email/changes` brings what
+//! changed in every mailbox. No ping or event for [`SILENT`]
 //! seconds is a dead stream: it ends `Offline`, and the engine opens a new one.
 //!
 //! The stream's text is untrusted: a line longer than [`MAX_LINE`] ends it as `Server`, and
@@ -40,6 +41,8 @@ pub(crate) async fn watch(
         ],
     )?;
     let mut answer = api.open_stream(&url).await?;
+    // A change made while no stream was open said nothing: one sync catches it up.
+    changed(inbox);
     let mut lines = Lines::default();
     loop {
         let chunk = match tokio::time::timeout(SILENT, answer.chunk()).await {

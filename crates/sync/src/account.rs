@@ -97,6 +97,9 @@ impl Signals {
     }
 }
 
+/// The time between syncs while a push stream says every change: a day, which no stream lasts.
+const STREAMED: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub struct Worker {
     pub account: AccountId,
     pub source: Arc<dyn MailSource>,
@@ -112,6 +115,9 @@ pub struct Worker {
     pub capabilities: tokio::sync::watch::Sender<Option<MailCapabilities>>,
     /// The poll of `semantics` when the source can only diff (`DeltaKind::FullDiff`).
     pub full_diff_poll: Mutex<Option<Duration>>,
+    /// An account-wide push stream is open (`PushKind::EventSource`): it says every change, so
+    /// no timed sync runs while it lasts (`watching.rs`).
+    pub streaming: AtomicBool,
     pub in_flight: InFlight,
     /// The calendar provider asked the queued changes to wait (`Retry-After`) until this wall
     /// time (Unix milliseconds). It outlives one calendar loop: a new calendar source keeps it.
@@ -357,9 +363,13 @@ impl Worker {
         Ok(())
     }
 
-    /// The time between syncs: the profile's own poll when the server can only diff, else the
-    /// app's.
+    /// The time between syncs: none while an account-wide push stream is open (a day stands
+    /// for never: the stream wakes each sync, and its end wakes the loop again); the
+    /// profile's own poll when the server can only diff; else the app's.
     pub(crate) fn poll(&self) -> Duration {
+        if self.streaming.load(Ordering::SeqCst) {
+            return STREAMED;
+        }
         self.full_diff_poll
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

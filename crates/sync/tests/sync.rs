@@ -741,6 +741,26 @@ async fn an_account_stream_watches_the_inbox_and_syncs_on_a_change() {
     );
 }
 
+/// While the account-wide stream is open, no timed sync runs: the stream says every change.
+#[tokio::test(start_paused = true)]
+async fn an_open_account_stream_replaces_the_timed_sync() {
+    use std::sync::Arc;
+    let fake = Fake::new(gmail_folders());
+    fake.script().folder_push = [("INBOX".to_owned(), Arc::new(tokio::sync::Notify::new()))].into();
+    fake.script().push_stream = true;
+    let t = setup(gmail_account(), fake.clone()).await;
+    t.start();
+    // The first round, then the timed one that was due before the stream opened.
+    run_for(hyperbox_sync::DEFAULT_POLL.as_secs() + 1).await;
+    let before = syncs(&fake);
+    run_for(hyperbox_sync::DEFAULT_POLL.as_secs() * 3).await;
+    assert_eq!(
+        syncs(&fake),
+        before,
+        "no timed sync while the stream is open"
+    );
+}
+
 /// A person's refresh (`Engine::wake`) asks the source for a full check (contract v14c); the
 /// timed poll does not.
 #[tokio::test(start_paused = true)]

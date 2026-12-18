@@ -103,6 +103,19 @@ async fn a_server_error_after_the_send_is_unconfirmed() {
 }
 
 #[tokio::test]
+async fn a_server_failure_of_the_submission_is_unconfirmed() {
+    for kind in ["serverFail", "serverPartialFail", "serverUnavailable"] {
+        let fake = FakeJmap::start().await;
+        fake.state()
+            .method_errors
+            .insert("EmailSubmission/set".into(), kind.into());
+        let err = client(&fake).send(RAW, None).await;
+        // The server may have sent it: a retry could send it twice.
+        assert_eq!(err, Err(Error::SendUnconfirmed), "{kind}");
+    }
+}
+
+#[tokio::test]
 async fn a_message_without_recipients_or_sender_is_rejected() {
     let fake = FakeJmap::start().await;
     let jmap = client(&fake);

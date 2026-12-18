@@ -204,7 +204,8 @@ impl Api {
     /// Each call's arguments, in order, from one request that sends mail: the calls may refer
     /// to each other's results (`#id`), so they never split. An answer that may follow a send
     /// is read with care: a cut answer, a server error or an unreadable body is
-    /// `SendUnconfirmed`. A method error is the method's own (nothing sent).
+    /// `SendUnconfirmed`, as is a server failure of `EmailSubmission/set`. Another method error
+    /// is the method's own (nothing sent).
     pub(crate) async fn submit(&self, calls: &[Call]) -> Result<Vec<Value>> {
         self.together(calls, Lane::Now, Purpose::Send).await
     }
@@ -251,7 +252,16 @@ impl Api {
         calls
             .iter()
             .enumerate()
-            .map(|(index, call)| response(&answered, call, &call_id(index), &self.session))
+            .map(|(index, call)| {
+                match response(&answered, call, &call_id(index), &self.session) {
+                    // After `serverFail` or `serverPartialFail` the server's state is undefined
+                    // (RFC 8620 §3.6.2): the submission may have gone, so it is never retried.
+                    Err(Error::Server { .. }) if sent && call.name == "EmailSubmission/set" => {
+                        Err(Error::SendUnconfirmed)
+                    }
+                    answer => answer,
+                }
+            })
             .collect()
     }
 

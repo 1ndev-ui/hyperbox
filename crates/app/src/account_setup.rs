@@ -473,10 +473,10 @@ impl qobject::AccountSetup {
             let mut jmap_problem = None;
             if let (Some(session), None) = (&request.jmap, &request.certificate) {
                 stage(Side::Imap);
-                let user = match request.settings.user.trim() {
-                    "" => request.address.trim(),
-                    user => user,
-                };
+                // The saved Account signs in with its address (`hyperbox-backends`), so the
+                // check does too: a server that takes only another login fails here and gets
+                // IMAP, never an Account that cannot sign in after setup.
+                let user = request.address.trim();
                 match check_jmap(session, user, &password).await {
                     Ok(has_archive) => {
                         let mut settings = request.settings.clone();
@@ -987,9 +987,12 @@ pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
         .map_or("", |(_, d)| d)
         .to_lowercase();
     let proposal = found.as_ref().and_then(|f| Some((f, setup::proposal(f)?)));
+    // The check sends the password to the JMAP server before IMAP. Beside IMAP settings, only
+    // a verified session goes: the page asks the person to confirm an unverified server only
+    // when the IMAP one is. Alone, the first session goes and sets the page's `verified`.
     let jmap = found
         .as_ref()
-        .and_then(|f| f.jmap.first())
+        .and_then(|f| f.jmap.iter().find(|c| c.verified || proposal.is_none()))
         .map(|c| c.value.clone());
     let source = match &proposal {
         Some((f, _)) if f.profile.is_some() => "preset",
@@ -1210,10 +1213,29 @@ mod tests {
         };
         let mut found = discovery::by_profile("lina@fastmail.com").unwrap();
         found.jmap = vec![jmap(true)];
-        let json = found_json("lina@fastmail.com", Some(found));
+        let json = found_json("lina@fastmail.com", Some(found.clone()));
         assert_eq!(
             (&json["jmap"], &json["source"]),
             (&json!(session), &json!("preset"))
+        );
+        // Beside IMAP settings, an unverified session (an SRV target off the site) never gets
+        // the password: the check would send it there with no confirmation.
+        found.jmap = vec![jmap(false)];
+        assert_eq!(
+            found_json("lina@fastmail.com", Some(found.clone()))["jmap"],
+            Value::Null
+        );
+        let other = "https://other.example.org/jmap/session";
+        found.jmap = vec![
+            Candidate {
+                value: other.to_owned(),
+                verified: false,
+            },
+            jmap(true),
+        ];
+        assert_eq!(
+            found_json("lina@fastmail.com", Some(found))["jmap"],
+            json!(session)
         );
 
         let alone = Found {

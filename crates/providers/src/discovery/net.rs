@@ -191,7 +191,7 @@ impl Net for SystemNet {
                 if url.scheme() != "https" || !url.username().is_empty() {
                     return None;
                 }
-                let answer = self.probe.get(url.clone()).send().await.ok()?;
+                let mut answer = self.probe.get(url.clone()).send().await.ok()?;
                 let status = answer.status();
                 if status.is_redirection() {
                     let to = answer.headers().get(LOCATION)?.to_str().ok()?;
@@ -200,9 +200,16 @@ impl Net for SystemNet {
                 }
                 let session = match status {
                     StatusCode::UNAUTHORIZED => answer.headers().contains_key(WWW_AUTHENTICATE),
+                    // Read in chunks: a host that sends a large body ends the probe at the limit.
                     StatusCode::OK => {
-                        let body = answer.bytes().await.ok()?;
-                        body.len() <= MAX_BYTES && is_session(&body)
+                        let mut body = Vec::new();
+                        while let Some(chunk) = answer.chunk().await.ok()? {
+                            if body.len() + chunk.len() > MAX_BYTES {
+                                return None;
+                            }
+                            body.extend_from_slice(&chunk);
+                        }
+                        is_session(&body)
                     }
                     _ => false,
                 };

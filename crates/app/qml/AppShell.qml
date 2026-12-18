@@ -1673,7 +1673,7 @@ AppFrame {
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {
             const marks = {}
-            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "" }
+            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "", avatar: a.avatar ?? "" }
             return marks
         }
         island: root.islands

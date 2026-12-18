@@ -124,14 +124,35 @@ pub(super) async fn check_with_tls(
     fallback_user: Option<&str>,
     password: &str,
     tls: MakeTls<'_>,
+    started: impl FnMut(Side),
+) -> Result<Checked, Problem> {
+    check_with_tls_sides(settings, fallback_user, password, tls, tls, started).await
+}
+
+/// [`check_with_tls`] with a TLS setup for each server: a loopback server pins its certificate,
+/// a server elsewhere keeps the CA check.
+pub(super) async fn check_with_tls_sides(
+    settings: &ImapSettings,
+    fallback_user: Option<&str>,
+    password: &str,
+    imap_tls: MakeTls<'_>,
+    smtp_tls: MakeTls<'_>,
     mut started: impl FnMut(Side),
 ) -> Result<Checked, Problem> {
     let deadline = Instant::now() + CHECK_TIMEOUT;
     started(Side::Imap);
-    let read = timeout_at(deadline, check_imap(settings, fallback_user, password, tls)).await;
+    let read = timeout_at(
+        deadline,
+        check_imap(settings, fallback_user, password, imap_tls),
+    )
+    .await;
     let (mut checked, user) = settle(Side::Imap, read)?;
     started(Side::Smtp);
-    let send = timeout_at(deadline, check_smtp(&settings.smtp, &user, password, tls)).await;
+    let send = timeout_at(
+        deadline,
+        check_smtp(&settings.smtp, &user, password, smtp_tls),
+    )
+    .await;
     settle(Side::Smtp, send)?;
     checked.settings.user = user;
     Ok(checked)
@@ -284,7 +305,9 @@ fn reason_of(error: &rustls::Error) -> CertificateReason {
 
 /// A TLS setup that verifies exactly as the source does (WebPKI with `roots`) and notes a
 /// refused certificate, so a failed handshake can be told apart from a refused connection.
-fn noting_tls(roots: &Arc<RootCertStore>) -> Result<(Arc<ClientConfig>, Refusal), ProblemKind> {
+pub(super) fn noting_tls(
+    roots: &Arc<RootCertStore>,
+) -> Result<(Arc<ClientConfig>, Refusal), ProblemKind> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let inner = WebPkiServerVerifier::builder_with_provider(roots.clone(), provider.clone())
         .build()

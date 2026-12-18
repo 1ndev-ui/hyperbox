@@ -29,6 +29,11 @@ Item {
     function type(text) {
         for (const c of text) events.keyClickChar(c, Qt.NoModifier, -1)
     }
+    function retype(field, text) {
+        field.input.forceActiveFocus()
+        field.input.selectAll()
+        type(text)
+    }
     function bridgeFound(fingerprint) {
         AccountSetup.bridgeFound(JSON.stringify(fingerprint ? { ok: true, fingerprint: fingerprint, valid_from: "2026-11-18" } : { ok: false }))
     }
@@ -190,7 +195,43 @@ Item {
                   check(record.calendar === null, "Proton shares no calendar")
                   click(flow.backButton)
               } },
-            { what: "Back leaves Bridge setup", until: () => flow.settled && flow.step === "address" && flow.bridgeCertificate === null, then: () => {} },
+            { what: "Back leaves Bridge setup", until: () => flow.settled && flow.step === "address" && flow.bridgeCertificate === null,
+              then: () => {
+                  check(flow.result === "proton" && flow.editButton.visible, "Edit on a Proton result")
+                  click(flow.editButton)
+              } },
+            { what: "Edit opens the server form", until: () => flow.settled && flow.step === "manual",
+              then: () => {
+                  check(flow.imapHostField.text === "127.0.0.1" && flow.imapPort === 1143
+                        && flow.smtpHostField.text === "127.0.0.1" && flow.smtpPort === 1025, "Bridge's servers")
+                  flow.imapPort = 1144
+                  retype(flow.passwordField, "bridge-password")
+                  click(flow.primaryButton)
+              } },
+            { what: "a changed loopback port still sets up Bridge", until: () => flow.settled && flow.step === "proton" && flow.bridge === "looking",
+              then: () => {
+                  check(flow.password === "bridge-password" && flow.settings().imap.port === 1144,
+                        "the typed port and password stay, got " + JSON.stringify(flow.settings().imap))
+                  click(flow.backButton)
+              } },
+            { what: "Back to the Proton result", until: () => flow.settled && flow.step === "address" && flow.view === "found" && flow.result === "proton",
+              then: () => click(flow.editButton) },
+            { what: "public servers use the standard check", until: () => flow.settled && flow.step === "manual",
+              then: () => {
+                  retype(flow.imapHostField, "mail.north.example")
+                  retype(flow.smtpHostField, "smtp.north.example")
+                  click(flow.primaryButton)
+              } },
+            { what: "the check has no Bridge certificate", until: () => flow.settled && flow.busy === "imap",
+              then: () => {
+                  const request = flow.checkRequest()
+                  check(request.certificate === null, "no certificate, got " + JSON.stringify(request.certificate))
+                  check(request.settings.imap.host === "mail.north.example" && request.settings.smtp.host === "smtp.north.example",
+                        "the typed servers, got " + JSON.stringify(request.settings))
+                  check(flow.found.profile === "proton" && flow.checkStep === "manual", "still Proton, checked as typed")
+                  AccountSetup.cancel()
+              } },
+            { what: "Cancel stops the check", until: () => flow.settled && flow.busy === "" && flow.step === "manual", then: () => {} },
         ]
     }
 }

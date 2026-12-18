@@ -46,6 +46,16 @@ Item {
 
     Main { id: main }
 
+    // A Proton profile with one server off this computer shows the typed servers, not Bridge.
+    AccountPage {
+        id: custom
+        visible: false
+        account: ({ id: 8, tone: 3, name: "Proton", address: "me@proton.me", provider: "proton",
+                    providerName: "", signIn: "password", server: "", mailHost: "127.0.0.1",
+                    mailPort: 1143, sendHost: "smtp.protonmail.ch", sendPort: 587, calendar: false })
+        accounts: [account]
+    }
+
     readonly property var shell: main.contentItem.children[0].children.find(c => c.item && c.item.compose)?.item ?? null
     readonly property var settings: main.contentItem.children[0].children.find(c => c.item && c.item.removeDialog)?.item ?? null
     readonly property var pages: settings ? settings.pages : null
@@ -68,6 +78,8 @@ Item {
                   check(test.shell.fixStatus === "Proton: Bridge certificate changed", "the footer, got " + test.shell.fixStatus)
                   check(test.shell.sidebarAccounts.find(a => a.name === "Proton")?.health === "cert", "the rail mark has the certificate badge")
                   check(test.proton().blocked.mail?.reason === "trustChanged", "the engine blocked the mail")
+                  check(test.custom.proton === false && test.custom.imap && test.custom.providerName === "Proton Mail",
+                        "custom Proton servers show as IMAP, got " + test.custom.providerName)
                   test.click(test.find(test.banner, "Review"))
               } },
             { what: "Review opens the page with the focus on the trust", until: () => test.page?.visible && test.card?.visible

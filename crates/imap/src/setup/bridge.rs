@@ -1,8 +1,9 @@
 //! Setup of an Account on Proton Mail Bridge (docs/adr/0016 D9, contract v14d note). Bridge
 //! runs on this computer with a certificate that no authority signs, so Mozilla's roots refuse
 //! it. Setup first looks at the certificate with no sign-in ([`bridge_certificate`]); the
-//! person trusts it; the test ([`check_bridge`]) then accepts only that certificate, so the
-//! Bridge password never goes to another server. Both are for a loopback IP literal only.
+//! person trusts it; the test ([`check_bridge`]) then accepts only that certificate on a
+//! loopback IP literal, so the Bridge password never goes to another server there. A server
+//! elsewhere keeps the standard CA check.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -10,11 +11,14 @@ use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use time::{Date, Month};
 use tokio::time::timeout;
 
-use super::check::{CHECK_TIMEOUT, Checked, Problem, ProblemKind, Refusal, Side, check_with_tls};
+use super::check::{
+    CHECK_TIMEOUT, Checked, MakeTls, Problem, ProblemKind, Refusal, Side, check_with_tls_sides,
+    noting_tls,
+};
 use crate::limits::Limits;
 use crate::pin::{CertPin, Fingerprint, is_loopback, pinned_tls};
 use crate::session::Session;
@@ -77,24 +81,33 @@ pub async fn bridge_certificate(server: &Server) -> Result<BridgeCertificate, Pr
 
 /// [`super::check`] for Bridge: IMAP and SMTP on a loopback IP literal accept only the
 /// `trusted` certificate. Another one is [`super::CertificateReason::Changed`], before any
-/// sign-in. A server elsewhere is refused before any connect.
+/// sign-in. A server elsewhere keeps the standard CA check; a person who typed another server
+/// in setup can keep one side on Bridge.
 pub async fn check_bridge(
     settings: &ImapSettings,
     password: &str,
     trusted: Fingerprint,
     started: impl FnMut(Side),
 ) -> Result<Checked, Problem> {
-    for (side, server) in [(Side::Imap, &settings.imap), (Side::Smtp, &settings.smtp)] {
-        if !is_loopback(&server.host) {
-            return Err(Problem {
-                side,
-                kind: ProblemKind::CannotConnect,
-            });
-        }
-    }
     let pin = CertPin::new(Some(trusted));
-    let tls = || Ok((pinned_tls(Arc::clone(&pin)), Refusal::default()));
-    check_with_tls(settings, None, password, &tls, started).await
+    let roots = Arc::new(RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    });
+    let pinned = || -> Result<(Arc<ClientConfig>, Refusal), ProblemKind> {
+        Ok((pinned_tls(Arc::clone(&pin)), Refusal::default()))
+    };
+    let standard = || -> Result<(Arc<ClientConfig>, Refusal), ProblemKind> { noting_tls(&roots) };
+    let imap_tls: MakeTls<'_> = if is_loopback(&settings.imap.host) {
+        &pinned
+    } else {
+        &standard
+    };
+    let smtp_tls: MakeTls<'_> = if is_loopback(&settings.smtp.host) {
+        &pinned
+    } else {
+        &standard
+    };
+    check_with_tls_sides(settings, None, password, imap_tls, smtp_tls, started).await
 }
 
 /// Keeps the certificate whose key signed the handshake; checks nothing else. Only the probe

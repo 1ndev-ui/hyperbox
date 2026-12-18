@@ -196,7 +196,7 @@ use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, FolderRole, ProfileId};
 use hyperbox_core::contract::source::PasswordSource;
 use hyperbox_imap::setup::{self, CertificateReason, Problem, ProblemKind, Side};
-use hyperbox_imap::{Fingerprint, ImapSettings, Security, Server};
+use hyperbox_imap::{Fingerprint, ImapSettings, Security, Server, is_loopback};
 use hyperbox_providers::discovery::{self, Cancel, Discovery, Found, Ladder, Step};
 use hyperbox_providers::{CalendarService, Profile};
 use hyperbox_sync::{AccountState, Event};
@@ -536,7 +536,13 @@ impl qobject::AccountSetup {
         };
         let qt = self.qt_thread();
         s.spawn(async move {
-            let json = bridge_json(setup::bridge_certificate(&settings.imap).await);
+            let server = [&settings.imap, &settings.smtp]
+                .into_iter()
+                .find(|server| is_loopback(&server.host));
+            let json = match server {
+                Some(server) => bridge_json(setup::bridge_certificate(server).await),
+                None => bridge_json(Err(ProblemKind::CannotConnect)),
+            };
             let _ = qt.queue(move |setup| {
                 if setup.run == run {
                     setup.bridge_found(QString::from(json.to_string().as_str()));

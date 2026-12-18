@@ -62,12 +62,22 @@ SettingsPage {
 
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
-    readonly property bool proton: account.provider === "proton"
+    // Proton Mail Bridge has both servers on this computer; other servers typed for a Proton
+    // account show as IMAP.
+    readonly property bool proton: account.provider === "proton" && isLoopback(account.mailHost ?? "") && isLoopback(account.sendHost ?? "")
     readonly property bool imap: !google && !microsoft && !proton
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
-        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
+        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"),
+        proton: root.proton ? qsTr("Proton Mail Bridge") : qsTr("Proton Mail")
     })[account.provider] ?? qsTr("IMAP"))
+    function isLoopback(host) {
+        const h = host.trim()
+        if (h === "::1") return true
+        const parts = h.split(".")
+        return parts.length === 4 && parts[0] === "127"
+            && parts.every(p => p !== "" && Number(p) >= 0 && Number(p) <= 255)
+    }
     // The other accounts' names by color, for the swatches' tooltips, and their marks.
     readonly property var usedBy: {
         const used = {}

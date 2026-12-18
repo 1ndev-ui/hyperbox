@@ -306,8 +306,8 @@ mod bridge {
         }
     }
 
-    /// The pin is for this computer only: a named host is refused before any connect, and the
-    /// plain test keeps the CA check for a loopback server.
+    /// The pin is for this computer only: a named host keeps the CA check, and the plain test
+    /// keeps the CA check for a loopback server.
     #[tokio::test]
     async fn only_a_loopback_server_is_pinned() {
         let s = servers(&[], Mode::StartTls, Mode::StartTls).await;
@@ -317,10 +317,14 @@ mod bridge {
         let refused = check_bridge(&named, PASSWORD, trusted, |_| {}).await;
         assert_eq!(
             refused.unwrap_err(),
-            problem(Side::Smtp, ProblemKind::CannotConnect)
+            problem(
+                Side::Smtp,
+                ProblemKind::Certificate(CertificateReason::UnknownIssuer)
+            )
         );
-        assert_eq!(s.imap.lock().connections, 0, "refused before any connect");
+        assert!(signed_in(&s), "the loopback IMAP side still signs in");
 
+        let s = servers(&[], Mode::StartTls, Mode::StartTls).await;
         let settings = on_loopback(&s, Mode::StartTls);
         let mozilla = hyperbox_imap::setup::check(&settings, None, PASSWORD, |_| {}).await;
         assert_eq!(

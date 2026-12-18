@@ -368,7 +368,8 @@ Rectangle {
         fill(account.found)
         profile = account.kind === "google" ? "google" : account.kind === "microsoft" ? "microsoft" : ""
         // Proton Mail through Bridge: Bridge's own steps (its certificate), as for a typed address.
-        if (account.found.profile === "proton") {
+        // Servers from another app that are not on this computer use the standard check.
+        if (account.found.profile === "proton" && usesBridge()) {
             Qt.callLater(focusStep)
             return setUpBridge()
         }
@@ -920,6 +921,7 @@ Rectangle {
                 }
             }
         }
+        if (step === "manual" && usesBridge()) return setUpBridge(true)
         connect()
     }
 
@@ -978,11 +980,24 @@ Rectangle {
         }
     }
 
+    // A loopback IP literal is Bridge on this computer (its own certificate). Any other
+    // server, typed in the server form, uses the standard CA check.
+    function isLoopback(host) {
+        const h = host.trim()
+        if (h === "::1") return true
+        const parts = h.split(".")
+        return parts.length === 4 && parts[0] === "127"
+            && parts.every(p => p !== "" && Number(p) >= 0 && Number(p) <= 255)
+    }
+    function usesBridge() {
+        return found !== null && found.profile === "proton" && (isLoopback(imapHost) || isLoopback(smtpHost))
+    }
+
     // SetupProton: Bridge on this computer, then its password, then its certificate.
-    function setUpBridge() {
+    function setUpBridge(keepPassword) {
         bridgeMissingTold = false
         problem = null
-        password = ""
+        if (!keepPassword) password = ""
         step = "proton"
         findBridge()
     }
@@ -2814,7 +2829,7 @@ Rectangle {
                     }
                     Button {
                         id: editButton
-                        visible: (root.shownView === "found" && root.result === "unverified")
+                        visible: (root.shownView === "found" && (root.result === "unverified" || root.result === "proton"))
                             || (root.shownView === "password" && (root.result === "unverified" || root.result === "settings"))
                         Layout.fillWidth: true
                         variant: "ghost"

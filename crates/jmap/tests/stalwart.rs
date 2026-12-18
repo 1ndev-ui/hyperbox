@@ -177,7 +177,10 @@ async fn stalwart_first_sync_brings_the_fixture_mail_and_its_bodies() {
         .remote_id;
     let (mail, _) = first_sync(&jmap).await;
     assert_eq!(mail.len(), 5, "{:?}", mail.keys());
-    assert_eq!(mail["Your flight is confirmed"].folders, [travel.clone()]);
+    assert_eq!(
+        mail["Your flight is confirmed"].folders,
+        std::slice::from_ref(travel)
+    );
     assert!(!mail["Lunch on Friday"].flags.seen);
     assert!(mail["Welcome to the team"].flags.seen);
     let body = jmap.body(&mail["Lunch on Friday"].remote_id).await.unwrap();
@@ -329,7 +332,7 @@ async fn stalwart_sends_and_keeps_the_sent_copy() {
             .filter(|s| subject_of(s) == subject)
             .collect();
         let copy = mine.iter().find(|s| s.remote_id == id).unwrap();
-        assert_eq!(copy.folders, [sent_folder.clone()]);
+        assert_eq!(copy.folders, std::slice::from_ref(&sent_folder));
         assert!(!copy.flags.draft);
         if mine.iter().any(|s| s.folders.contains(&inbox)) {
             return;

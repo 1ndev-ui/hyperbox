@@ -196,7 +196,7 @@ T.Pane {
                 width: 28
                 height: 28
                 radius: 14
-                color: mark.all ? Theme.navSelected : mark.tint
+                color: mark.all ? Theme.navSelected : mark.avatar.toString().length > 0 ? "transparent" : mark.tint
                 border.width: mark.all && !Theme.islands ? 1 : 0
                 border.color: Theme.lineStrong
                 Icon {
@@ -212,8 +212,8 @@ T.Pane {
                     size: 28
                     name: mark.text
                     photoSource: mark.avatar
-                    border.width: 2
-                    border.color: mark.tint
+                    color: "transparent"
+                    border.width: 0
                 }
                 Icon {
                     objectName: "accountIcon"

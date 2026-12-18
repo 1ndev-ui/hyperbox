@@ -223,15 +223,15 @@ SettingsPage {
         implicitWidth: 40
         implicitHeight: 40
         radius: 20
-        color: Theme.accountColor(root.account.tone)
+        color: (root.account.avatar ?? "") !== "" ? "transparent" : Theme.accountColor(root.account.tone)
         Avatar {
             visible: (root.account.avatar ?? "") !== ""
             anchors.fill: parent
             size: 40
             name: root.account.name
             photoSource: root.account.avatar ?? ""
-            border.width: 2
-            border.color: Theme.accountColor(root.account.tone)
+            color: "transparent"
+            border.width: 0
         }
         Icon {
             visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") !== ""

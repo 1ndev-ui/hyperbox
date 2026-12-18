@@ -37,6 +37,7 @@ use crate::session::is_id;
 
 const CURSOR_TAG: &str = "jmap-mail1";
 const OLDER_TAG: &str = "jmap-older1";
+const FOLDER_TAG: &str = "jmap-folder1";
 /// The most Emails in one page: headers only, a few KB each.
 const PAGE: usize = 200;
 /// The longest state string kept in a cursor.
@@ -73,6 +74,15 @@ struct Older {
     /// The window edge in Unix seconds.
     before: i64,
     anchor: Option<String>,
+}
+
+/// The cursor of `folder_page` as JSON: the folder it belongs to, and the last id given.
+#[derive(Debug, Serialize, Deserialize)]
+struct Page {
+    tag: String,
+    account: String,
+    folder: String,
+    anchor: String,
 }
 
 impl State {
@@ -318,6 +328,88 @@ pub(crate) async fn older(
         cursor: SyncCursor(serde_json::to_string(&state).expect("the cursor is plain JSON")),
         more: !done,
     })
+}
+
+/// One page of the open folder, newest first (`MailSource::folder_page`): only read, it never
+/// moves the account's sync. A cursor of another folder or account is `CursorExpired`.
+pub(crate) async fn folder_page(
+    api: &Api,
+    folder: &str,
+    from: Option<&SyncCursor>,
+    limit: usize,
+) -> Result<Changes> {
+    if !is_id(folder) {
+        return Err(Error::Invalid("not a JMAP mailbox id".into()));
+    }
+    let account = api.session().await?.account.clone();
+    let anchor = match from {
+        None => None,
+        Some(cursor) => {
+            let page: Page = serde_json::from_str(&cursor.0).map_err(|_| expired())?;
+            if page.tag != FOLDER_TAG
+                || page.account != account
+                || page.folder != folder
+                || !is_id(&page.anchor)
+            {
+                return Err(expired());
+            }
+            Some(page.anchor)
+        }
+    };
+    let filter = Some(json!({ "inMailbox": folder }));
+    let (ids, done) = query(api, &account, filter, anchor.as_deref(), limit).await?;
+    let mut changes = Vec::with_capacity(ids.len());
+    for found in get(api, &account, &[(&ids, email::SUMMARY)])
+        .await?
+        .into_iter()
+        .flat_map(|g| g.found)
+    {
+        changes.push(Change::Summary(found.summary(false)?));
+    }
+    let anchor = ids.last().cloned().or(anchor).unwrap_or_default();
+    let page = Page {
+        tag: FOLDER_TAG.into(),
+        account,
+        folder: folder.to_owned(),
+        anchor,
+    };
+    Ok(Changes {
+        changes,
+        cursor: SyncCursor(serde_json::to_string(&page).expect("the cursor is plain JSON")),
+        more: !done,
+    })
+}
+
+/// The current state of the Emails `ids` (`MailSource::recheck_members`): the flags and
+/// folders of each one the server has, `Deleted` for each one its own `notFound` names.
+pub(crate) async fn recheck(api: &Api, ids: &[String]) -> Result<Vec<Change>> {
+    if ids.iter().any(|id| !is_id(id)) {
+        return Err(Error::Invalid("not a JMAP message id".into()));
+    }
+    let account = api.session().await?.account.clone();
+    let got = get(api, &account, &[(ids, email::STATE)])
+        .await?
+        .pop()
+        .unwrap_or_default();
+    let mut changes = Vec::with_capacity(ids.len() * 2);
+    for found in got.found {
+        changes.push(Change::Flags {
+            remote_id: found.id.clone(),
+            flags: found.flags(),
+        });
+        changes.push(Change::Folders {
+            folders: found.folders()?,
+            remote_id: found.id,
+        });
+    }
+    for id in ids {
+        if got.not_found.contains(id) {
+            changes.push(Change::Deleted {
+                remote_id: id.clone(),
+            });
+        }
+    }
+    Ok(changes)
 }
 
 /// About how many Emails a first sync brings.

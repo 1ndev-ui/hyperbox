@@ -4,8 +4,9 @@
 //! - [`Jmap::connect`]: reads the session resource and checks it (`session.rs`): the primary
 //!   mail account, every URL on the pinned hosts, the request limits clamped.
 //! - [`Jmap::folders`]: the mailboxes with their roles (`folders.rs`).
-//! - The read sync of [`MailSource`]: the first sync, `Email/changes`, older mail
-//!   (`sync.rs`, `email.rs`), and bodies and attachments from the raw message (`body.rs`).
+//! - The read sync of [`MailSource`]: the first sync, `Email/changes`, older mail, a page of
+//!   the open folder and a recheck of single Emails (`sync.rs`, `email.rs`), and bodies and
+//!   attachments from the raw message (`body.rs`).
 //! - [`MailSource::apply`]: flags, moves and trash, each one `Email/set`, and
 //!   [`MailSource::append`] (`actions.rs`).
 //! - [`MailSubmission`]: upload, then `Email/import` and `EmailSubmission/set` in one request
@@ -33,7 +34,7 @@ use std::sync::Arc;
 
 use hyperbox_core::contract::model::Flags;
 use hyperbox_core::contract::source::{
-    Action, Applied, Changes, DeltaKind, MailCapabilities, MailSource, MailSubmission,
+    Action, Applied, Change, Changes, DeltaKind, MailCapabilities, MailSource, MailSubmission,
     PasswordSource, Priority, Progress, PushKind, RemoteFolder, SentCopy, SyncCursor, TokenSource,
 };
 use hyperbox_core::contract::{BoxFuture, Result};
@@ -170,6 +171,19 @@ impl MailSource for Jmap {
         limit: usize,
     ) -> BoxFuture<'a, Result<Changes>> {
         Box::pin(sync::sync(&self.api, self.window, since, limit))
+    }
+
+    fn folder_page<'a>(
+        &'a self,
+        folder: &'a str,
+        from: Option<&'a SyncCursor>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Changes>> {
+        Box::pin(sync::folder_page(&self.api, folder, from, limit))
+    }
+
+    fn recheck_members<'a>(&'a self, ids: &'a [String]) -> BoxFuture<'a, Result<Vec<Change>>> {
+        Box::pin(sync::recheck(&self.api, ids))
     }
 
     fn sync_total(&self) -> BoxFuture<'_, Result<Option<u64>>> {

@@ -6,7 +6,7 @@
 //!   the client sends them to this server.
 //! - `POST /jmap/api/`: `Mailbox/query` (pages by `position` and `limit`, with
 //!   [`JmapState::query_state`]; a `role` filter) and `Mailbox/get` over
-//!   [`JmapState::mailboxes`]; `Email/get`, `Email/query` (newest first, `after` and `before`,
+//!   [`JmapState::mailboxes`]; `Email/get`, `Email/query` (newest first, `after`, `before` and `inMailbox`,
 //!   `position` or `anchor` paging, `calculateTotal`) and `Email/changes` over
 //!   [`JmapState::emails`] and its change log ([`FakeJmap::add_email`],
 //!   [`FakeJmap::update_email`], [`FakeJmap::destroy_email`]); `Email/set` updates of
@@ -591,12 +591,15 @@ fn method(
                 time(&args["filter"]["after"]),
                 time(&args["filter"]["before"]),
             );
+            let mailbox = args["filter"]["inMailbox"].as_str();
             let mut found: Vec<&Value> = state
                 .emails
                 .iter()
                 .filter(|e| {
                     let at = time(&e["receivedAt"]).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
-                    after.is_none_or(|a| at >= a) && before.is_none_or(|b| at < b)
+                    after.is_none_or(|a| at >= a)
+                        && before.is_none_or(|b| at < b)
+                        && mailbox.is_none_or(|m| e["mailboxIds"][m] == true)
                 })
                 .collect();
             // Newest first; the later added first among equal times.

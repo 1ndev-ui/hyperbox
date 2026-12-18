@@ -3,7 +3,7 @@
 //! The session is the server's JSON, so every part of it is checked before use:
 //!
 //! - Each URL (`apiUrl`, `downloadUrl`, `uploadUrl`, `eventSourceUrl`) must be HTTPS on a
-//!   [`Hosts`] host, on the default port, with no user name. A session that names another host
+//!   [`Hosts`] host and its port, with no user name. A session that names another host
 //!   would send the bearer token there; it is refused before any request goes to it.
 //! - The limits (`maxCallsInRequest`, `maxObjectsInGet`, `maxSizeRequest`,
 //!   `maxConcurrentRequests`) are clamped between 1 and this crate's own maximum: a server
@@ -32,29 +32,39 @@ const MAX_REQUEST: usize = 10 << 20;
 /// The most requests in flight for one account.
 pub(crate) const MAX_CONCURRENT: usize = 4;
 
-/// The hosts that a bearer token may go to. Empty: only the host of the session URL.
+/// Where a credential may go: the provider profile's pinned hosts on the default HTTPS port,
+/// or, with none pinned, the session URL's own host and port (a self-hosted server can listen
+/// on another port, as its SRV record says).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hosts(Vec<String>);
+pub struct Hosts(Vec<(String, Option<u16>)>);
 
 impl Hosts {
     /// `pinned`: the provider profile's hosts (Fastmail: `api.fastmail.com` and
-    /// `www.fastmailusercontent.com`, the download host). With none, the session's own host.
+    /// `www.fastmailusercontent.com`, the download host). With none, the session's own origin.
     pub(crate) fn new(session: &Url, pinned: &[&str]) -> Self {
         let hosts = if pinned.is_empty() {
-            session.host_str().into_iter().map(str::to_owned).collect()
+            session
+                .host_str()
+                .map(|host| (host.to_owned(), session.port()))
+                .into_iter()
+                .collect()
         } else {
-            pinned.iter().map(|h| h.to_ascii_lowercase()).collect()
+            pinned
+                .iter()
+                .map(|h| (h.to_ascii_lowercase(), None))
+                .collect()
         };
         Self(hosts)
     }
 
-    /// `url` is HTTPS on one of the hosts, on the default port, without a user name.
+    /// `url` is HTTPS on one of the hosts and its port, without a user name.
     pub(crate) fn allows(&self, url: &Url) -> bool {
         url.scheme() == "https"
-            && url
-                .host_str()
-                .is_some_and(|host| self.0.iter().any(|ok| ok == host))
-            && url.port().is_none()
+            && url.host_str().is_some_and(|host| {
+                self.0
+                    .iter()
+                    .any(|(ok, port)| ok == host && *port == url.port())
+            })
             && url.username().is_empty()
             && url.password().is_none()
     }

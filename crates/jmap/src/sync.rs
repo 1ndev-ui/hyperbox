@@ -177,8 +177,10 @@ async fn first_page(api: &Api, mut state: State, first: First, limit: usize) -> 
 
 async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
     let objects = api.session().await?.limits.objects;
-    // One round trip: the changes, then the Emails each list names, by result reference. Each
-    // list holds at most `maxChanges` ids, so each `Email/get` stays within `maxObjectsInGet`.
+    // One round trip: the changes, then the Emails that `created` and `updated` name, by
+    // result reference. Each list holds at most `maxChanges` ids, so each `Email/get` stays
+    // within `maxObjectsInGet`. `destroyed` is asked apart, and only when it names any: a
+    // server can refuse a reference to it (Stalwart 1.3 does).
     let of = |path: &str, properties: &[&str]| Call {
         name: "Email/get",
         args: json!({
@@ -198,7 +200,6 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
         },
         of("/created", email::SUMMARY),
         of("/updated", email::STATE),
-        of("/destroyed", email::STATE),
     ];
     let mut answers = api.linked(&calls, Lane::Sync).await?.into_iter();
     let answer = answers.next().ok_or_else(error::unreadable)?;
@@ -223,7 +224,11 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
     let (created, updated, destroyed) = (list("created")?, list("updated")?, list("destroyed")?);
     let mut next =
         |ids: &[String]| -> Result<Got> { got(answers.next().ok_or_else(error::unreadable)?, ids) };
-    let (new, changed, gone) = (next(&created)?, next(&updated)?, next(&destroyed)?);
+    let (new, changed) = (next(&created)?, next(&updated)?);
+    let gone = get(api, &state.account, &[(&destroyed, email::STATE)])
+        .await?
+        .pop()
+        .unwrap_or_default();
 
     let made: HashSet<&String> = created.iter().collect();
     let mut changes = Vec::new();

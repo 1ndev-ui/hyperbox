@@ -238,7 +238,7 @@ SettingsPage {
                 description: qsTr("Hyperbox shows it with the account’s color and icon.")
                 TextField {
                     id: nameField
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Account name")
                     hideLabel: true
                     text: root.account.name

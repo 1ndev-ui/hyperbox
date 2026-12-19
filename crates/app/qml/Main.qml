@@ -149,6 +149,10 @@ Window {
         property bool hideTitleBar: true
         // false: a mouse wheel notch moves at once, with no easing (WheelScroller).
         property bool smoothScrolling: true
+        // The interface font (Appearance › Text): "" (Geist), "system" (the desktop's), or a family.
+        property string font: ""
+        // smaller | default | larger: the scale of every text size.
+        property string textSize: "default"
         onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
         onThemeLightChanged: window.applyTheme()
@@ -157,6 +161,14 @@ Window {
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
     Binding { target: Theme; property: "smoothScrolling"; value: appearanceSettings.smoothScrolling }
+    // A saved family that is no longer installed draws in the default font.
+    Binding {
+        target: Theme
+        property: "uiFont"
+        value: appearanceSettings.font === "system" ? FontCatalog.systemFamily
+            : appearanceSettings.font !== "" && FontCatalog.installed(appearanceSettings.font) ? appearanceSettings.font : ""
+    }
+    Binding { target: Theme; property: "textScale"; value: ({ smaller: 0.92, larger: 1.125 })[appearanceSettings.textSize] ?? 1 }
     Binding { target: Theme; property: "windowActive"; value: window.active }
 
     Settings {

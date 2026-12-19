@@ -55,6 +55,7 @@ fn main() {
             .file("src/fonts.rs")
             .cpp_file("cpp/fonts.cpp")
             .cpp_files(["cpp/calendargridlines.h", "cpp/calendargridlines.cpp"])
+            .cpp_files(["cpp/fontcatalog.h", "cpp/fontcatalog.cpp"])
             .cpp_files(["cpp/gestures.h", "cpp/gestures.cpp"])
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
             .cpp_files(["cpp/keylabel.h", "cpp/keylabel.cpp"])

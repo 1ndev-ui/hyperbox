@@ -126,8 +126,8 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         style: Theme.text.title
-                        font.pixelSize: 24
-                        lineHeight: 32
+                        font.pixelSize: Theme.px(24)
+                        lineHeight: Theme.px(32)
                         color: Theme.fg
                         wrapMode: Text.WordWrap
                         text: root.title

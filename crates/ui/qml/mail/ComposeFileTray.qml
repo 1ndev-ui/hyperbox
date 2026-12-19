@@ -160,7 +160,7 @@ Item {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                         }
-                        Label { anchors.centerIn: parent; visible: thumb.status !== Image.Ready; style: Theme.text.caption; text: chip.extension || qsTr("File"); font.pixelSize: 9 }
+                        Label { anchors.centerIn: parent; visible: thumb.status !== Image.Ready; style: Theme.text.caption; text: chip.extension || qsTr("File"); font.pixelSize: Theme.px(9) }
                     }
                     ColumnLayout {
                         spacing: 1

@@ -406,7 +406,7 @@ SettingsPage {
                 Select {
                     id: targetSelect
                     objectName: "bookingHubTarget"
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Add bookings to")
                     hideLabel: true
                     placeholder: qsTr("Choose a calendar")

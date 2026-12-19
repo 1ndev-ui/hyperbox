@@ -2208,6 +2208,7 @@ AppFrame {
             readonly property var mark: root.accounts.find(a => a.id === (root.thread ? root.thread.account.id : row?.id ?? -1)) ?? null
             accountIconPath: mark?.iconPath ?? ""
             accountLetter: mark?.letter ?? ""
+            accountAvatar: mark?.avatar ?? ""
             account: root.thread ? root.thread.account.name : row?.account ?? ""
             address: root.thread ? root.thread.account.address : row?.address ?? ""
             folders: root.thread ? root.thread.folders : []

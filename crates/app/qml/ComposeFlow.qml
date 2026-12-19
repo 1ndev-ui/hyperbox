@@ -670,10 +670,13 @@ Item {
         setState(host, next)
     }
 
+    // A reply or a forward of a message starts.
+    signal answering()
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
     // text selected in the reader, which a new reply quotes alone.
     function open(kind, msg, address = "", link = null, selection = "", via = "button") {
         if (kind === "new") Analytics.count("compose", via)
+        else answering()
         // The thread's box holds a reply on its way to the Outbox: R and F wait for it.
         if (kind !== "new" && replyState && sends.submitting(replyState.key) && inThread(msg)) return
         if (kind !== "new" && replyState && inThread(msg)) {

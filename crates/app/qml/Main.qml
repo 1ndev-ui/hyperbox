@@ -586,7 +586,7 @@ Window {
         bringToFront()
         if (kind === "event") return openCalendarAt("e:" + target, "")
         settingsOpen = false
-        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target)))
+        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target), false))
         else if (kind === "draft") onMail(() => shell.item.compose.resumeDraft(target))
     }
     // A booking change while the window is active: a toast where the person looks (the Notifier
@@ -624,7 +624,8 @@ Window {
         else if (target.date) calendar.item.selectDate(calendar.item.parseDate(target.date))
         else calendar.item.goToday()
     }
-    function routeNotification(kind, account, target) {
+    // `chosen`: the person clicked a notification; an agent that shows a thread is not a choice.
+    function routeNotification(kind, account, target, chosen = true) {
         if (kind === "signin") {
             settingsAccount = account
             reconnectFromNotification = true
@@ -633,7 +634,7 @@ Window {
         } else {
             settingsOpen = false
             if (kind === "thread" || kind === "inbox")
-                shell.item.openInboxNotification(account, kind === "thread" ? target : -1)
+                shell.item.openInboxNotification(account, kind === "thread" ? target : -1, chosen)
             else if (kind === "outbox")
                 shell.item.compose.openFailedMessage(target)
         }

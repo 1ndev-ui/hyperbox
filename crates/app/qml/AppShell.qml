@@ -245,11 +245,13 @@ AppFrame {
         onPreviewsRequested: on => root.previewsRequested(on)
     }
 
-    // Open the current Thread; an unread one is read once it has been open for a moment. Its
-    // neighbors are read ahead, so J, K and the next thread after archive open at once.
+    // Open the current Thread; an unread one that the person chose is read once it has been open
+    // for a moment. Its neighbors are read ahead, so J, K and the next thread after archive open
+    // at once.
     onCurrentThreadChanged: {
         // The reader shows no thread: the visit ends, also when the same thread opens next.
         if (currentThread < 0) reading.observed = -1
+        else if (chosenThread !== currentThread) chosenThread = -1
         actions.dismiss()
         reader.open(currentThread)
         pane.follow()
@@ -316,10 +318,25 @@ AppFrame {
     // A background delivery can populate an empty list and select its first row.
     // Give the reader its normal read delay only while the person can see it.
     onReaderOnScreenChanged: readSoon()
+    // The thread the person chose in the list or used in the reader. Hyperbox opens threads by
+    // itself too (the newest one of a mailbox, the next one after an archive): such a thread stays
+    // unread until the person uses it, or mail nobody looked at would be marked read.
+    property real chosenThread: -1
+    function choose(thread) {
+        chosenThread = thread
+        readSoon()
+    }
+    function cursorMoved() {
+        if (!draftsView) choose(currentThread)
+    }
+    // Only the first use counts: a thread marked unread again stays unread while the person goes on.
+    function readerUsed() {
+        if (currentThread >= 0 && !showSummary && chosenThread !== currentThread) choose(currentThread)
+    }
     // The read delay counts from when the thread's content shows: a thread that loads for longer
     // than the delay is read after it shows, not never.
     function readSoon() {
-        if (readerOnScreen && currentThread >= 0 && threadShown === currentThread) markRead.restart()
+        if (readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) markRead.restart()
         else markRead.stop()
     }
     Timer {
@@ -327,11 +344,15 @@ AppFrame {
         interval: 600
         onTriggered: if (root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
     }
+    // The person set the thread's read state: using it does not change that.
+    function stopAutoRead(thread) {
+        markRead.stop()
+        if (thread === currentThread) chosenThread = thread
+    }
 
     // Thread actions, from the toolbar and the keyboard (the Hyperbox UI README "Keyboard").
     // Archive and trash take the row out at once; the next older thread opens (triage.md T1).
     // The keyboard focus stays in the list, also after a click on the toolbar.
-    function stopAutoRead() { markRead.stop() }
     function archive(via = "shortcut") { actions.runCurrent("archiveKey", via) }
     function trash(via = "shortcut") { actions.runCurrent("delete", via) }
     function toggleStar(via = "shortcut") { actions.runCurrent("starKey", via) }
@@ -418,6 +439,7 @@ AppFrame {
     // Reader zoom (Hyperbox UI "Reader zoom"): the nearest step to `zoom`; the item at the top of
     // the pane keeps its place while the pages lay out again. False when the zoom stays.
     function zoomReaderTo(zoom) {
+        readerUsed()
         const next = stack.nearestZoom(zoom)
         if (next === stack.textZoom) return false
         pane.stay()
@@ -444,7 +466,7 @@ AppFrame {
         enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
-            root.readSoon()
+            root.choose(root.currentThread)
         }
     }
     // Shift J, Shift K: the cursor moves and the range runs from the anchor to it.
@@ -456,7 +478,7 @@ AppFrame {
     }
     KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
     KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
-    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: list.listView.decrementCurrentIndex() }
+    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: root.previous() }
 
     // A refused action, from the engine: the error toast.
     Connections {
@@ -524,6 +546,7 @@ AppFrame {
     ComposeFlow {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
+        onAnswering: root.readerUsed()
         onSignatureEditRequested: (account, tone, address, name) => root.signatureWindowRequested(account, tone, address, name)
         // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
         outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)
@@ -648,6 +671,7 @@ AppFrame {
         viewing = null
         viewSentEnd.stop()
         list.currentIndex = row
+        choose(currentThread)
         list.listView.positionViewAtIndex(row, ListView.Contain)
         if (compact) showPage(2)
     }
@@ -832,14 +856,17 @@ AppFrame {
         localRead = false
         inbox.setView(account, key, folderName)
         list.currentIndex = -1
+        chosenThread = -1
         pickFirst = true
         mailboxChosen = true
     }
     // Notifications and history can request a thread before its mailbox rows arrive.
     property real pendingThread: -1
-    function openInboxNotification(account, thread) {
+    // `chosen`: the person opened the thread (a click on its notification), not an agent.
+    function openInboxNotification(account, thread, chosen) {
         go(account, "inbox", "")
         pendingThread = thread
+        if (chosen && thread >= 0) choose(thread)
     }
     function selectPendingThread() {
         if (pendingThread < 0) return false
@@ -1691,7 +1718,9 @@ AppFrame {
             // A click or Enter on a row (docs/adr/0026); the arrows move the cursor only.
             if (!root.draftsView && !root.outboxView) Analytics.count(inbox.searching ? "search_result_open" : "thread_open", "list")
             root.openPage(index, previousIndex)
+            root.choose(inbox.threadId(index))
         }
+        onCursorMoved: root.cursorMoved()
         // "Search Legal" in a folder, "Search Work" in one account's mailbox (sidebar.md S3).
         search.placeholderText: root.folder ? qsTr("Search %1").arg(root.folder)
             : root.scopeAccount && !root.singleAccount ? qsTr("Search %1").arg(root.scopeAccount.name)
@@ -1715,10 +1744,7 @@ AppFrame {
         }
         onCheckDragStarted: index => inbox.beginCheckDrag(index)
         onCheckDragMoved: index => inbox.checkDragTo(index)
-        onOpenRequested: index => {
-            root.openedThread = inbox.threadId(index)
-            root.readSoon()
-        }
+        onOpenRequested: index => root.openedThread = inbox.threadId(index)
         onThreadMenuRequested: (id, anchor, x, y, keyboard) => actions.showThread(id, anchor, x, y, keyboard)
         // Within 100 px of the end, or no scrolling at all: 50 more (local first, then the
         // server), as in GNOME Geary.
@@ -1883,10 +1909,17 @@ AppFrame {
         const v = list.listView
         if (v.currentIndex < v.count - 1 || v.count === 0) {
             v.incrementCurrentIndex()
+            cursorMoved()
         } else if (!root.draftsView && !inbox.searching) {
             root.nextWaits = true
             inbox.loadMore()
         }
+    }
+    function previous() {
+        const v = list.listView
+        if (v.currentIndex <= 0) return
+        v.decrementCurrentIndex()
+        cursorMoved()
     }
     Connections {
         target: inbox
@@ -1894,6 +1927,7 @@ AppFrame {
             if (root.nextWaits && first > list.currentIndex) {
                 root.nextWaits = false
                 list.currentIndex = first
+                root.cursorMoved()
                 list.listView.positionViewAtIndex(first, ListView.Contain)
             }
         }
@@ -2158,6 +2192,7 @@ AppFrame {
         id: pane
         enabled: root.mailContentActive
         zoomable: root.thread !== null
+        onUsed: root.readerUsed()
         onZoomStepped: steps => root.zoomReaderTo(stack.stepZoom(steps))
         onZoomRequested: scale => pane.endPinch(root.zoomReaderTo(stack.textZoom * scale))
         Layout.topMargin: root.islandGap
@@ -2272,8 +2307,9 @@ AppFrame {
             reader: reader
             flickable: pane.flickable
             // The person chose a message: the page stays where they are.
-            onExpandClicked: id => { pane.stay(); root.openMessage(id) }
-            onCollapseClicked: id => { pane.stay(); root.collapseMessage(id) }
+            onExpandClicked: id => { pane.stay(); root.readerUsed(); root.openMessage(id) }
+            onCollapseClicked: id => { pane.stay(); root.readerUsed(); root.collapseMessage(id) }
+            onDetailsKeyUsed: root.readerUsed()
             onCopied: text => compose.showToast({ message: text })
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)

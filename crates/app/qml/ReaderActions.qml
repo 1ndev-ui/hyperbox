@@ -120,6 +120,7 @@ Item {
     function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut") {
         if (id < 0) return
         const ids = bulk || selected.includes(id) ? selected.slice() : [id]
+        if (kind !== "palette" && ids.includes(shell.currentThread)) shell.readerUsed()
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
                     keyboard, command, above, via, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
@@ -224,7 +225,7 @@ Item {
         case "copy": stack.copyText(pageTarget.text); return
         case "copyLink": stack.copyText(pageTarget.link); return
         case "selectAll": pageTarget.selectAll(); return
-        case "unreadFrom": shell.stopAutoRead(); MailService.markUnreadFrom(messageThread, m.id); return
+        case "unreadFrom": shell.stopAutoRead(messageThread); MailService.markUnreadFrom(messageThread, m.id); return
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return
         case "select": toggleSelection(c.id); return
@@ -244,7 +245,7 @@ Item {
                 else MailService.moveThread(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : sourceFolder(row))
                 break
             case "star": case "unstar": MailService.setStarred(row.id, id === "star"); break
-            case "read": case "unread": shell.stopAutoRead(); MailService.setUnread(row.id, id === "unread"); break
+            case "read": case "unread": shell.stopAutoRead(row.id); MailService.setUnread(row.id, id === "unread"); break
             }
         }
         if (id === "archive") shell.offerUnarchive(rows.map(row => row.id))

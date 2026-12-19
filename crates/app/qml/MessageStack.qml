@@ -255,8 +255,8 @@ ColumnLayout {
             if (openMessages[messages[i].id]) return messages[i].id
         return -1
     }
-    Shortcut {
-        sequence: "I"
+    KeyAction {
+        action: "mail.details"
         enabled: root.visible && !root.menusOpen && !senderPopup.visible && root.messages.length > 0
                  && root.Window.activeFocusItem?.cursorPosition === undefined
         onActivated: root.toggleDetails(root.contextId())

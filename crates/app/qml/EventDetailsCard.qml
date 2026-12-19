@@ -136,7 +136,7 @@ CalendarPopover {
         event = null
         dismissed()
     }
-    Shortcut {sequence:"E";enabled:card.opened && !!card.event?.editable;onActivated:card.editRequested(card.event)}
+    KeyAction { action: "calendar.editEvent"; enabled: card.opened && !!card.event?.editable; onActivated: card.editRequested(card.event) }
     background: Surface {
         radius: Theme.radiusXl
         level: Theme.shadow.popover
@@ -170,7 +170,7 @@ CalendarPopover {
                 }
                 IconButton {
                     visible: (card.event?.editable ?? false) && !card.booking
-                    size: "sm"; icon.name: "pencil"; kbd: "E"
+                    size: "sm"; icon.name: "pencil"; kbd: Keymap.hint("calendar.editEvent")
                     text: card.event?.recurringInstance ? qsTr("Edit this occurrence") : qsTr("Edit event")
                     onClicked: card.editRequested(card.event)
                 }

@@ -246,7 +246,7 @@ T.Pane {
             leading: true
             icon.name: "pencil"
             text: qsTr("Compose")
-            kbd: "C"
+            kbd: Keymap.hint("mail.compose")
             onClicked: root.composeClicked()
         }
 

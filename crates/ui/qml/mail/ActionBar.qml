@@ -43,12 +43,12 @@ T.Popup {
     // `label` on the bar, `tip` in the tooltip and for screen readers, `wide` the longer label
     // whose width the button keeps (a swap never moves a button under the pointer).
     readonly property var actions: [
-        { key: "archive", icon: outside ? "inbox" : "archive", label: outside ? qsTr("Move to Inbox") : qsTr("Archive"), kbd: "E" },
-        { key: "move", icon: "move", label: qsTr("Move"), tip: qsTr("Move to folder"), kbd: "V", blocked: moveBlocked },
-        { key: "star", icon: allStarred ? "star-fill" : "star", label: starLabel, wide: qsTr("Unstar"), kbd: "S" },
+        { key: "archive", icon: outside ? "inbox" : "archive", label: outside ? qsTr("Move to Inbox") : qsTr("Archive"), kbd: Keymap.hint("mail.archive") },
+        { key: "move", icon: "move", label: qsTr("Move"), tip: qsTr("Move to folder"), kbd: Keymap.hint("mail.move"), blocked: moveBlocked },
+        { key: "star", icon: allStarred ? "star-fill" : "star", label: starLabel, wide: qsTr("Unstar"), kbd: Keymap.hint("mail.star") },
         { key: "mark", icon: unreadMark ? "mark-unread" : "mark-read", label: unreadMark ? qsTr("Unread") : qsTr("Read"),
-          wide: qsTr("Unread"), tip: markLabel, kbd: "U" },
-        { key: "delete", icon: "trash", label: place === "trash" ? qsTr("Delete forever") : qsTr("Delete"), kbd: "#", blocked: deleteBlocked }
+          wide: qsTr("Unread"), tip: markLabel, kbd: Keymap.hint("mail.toggleRead") },
+        { key: "delete", icon: "trash", label: place === "trash" ? qsTr("Delete forever") : qsTr("Delete"), kbd: Keymap.hint("mail.delete"), blocked: deleteBlocked }
     ]
     function trigger(key) {
         ({ archive: archiveClicked, move: moveClicked, star: starClicked, mark: markClicked, delete: deleteClicked })[key]()

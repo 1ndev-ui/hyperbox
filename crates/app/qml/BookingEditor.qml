@@ -74,7 +74,7 @@ FocusScope {
             else root.message(text, "alert")
         }
     }
-    Shortcut { sequence: "Ctrl+S"; enabled: root.visible; onActivated: root.save() }
+    KeyAction { action: "booking.save"; enabled: root.visible; onActivated: root.save() }
     Keys.onEscapePressed: if (!dirty) root.back()
 
     // Copy link shows "Copied" for 1.5 s.
@@ -196,7 +196,7 @@ FocusScope {
             visible: root.dirty || root.slugError !== ""
             objectName: "bookingEditorSave"
             variant: "primary"
-            kbd: "Ctrl S"
+            kbd: Keymap.hint("booking.save")
             text: qsTr("Save")
             enabled: root.slugError === ""
             tooltip: enabled ? "" : qsTr("Change the link first")

@@ -194,44 +194,30 @@ T.Control {
     Accessible.role: Accessible.Dialog
     Accessible.name: control.title
 
+    // The composer's keys (the keymap's compose.*), and Esc.
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canAttach) {
-            control.attachClicked()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && dropTarget.active) {
+        if (event.key === Qt.Key_Escape && dropTarget.active)
             dropTarget.cancel()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && control.windowed && event.modifiers === Qt.NoModifier) {
+        else if (event.key === Qt.Key_Escape && control.windowed && event.modifiers === Qt.NoModifier)
             control.closeClicked()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canUseEditor) {
+        else if (Keymap.matches("compose.attach", event) && control.canAttach)
+            control.attachClicked()
+        else if (Keymap.matches("compose.externalEditor", event) && control.canUseEditor)
             control.editorRequested()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canSendLater) {
+        else if (Keymap.matches("compose.sendLater", event) && control.canSendLater)
             control.openSendMenu()
-            event.accepted = true
-            return
-        }
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-            event.accepted = true
-            if (event.modifiers & Qt.ShiftModifier) {
-                if (control.canPopOut)
-                    control.popOutClicked()
-            } else if (event.modifiers & Qt.AltModifier) {
-                if (control.canSendAndArchive && control.send(null, true))
-                    sendButton.pulse()
-            } else if (control.send()) {
+        else if (Keymap.matches("compose.popOut", event)) {
+            if (control.canPopOut)
+                control.popOutClicked()
+        } else if (Keymap.matches("compose.sendAndArchive", event)) {
+            if (control.canSendAndArchive && control.send(null, true))
                 sendButton.pulse()
-            }
-        }
+        } else if (Keymap.matches("compose.send", event)) {
+            if (control.send())
+                sendButton.pulse()
+        } else
+            return
+        event.accepted = true
     }
 
     // While inert: typing goes nowhere (a letter is no shortcut, as in the editor), and a press
@@ -304,7 +290,7 @@ T.Control {
                 onCard: true
                 icon.name: "external"
                 text: qsTr("Open in its own window")
-                kbd: "Ctrl Shift Enter"
+                kbd: Keymap.hint("compose.popOut")
                 onClicked: control.popOutClicked()
             }
             IconButton {
@@ -533,7 +519,7 @@ T.Control {
                 onCard: true
                 icon.name: "paperclip"
                 text: qsTr("Attach files")
-                kbd: "Ctrl Shift A"
+                kbd: Keymap.hint("compose.attach")
                 onClicked: control.attachClicked()
             }
             IconButton {

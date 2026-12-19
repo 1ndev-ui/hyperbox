@@ -49,8 +49,8 @@ RowLayout {
     Button { size: "sm"; text: qsTr("Today"); onClicked: bar.todayRequested() }
     RowLayout {
         spacing: 0
-        IconButton { text: qsTr("Previous") + " " + bar.viewMode; kbd: "K"; size: "sm"; icon.name: "chevron-left"; onClicked: bar.stepRequested(-1) }
-        IconButton { text: qsTr("Next") + " " + bar.viewMode; kbd: "J"; size: "sm"; icon.name: "chevron-right"; onClicked: bar.stepRequested(1) }
+        IconButton { text: qsTr("Previous") + " " + bar.viewMode; kbd: Keymap.hint("workspace.previous"); size: "sm"; icon.name: "chevron-left"; onClicked: bar.stepRequested(-1) }
+        IconButton { text: qsTr("Next") + " " + bar.viewMode; kbd: Keymap.hint("workspace.next"); size: "sm"; icon.name: "chevron-right"; onClicked: bar.stepRequested(1) }
     }
     CrossFadeLabel {
         Layout.minimumWidth: 0
@@ -124,6 +124,7 @@ RowLayout {
     }
     SearchField {
         id: search
+        kbd: Keymap.hint("workspace.search")
         Layout.preferredWidth: 160
         visible: bar.pageWidth >= 1160
         placeholderText: qsTr("Search this view"); clearable: hasQuery

@@ -12,9 +12,9 @@ import Hyperbox.Ui
 //         onAccepted: …
 //     }
 // The title is the question with the count and object, the body says what is lost, and the confirm
-// button repeats the verb. Focus starts on Cancel; Esc cancels. A destructive confirm takes
-// Ctrl Enter, never a plain Enter (which then cancels); a non-destructive confirm takes Enter,
-// unless `enterConfirms` is false.
+// button repeats the verb. Focus starts on Cancel; Esc cancels. A destructive confirm takes its
+// key (dialog.confirm, Ctrl Enter), never a plain Enter (which then cancels); a non-destructive
+// confirm takes Enter, unless `enterConfirms` is false.
 // `details` adds lines about a further loss, in fg ("2 unsent messages in the Outbox will be
 // deleted."). `extraText` adds a ghost button at the left ("Open Outbox"): it closes the dialog with
 // no change, then `extraClicked()` runs its action. Tab goes extra, Cancel, confirm.
@@ -32,7 +32,7 @@ T.Dialog {
     property string confirmText
     property string cancelText: qsTr("Cancel")
     property bool danger: false
-    // False: only Ctrl Enter confirms, and Cancel shows its focus (a plain Enter cancels there).
+    // False: only the confirm key confirms, and Cancel shows its focus (a plain Enter cancels there).
     property bool enterConfirms: !danger
     // A third choice, after Cancel (the quit warning: Cancel, Quit anyway, Send now and quit);
     // empty for none.
@@ -102,12 +102,18 @@ T.Dialog {
         // The buttons forward their keys here first: where the platform theme makes Enter press a
         // focused button, a destructive confirm must still never take a plain Enter.
         Keys.onPressed: event => {
+            if (Keymap.matches("dialog.confirm", event)) {
+                event.accepted = true
+                control.confirm()
+                return
+            }
             if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
                 return
             event.accepted = true
+            // Ctrl Enter that is not the confirm key (the person moved it): nothing.
             if (event.modifiers & Qt.ControlModifier)
-                control.confirm()
-            else if (cancel.activeFocus && cancel.ringShown)
+                return
+            if (cancel.activeFocus && cancel.ringShown)
                 control.reject()
             else if (alternative.activeFocus && alternative.visualFocus)
                 control.chooseAlternative()
@@ -203,7 +209,7 @@ T.Dialog {
                     variant: control.danger ? "danger" : "primary"
                     onCard: true
                     text: control.confirmText
-                    kbd: control.enterConfirms ? "Enter" : "Ctrl Enter"
+                    kbd: control.enterConfirms ? "Enter" : Keymap.hint("dialog.confirm")
                     loading: control.busy
                     loadingLabel: control.busyText
                     Keys.forwardTo: [card]

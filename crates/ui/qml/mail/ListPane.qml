@@ -372,7 +372,7 @@ T.Control {
                         icon.name: "sliders"
                         text: root.viewModified ? qsTr("View options, changed") : qsTr("View options")
                         tooltip: qsTr("View options")
-                        kbd: "Shift V"
+                        kbd: Keymap.hint("mail.viewOptions")
                         active: root.viewOpen
                         onClicked: root.viewOptionsToggled()
                         // .hb-listpane__viewdot: 6 px accent-solid at the top right, in a 2 px ring
@@ -399,6 +399,7 @@ T.Control {
 
             SearchField {
                 id: search
+                kbd: Keymap.hint("workspace.search")
                 visible: root.searchVisible
                 Layout.fillWidth: true
             }

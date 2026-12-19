@@ -920,7 +920,7 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Default reply")
-                    description: qsTr("What R and the reply button do. %1 does the other.").arg(KeyLabel.text("Shift R"))
+                    description: qsTr("What %1 and the reply button do. %2 does the other.").arg(KeyLabel.text(Keymap.hint("mail.reply"))).arg(KeyLabel.text(Keymap.hint("mail.replyAll")))
                     Segmented {
                         objectName: "defaultReplyControl"
                         Layout.preferredWidth: Theme.px(240)

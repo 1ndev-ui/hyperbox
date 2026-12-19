@@ -1790,9 +1790,11 @@ name = "hyperbox-avatars"
 version = "0.0.0-dev"
 dependencies = [
  "cc",
+ "getrandom 0.3.4",
  "hex",
  "image",
  "pkg-config",
+ "psl",
  "reqwest",
  "rusqlite",
  "sha2 0.10.9",

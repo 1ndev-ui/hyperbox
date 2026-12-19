@@ -63,6 +63,11 @@ pub struct Resolver {
     logo: Provider,
     logo_token: Option<String>,
     gravatar: Provider,
+    // None turns a source off.
+    favicon: Option<Provider>,
+    dicebear: Option<Provider>,
+    // Seeds DiceBear, so its hash differs from the one Gravatar gets.
+    salt: [u8; 32],
     // Fixed-size lock stripes coalesce requests without retaining sender identities.
     locks: [Mutex<()>; 32],
     workers: Arc<Semaphore>,
@@ -74,6 +79,8 @@ enum Source<'a> {
     Contact { account: &'a str, email: &'a str },
     Logo(&'a str),
     Gravatar(&'a str),
+    Favicon(&'a str),
+    Dicebear(&'a str),
 }
 
 impl Source<'_> {
@@ -94,6 +101,14 @@ impl Source<'_> {
                 hash.update(b"gravatar");
                 hash.update(digest);
             }
+            Self::Favicon(apex) => {
+                hash.update(b"favicon");
+                hash.update(apex);
+            }
+            Self::Dicebear(digest) => {
+                hash.update(b"dicebear");
+                hash.update(digest);
+            }
         }
         hash.finalize().into()
     }
@@ -106,13 +121,19 @@ impl Resolver {
         contacts: Arc<dyn ContactPhotos>,
         logo_dev_token: Option<String>,
     ) -> io::Result<Self> {
+        let cache = Cache::open(cache_dir)?;
         Ok(Self {
-            cache: Cache::open(cache_dir)?,
+            salt: cache.salt()?,
+            cache,
             contacts,
             client: providers::client()?,
             logo: Provider::new("https://img.logo.dev"),
             logo_token: logo_dev_token.filter(|s| !s.trim().is_empty()),
             gravatar: Provider::new("https://gravatar.com/avatar"),
+            favicon: Some(Provider::new("https://t1.gstatic.com/faviconV2")),
+            dicebear: Some(Provider::new(
+                "https://api.dicebear.com/9.x/notionists-neutral/png",
+            )),
             locks: std::array::from_fn(|_| Mutex::new(())),
             workers: Arc::new(Semaphore::new(4)),
             contacts_retry_at: Arc::new(AtomicI64::new(0)),
@@ -142,7 +163,8 @@ impl Resolver {
             return Ok(Some(photo));
         }
         let domain = domain.to_ascii_lowercase();
-        if policy.logos && company_domain(&domain) {
+        let is_company = policy.logos && company_domain(&domain);
+        if is_company {
             let cache_only = policy.offline || self.logo_token.is_none();
             if let Some(photo) = self.lookup(Source::Logo(&domain), cache_only).await? {
                 return Ok(Some(photo));
@@ -150,7 +172,28 @@ impl Resolver {
         }
         if policy.gravatar {
             let digest = hex::encode(Sha256::digest(email.to_lowercase()));
-            return self.lookup(Source::Gravatar(&digest), policy.offline).await;
+            if let Some(photo) = self
+                .lookup(Source::Gravatar(&digest), policy.offline)
+                .await?
+            {
+                return Ok(Some(photo));
+            }
+        }
+        // A suffix that anyone can register under (github.io) is never a company's site.
+        let site = psl::domain_str(&domain).filter(|_| is_company && self.favicon.is_some());
+        if let Some(site) = site
+            && let Some(photo) = self.lookup(Source::Favicon(site), policy.offline).await?
+        {
+            return Ok(Some(photo));
+        }
+        if policy.gravatar && self.dicebear.is_some() {
+            let mut seed = Sha256::new();
+            seed.update(self.salt);
+            seed.update(email.to_lowercase());
+            let seed = hex::encode(seed.finalize());
+            if let Some(photo) = self.lookup(Source::Dicebear(&seed), policy.offline).await? {
+                return Ok(Some(photo));
+            }
         }
         Ok(None)
     }
@@ -202,6 +245,14 @@ impl Resolver {
                     .photo(&self.client, digest, None, permit)
                     .await
             }
+            Source::Favicon(site) => match &self.favicon {
+                Some(favicon) => favicon.favicon(&self.client, site, permit).await,
+                None => Ok(None),
+            },
+            Source::Dicebear(seed) => match &self.dicebear {
+                Some(dicebear) => dicebear.dicebear(&self.client, seed, permit).await,
+                None => Ok(None),
+            },
         };
         let Ok(image) = image else {
             return Ok(cached.and_then(|e| e.image));
@@ -210,8 +261,8 @@ impl Resolver {
             (Source::Contact { .. }, None) => 300,
             (Source::Contact { .. }, Some(_)) => 3600,
             (_, None) => 12 * 3600,
-            (Source::Logo(_), Some(_)) => 24 * 3600,
-            (Source::Gravatar(_), Some(_)) => 7 * 24 * 3600,
+            (Source::Logo(_) | Source::Favicon(_), Some(_)) => 24 * 3600,
+            (Source::Gravatar(_) | Source::Dicebear(_), Some(_)) => 7 * 24 * 3600,
         };
         self.cache.put(key, image.clone(), ttl).await?;
         Ok(image)

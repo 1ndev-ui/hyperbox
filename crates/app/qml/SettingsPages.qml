@@ -1307,7 +1307,7 @@ Item {
             SettingCard {
                 SettingRow {
                     title: qsTr("Gravatar photos")
-                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar and DiceBear.")
+                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar, and a different hash to DiceBear for a drawn face.")
                     Switch {
                         objectName: "gravatarSwitch"
                         text: qsTr("Gravatar photos")
@@ -1318,7 +1318,8 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Company logos")
-                    description: qsTr("Hyperbox resolves sender domains through BIMI, Apple touch icons, and favicons.")
+                    description: AppInfo.logoDevAvailable ? qsTr("Hyperbox sends sender domains to Logo.dev, and to Google (t1.gstatic.com) for site icons.")
+                        : qsTr("Hyperbox sends sender domains to Google (t1.gstatic.com) for site icons.")
                     Switch {
                         objectName: "companyLogosSwitch"
                         text: qsTr("Company logos")

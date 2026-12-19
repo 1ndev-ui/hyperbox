@@ -1,12 +1,10 @@
 use crate::{MAX_BYTES, THUMB_SIZE};
 use reqwest::{Client, StatusCode};
-use serde_json::Value;
 use std::{
     io,
     sync::atomic::{AtomicI64, Ordering},
     time::Duration,
 };
-use url::Url;
 
 pub(super) struct Provider {
     base: String,
@@ -19,10 +17,6 @@ impl Provider {
             base: base.into(),
             retry_at: AtomicI64::new(0),
         }
-    }
-
-    pub fn enabled(&self) -> bool {
-        !self.base.is_empty()
     }
 
     pub async fn photo(
@@ -44,9 +38,6 @@ impl Provider {
         id: &str,
         token: Option<&str>,
     ) -> io::Result<Option<Vec<u8>>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
         let now = crate::cache::now();
         let unavailable = || io::Error::other("avatar source temporarily unavailable");
         if self.retry_at.load(Ordering::Relaxed) > now {
@@ -71,83 +62,13 @@ impl Provider {
         self.read_response(response, now).await
     }
 
-    /// Resolves `default._bimi.<apex>` TXT record via DNS-over-HTTPS and downloads the `l=` logo.
-    pub async fn bimi_photo(
-        &self,
-        client: &Client,
-        apex: &str,
-        permit: tokio::sync::OwnedSemaphorePermit,
-    ) -> io::Result<Option<Vec<u8>>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
-        let now = crate::cache::now();
-        let unavailable = || io::Error::other("avatar source temporarily unavailable");
-        if self.retry_at.load(Ordering::Relaxed) > now {
-            return Err(unavailable());
-        }
-        let response = client
-            .get(&self.base)
-            .query(&[
-                ("name", format!("default._bimi.{apex}")),
-                ("type", "TXT".into()),
-            ])
-            .send()
-            .await
-            .map_err(|_| {
-                self.retry_at.fetch_max(now + 30, Ordering::Relaxed);
-                unavailable()
-            })?;
-        let Some(json_bytes) = self.read_response(response, now).await? else {
-            return Ok(None);
-        };
-        let Some(logo_url) = parse_bimi_logo_url(&json_bytes) else {
-            return Ok(None);
-        };
-        let Some(img_bytes) = download_url(client, logo_url).await? else {
-            return Ok(None);
-        };
-        Ok(tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            crate::bimi_thumbnail(&img_bytes)
-        })
-        .await?)
-    }
-
-    /// Downloads `https://<apex>/apple-touch-icon.png` (or `<base>/<apex>/apple-touch-icon.png` in tests).
-    pub async fn apple_touch_icon(
-        &self,
-        client: &Client,
-        apex: &str,
-        permit: tokio::sync::OwnedSemaphorePermit,
-    ) -> io::Result<Option<Vec<u8>>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
-        let url_str = if self.base == "https://" {
-            format!("https://{apex}/apple-touch-icon.png")
-        } else {
-            format!("{}/{apex}/apple-touch-icon.png", self.base)
-        };
-        let Ok(url) = Url::parse(&url_str) else {
-            return Ok(None);
-        };
-        let Some(bytes) = download_url(client, url).await? else {
-            return Ok(None);
-        };
-        decode_on_pool(bytes, permit).await
-    }
-
-    /// Downloads a domain favicon from Google's favicon service.
+    /// Downloads a site's favicon from Google's favicon service.
     pub async fn favicon(
         &self,
         client: &Client,
-        apex: &str,
+        site: &str,
         permit: tokio::sync::OwnedSemaphorePermit,
     ) -> io::Result<Option<Vec<u8>>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
         let now = crate::cache::now();
         let unavailable = || io::Error::other("avatar source temporarily unavailable");
         if self.retry_at.load(Ordering::Relaxed) > now {
@@ -159,7 +80,7 @@ impl Provider {
                 ("client", "SOCIAL"),
                 ("type", "FAVICON"),
                 ("fallback_opts", "TYPE,SIZE,URL"),
-                ("url", &format!("https://{apex}")),
+                ("url", &format!("https://{site}")),
                 ("size", "128"),
             ])
             .send()
@@ -168,22 +89,27 @@ impl Provider {
                 self.retry_at.fetch_max(now + 30, Ordering::Relaxed);
                 unavailable()
             })?;
+        // Google answers a site with no icon with its default globe, which names no source.
+        if !response
+            .headers()
+            .contains_key(reqwest::header::CONTENT_LOCATION)
+            && response.status() == StatusCode::OK
+        {
+            return Ok(None);
+        }
         let Some(bytes) = self.read_response(response, now).await? else {
             return Ok(None);
         };
         decode_on_pool(bytes, permit).await
     }
 
-    /// Downloads a deterministic DiceBear avatar seeded by the hashed sender address.
+    /// Downloads a DiceBear face drawn from a salted hash of the sender address.
     pub async fn dicebear(
         &self,
         client: &Client,
         seed: &str,
         permit: tokio::sync::OwnedSemaphorePermit,
     ) -> io::Result<Option<Vec<u8>>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
         let now = crate::cache::now();
         let unavailable = || io::Error::other("avatar source temporarily unavailable");
         if self.retry_at.load(Ordering::Relaxed) > now {
@@ -235,16 +161,6 @@ impl Provider {
     }
 }
 
-async fn download_url(client: &Client, url: Url) -> io::Result<Option<Vec<u8>>> {
-    let Ok(mut response) = client.get(url).send().await else {
-        return Ok(None);
-    };
-    if response.status() != StatusCode::OK {
-        return Ok(None);
-    }
-    read_bounded(&mut response).await
-}
-
 async fn read_bounded(response: &mut reqwest::Response) -> io::Result<Option<Vec<u8>>> {
     let unavailable = || io::Error::other("avatar source temporarily unavailable");
     if response
@@ -272,34 +188,6 @@ async fn decode_on_pool(
         crate::thumbnail(&bytes)
     })
     .await?)
-}
-
-pub(super) fn parse_bimi_logo_url(json_bytes: &[u8]) -> Option<Url> {
-    let value: Value = serde_json::from_slice(json_bytes).ok()?;
-    let answers = value.get("Answer")?.as_array()?;
-    for answer in answers {
-        let Some(data) = answer.get("data").and_then(Value::as_str) else {
-            continue;
-        };
-        let cleaned = data.trim().trim_matches('"');
-        for part in cleaned.split(';') {
-            let part = part.trim();
-            let Some(raw_url) = part.strip_prefix("l=") else {
-                continue;
-            };
-            let raw_url = raw_url.trim();
-            if raw_url.is_empty() {
-                continue;
-            }
-            let Ok(url) = Url::parse(raw_url) else {
-                continue;
-            };
-            if matches!(url.scheme(), "https" | "http") {
-                return Some(url);
-            }
-        }
-    }
-    None
 }
 
 pub(super) fn client() -> io::Result<Client> {

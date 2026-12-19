@@ -17,23 +17,42 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 fn fake_remote(dir: &Path, server: &MockServer, contacts: Arc<dyn ContactPhotos>) -> Resolver {
     let mut resolver = Resolver::new(dir, contacts, Some("fixture".to_owned())).unwrap();
     resolver.logo = Provider::new(&server.uri());
-    resolver.bimi = Provider::new("");
     resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
-    resolver.apple_touch_icon = Provider::new("");
-    resolver.favicon = Provider::new("");
-    resolver.dicebear = Provider::new("");
+    resolver.favicon = None;
+    resolver.dicebear = None;
     resolver
 }
 
+/// No Logo.dev token, so the chain asks Gravatar, the favicon service and DiceBear.
 fn fake_chain_remote(dir: &Path, server: &MockServer) -> Resolver {
     let mut resolver = Resolver::new(dir, Arc::new(()), None).unwrap();
-    resolver.logo = Provider::new("");
-    resolver.bimi = Provider::new(&format!("{}/bimi", server.uri()));
     resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
-    resolver.apple_touch_icon = Provider::new(&format!("{}/apple", server.uri()));
-    resolver.favicon = Provider::new(&format!("{}/favicon", server.uri()));
-    resolver.dicebear = Provider::new(&format!("{}/dicebear", server.uri()));
+    resolver.favicon = Some(Provider::new(&format!("{}/favicon", server.uri())));
+    resolver.dicebear = Some(Provider::new(&format!("{}/dicebear", server.uri())));
     resolver
+}
+
+const LOGOS: Policy = Policy {
+    logos: true,
+    gravatar: false,
+    offline: false,
+};
+
+const BOTH: Policy = Policy {
+    logos: true,
+    gravatar: true,
+    offline: false,
+};
+
+fn favicon_hit() -> ResponseTemplate {
+    ResponseTemplate::new(200)
+        .insert_header("content-location", "https://example.com/favicon.ico")
+        .set_body_bytes(png(32, 32))
+}
+
+async fn requested(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    requests.iter().map(|r| r.url.path().to_owned()).collect()
 }
 
 struct AddressBook(AtomicUsize);
@@ -363,131 +382,132 @@ async fn sender_fixture_cancelled_contact_keeps_worker_until_native_call_returns
     assert_eq!(book.calls.load(Ordering::Relaxed), 1);
 }
 
-#[test]
-fn apex_domain_handles_subdomains_and_two_part_tlds() {
-    assert_eq!(apex_domain("example.com"), "example.com");
-    assert_eq!(apex_domain("mail.news.example.com"), "example.com");
-    assert_eq!(apex_domain("alerts.shop.co.uk"), "shop.co.uk");
-    assert_eq!(apex_domain("shop.co.uk"), "shop.co.uk");
-}
-
 #[tokio::test]
-async fn bimi_svg_logo_resolves_and_rasterizes_to_png() {
+async fn favicons_come_from_the_registrable_domain() {
     let dir = tempdir().unwrap();
     let server = MockServer::start().await;
     let resolver = fake_chain_remote(dir.path(), &server);
-    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="blue"/></svg>"#;
-    let logo_url = format!("{}/logo.svg", server.uri());
-    let doh = serde_json::json!({
-        "Answer": [{ "data": format!("\"v=BIMI1; l={logo_url}; a=\"") }]
-    });
-    Mock::given(method("GET"))
-        .and(path("/bimi"))
-        .and(query_param("name", "default._bimi.acme.com"))
-        .and(query_param("type", "TXT"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(doh))
-        .expect(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/logo.svg"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(svg.as_slice()))
-        .expect(1)
-        .mount(&server)
-        .await;
+    for site in ["example.com", "shop.co.uk", "evil.github.io"] {
+        Mock::given(path("/favicon"))
+            .and(query_param("url", format!("https://{site}")))
+            .respond_with(favicon_hit())
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
 
-    let policy = Policy {
-        logos: true,
-        gravatar: false,
-        offline: false,
-    };
-    let resolved = resolver
-        .resolve("work", "hello@mail.acme.com", policy)
-        .await
-        .unwrap()
-        .expect("BIMI SVG should rasterize");
-    let thumb = image::load_from_memory_with_format(&resolved, ImageFormat::Png).unwrap();
-    assert_eq!((thumb.width(), thumb.height()), (96, 96));
+    for sender in [
+        "news@mail.news.example.com",
+        "alerts@alerts.shop.co.uk",
+        "x@evil.github.io",
+    ] {
+        let photo = resolver.resolve("work", sender, LOGOS).await.unwrap();
+        assert!(photo.is_some(), "{sender}");
+    }
+    // A public suffix is no one's site.
+    for sender in ["x@github.io", "x@co.uk"] {
+        assert!(
+            resolver
+                .resolve("work", sender, LOGOS)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(requested(&server).await.len(), 3);
 }
 
 #[tokio::test]
-async fn multi_source_chain_falls_back_through_apple_favicon_and_dicebear() {
+async fn googles_default_favicon_is_a_miss() {
     let dir = tempdir().unwrap();
     let server = MockServer::start().await;
     let resolver = fake_chain_remote(dir.path(), &server);
-
-    // 1. Apple touch icon hit when BIMI and Gravatar miss.
-    Mock::given(path("/bimi"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
-        .mount(&server)
-        .await;
-    Mock::given(path("/apple/alpha.com/apple-touch-icon.png"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(40, 40)))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let logos_only = Policy {
-        logos: true,
-        gravatar: false,
-        offline: false,
-    };
-    assert!(
-        resolver
-            .resolve("work", "hi@alpha.com", logos_only)
-            .await
-            .unwrap()
-            .is_some()
-    );
-
-    // 2. Favicon hit when Apple touch icon misses.
-    Mock::given(path("/apple/beta.com/apple-touch-icon.png"))
-        .respond_with(ResponseTemplate::new(404))
+    // Google's globe names no source, whatever its status.
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://globe-site.org"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(16, 16)))
         .mount(&server)
         .await;
     Mock::given(path("/favicon"))
-        .and(query_param("url", "https://beta.com"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(32, 32)))
-        .expect(1)
+        .and(query_param("url", "https://missing-site.org"))
+        .respond_with(ResponseTemplate::new(404).set_body_bytes(png(16, 16)))
         .mount(&server)
         .await;
-    assert!(
-        resolver
-            .resolve("work", "hi@beta.com", logos_only)
-            .await
-            .unwrap()
-            .is_some()
-    );
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://found-site.org"))
+        .respond_with(favicon_hit())
+        .mount(&server)
+        .await;
 
-    // 3. DiceBear hit when Gravatar misses on a shared mail domain, sending only the hash.
+    let resolve = |sender| resolver.resolve("work", sender, LOGOS);
+    assert!(resolve("a@globe-site.org").await.unwrap().is_none());
+    assert!(resolve("a@missing-site.org").await.unwrap().is_none());
+    assert!(resolve("a@found-site.org").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_network_failure_is_not_cached_as_a_miss() {
+    let dir = tempdir().unwrap();
+    let mut resolver = Resolver::new(dir.path(), Arc::new(()), None).unwrap();
+    // Nothing listens on port 9 (discard) here: the connection fails.
+    resolver.favicon = Some(Provider::new("http://127.0.0.1:9/favicon"));
+    resolver.dicebear = None;
+
+    let photo = resolver
+        .resolve("work", "a@example.com", LOGOS)
+        .await
+        .unwrap();
+    assert!(photo.is_none());
+    let key = Source::Favicon("example.com").cache_key();
+    assert!(resolver.cache.get(key).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
     let email = "person@gmail.com";
-    let digest = hex::encode(Sha256::digest(email));
-    Mock::given(path(format!("/avatar/{digest}")))
+    let gravatar = hex::encode(Sha256::digest(email));
+    Mock::given(path(format!("/avatar/{gravatar}")))
         .respond_with(ResponseTemplate::new(404))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(path("/dicebear"))
-        .and(query_param("seed", digest.as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(png(64, 64)))
         .expect(1)
         .mount(&server)
         .await;
-    let both = Policy {
-        logos: true,
-        gravatar: true,
-        offline: false,
-    };
+
     assert!(
         resolver
-            .resolve("work", email, both)
+            .resolve("work", email, BOTH)
             .await
             .unwrap()
             .is_some()
     );
-    let requests = server.received_requests().await.unwrap();
-    assert!(
-        requests
-            .iter()
-            .all(|r| !r.url.as_str().to_lowercase().contains("person@gmail"))
+
+    // A shared mail domain gets no favicon request, and no request names the address.
+    assert_eq!(
+        requested(&server).await,
+        [format!("/avatar/{gravatar}"), "/dicebear".to_owned()]
     );
+    let requests = server.received_requests().await.unwrap();
+    let seed = requests[1]
+        .url
+        .query_pairs()
+        .find(|(k, _)| k == "seed")
+        .unwrap()
+        .1
+        .into_owned();
+    assert_ne!(seed, gravatar);
+    assert!(requests.iter().all(|r| !r.url.as_str().contains("person")));
+
+    // The salt stays with this install's cache, and another install has its own.
+    let again = Resolver::new(dir.path(), Arc::new(()), None).unwrap();
+    assert_eq!(again.salt, resolver.salt);
+    let other = tempdir().unwrap();
+    let other = Resolver::new(other.path(), Arc::new(()), None).unwrap();
+    assert_ne!(other.salt, resolver.salt);
 }

@@ -147,11 +147,11 @@ impl ksni::Tray for Item {
         ksni::Category::Communications
     }
     fn icon_name(&self) -> String {
-        // Leave icon_name empty so StatusNotifierHost bars (e.g. dms/Quickshell) always render
-        // the bundled white-on-dark / black-on-light cube pixmaps from icon_pixmap() instead of
-        // failing a symbolic icon-theme lookup and showing a missing-icon checkerboard.
-        let _ = self.named;
-        String::new()
+        if self.named {
+            icon_name(self.icon)
+        } else {
+            String::new()
+        }
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         pixmaps(self.icon)
@@ -227,6 +227,22 @@ mod tests {
             "email.hyperbox.Hyperbox-clear-symbolic"
         );
         assert_ne!(pixmaps(icon(true))[0].data, pixmaps(icon(false))[0].data);
+    }
+
+    #[test]
+    fn the_installed_glyphs_use_no_clip_path() {
+        // Qt's SVG reader draws the shapes inside a clipPath, so a Qt bar showed a black square.
+        let glyphs = [
+            include_str!(
+                "../../data/icons/hicolor/symbolic/apps/email.hyperbox.Hyperbox-symbolic.svg"
+            ),
+            include_str!(
+                "../../data/icons/hicolor/symbolic/apps/email.hyperbox.Hyperbox-clear-symbolic.svg"
+            ),
+        ];
+        for svg in glyphs {
+            assert!(!svg.contains("clipPath"));
+        }
     }
 
     #[test]

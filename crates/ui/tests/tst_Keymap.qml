@@ -86,12 +86,12 @@ Item {
                   check(JSON.stringify(Keymap.hints("mail.archive")) === '["E","Y"]', "both keys are hints, built-in first: " + JSON.stringify(Keymap.hints("mail.archive")))
                   check(Keymap.hint("mail.archive") === "E", "the hint stays the built-in key")
                   check(test.saved === '[{"action":"mail.archive","keys":"Y"}]', "the key is saved, got " + test.saved)
-                  check(answer(KeymapEngine.add("compose.send", "Alt+S", false)).ok, "a control's action takes a key too")
+                  check(answer(KeymapEngine.add("compose.send", "Ctrl+Alt+S", false)).ok, "a control's action takes a key too")
               } },
             { what: "the new keys work", then: () => {
                   check(ran(() => key(Qt.Key_Y)) === "archive", "Y archives")
                   check(ran(() => key(Qt.Key_E)) === "archive", "E still archives")
-                  check(ran(() => key(Qt.Key_S, Qt.AltModifier)) === "send", "Alt S sends")
+                  check(ran(() => key(Qt.Key_S, Qt.ControlModifier | Qt.AltModifier)) === "send", "Ctrl Alt S sends")
               } },
             { what: "clashes and built-in keys are refused", then: () => {
                   const clash = answer(KeymapEngine.add("mail.star", "E", true))
@@ -110,9 +110,9 @@ Item {
                   KeymapEngine.reset("mail.archive")
                   check(ran(() => key(Qt.Key_Y)) === "", "Y does nothing again")
                   check(JSON.stringify(Keymap.hints("mail.archive")) === '["E"]', "the built-in key stays")
-                  check(test.saved === '[{"action":"compose.send","keys":"Alt+S"}]', "the save follows, got " + test.saved)
+                  check(test.saved === '[{"action":"compose.send","keys":"Ctrl+Alt+S"}]', "the save follows, got " + test.saved)
                   KeymapEngine.resetAll()
-                  check(test.saved === "" && ran(() => key(Qt.Key_S, Qt.AltModifier)) === "", "a reset of all takes every key of one's own")
+                  check(test.saved === "" && ran(() => key(Qt.Key_S, Qt.ControlModifier | Qt.AltModifier)) === "", "a reset of all takes every key of one's own")
               } },
             { what: "a focused attachment takes its key before the mail's", then: () => {
                   const shadow = test.answer(KeymapEngine.add("mail.star", "Ctrl+S", false))

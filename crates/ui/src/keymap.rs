@@ -56,7 +56,7 @@ use std::pin::Pin;
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
-use hyperbox_keymap::{Keymap, Sequence, System, refusal_json, table_json};
+use hyperbox_keymap::{Keymap, Os, Sequence, System, refusal_json, table_json};
 
 pub struct KeymapEngineRust {
     map: Keymap,
@@ -67,6 +67,7 @@ pub struct KeymapEngineRust {
 impl Default for KeymapEngineRust {
     fn default() -> Self {
         let map = Keymap::new(System {
+            os: Os::current(),
             native_menu_bar: false,
         });
         Self {
@@ -79,7 +80,13 @@ impl Default for KeymapEngineRust {
 
 impl qobject::KeymapEngine {
     fn load(mut self: Pin<&mut Self>, native_menu_bar: bool, saved: &QString) {
-        let map = Keymap::load(System { native_menu_bar }, &saved.to_string());
+        let map = Keymap::load(
+            System {
+                os: Os::current(),
+                native_menu_bar,
+            },
+            &saved.to_string(),
+        );
         // What was just read is what the app has saved: no `savedChanged`, so a load never
         // writes the settings (a text that did not read stays until the person changes a key).
         let normal = QString::from(&map.saved());

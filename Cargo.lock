@@ -2038,6 +2038,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperbox-keymap"
+version = "0.0.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hyperbox-mcp"
 version = "0.0.0-dev"
 dependencies = [
@@ -2191,7 +2199,10 @@ dependencies = [
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
+ "cxx-qt-lib",
+ "hyperbox-keymap",
  "qt-build-utils",
+ "serde_json",
 ]
 
 [[package]]

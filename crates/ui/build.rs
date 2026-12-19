@@ -53,6 +53,7 @@ fn main() {
         CxxQtBuilder::new_qml_module(module)
             .qt_module("Quick")
             .file("src/fonts.rs")
+            .file("src/keymap.rs")
             .cpp_file("cpp/fonts.cpp")
             .cpp_files(["cpp/calendargridlines.h", "cpp/calendargridlines.cpp"])
             .cpp_files(["cpp/gestures.h", "cpp/gestures.cpp"])

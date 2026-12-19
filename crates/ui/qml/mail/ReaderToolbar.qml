@@ -67,7 +67,7 @@ T.ToolBar {
             size: "sm"
             icon.name: root.outside ? "inbox" : "archive"
             text: root.outside ? qsTr("Move to Inbox") : qsTr("Archive")
-            kbd: "E"
+            kbd: Keymap.hint("mail.archive")
             onClicked: root.archiveClicked()
         }
         Button {
@@ -77,7 +77,7 @@ T.ToolBar {
             icon.name: "move"
             text: qsTr("Move")
             tooltip: qsTr("Move to folder")
-            kbd: "V"
+            kbd: Keymap.hint("mail.move")
             onClicked: root.moveClicked()
         }
         IconButton {
@@ -85,7 +85,7 @@ T.ToolBar {
             size: "sm"
             icon.name: root.starred ? "star-fill" : "star"
             text: root.starred ? qsTr("Unstar") : qsTr("Star")
-            kbd: "S"
+            kbd: Keymap.hint("mail.star")
             active: root.starred
             onClicked: root.starClicked()
         }
@@ -94,7 +94,7 @@ T.ToolBar {
             visible: root.threadActions && root.deleteAvailable
             icon.name: "trash"
             text: root.place === "trash" ? qsTr("Delete forever") : qsTr("Delete")
-            kbd: "#"
+            kbd: Keymap.hint("mail.delete")
             onClicked: root.deleteClicked()
         }
         // .hb-readerbar__sep, .hb-readerbar__subject: a divider, then one line of 13/600. At rest it

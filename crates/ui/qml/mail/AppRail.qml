@@ -401,7 +401,7 @@ T.Pane {
                             text: modelData.health ? modelData.name + " · " + modelData.healthText
                                 : modelData.new > 0 ? qsTr("%1 · %2 new").arg(modelData.name).arg(modelData.new)
                                 : modelData.name
-                            kbd: index < 9 ? "G " + (index + 1) : ""
+                            kbd: index < 9 ? Keymap.hint("workspace.account" + (index + 1)) : ""
                             onClicked: root.scopeRequested(index, root.reasonOf(this))
                         }
                     }
@@ -424,7 +424,7 @@ T.Pane {
                 objectName: "workspaceSettings"
                 icon.name: "settings"
                 text: qsTr("Settings")
-                kbd: "Ctrl ,"
+                kbd: Keymap.hint("app.settings")
                 current: root.settingsCurrent
                 onClicked: root.settingsRequested(root.reasonOf(this))
             }
@@ -435,7 +435,7 @@ T.Pane {
                 enabled: root.contextEnabled
                 icon.name: "sidebar"
                 text: root.panelShown ? qsTr("Collapse sidebar") : qsTr("Expand sidebar")
-                kbd: "L"
+                kbd: Keymap.hint("workspace.toggleSidebar")
                 onClicked: root.toggleRequested(root.reasonOf(this))
             }
             Badge {

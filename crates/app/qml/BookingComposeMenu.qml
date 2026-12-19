@@ -89,7 +89,7 @@ Item {
         enabled: !root.editorOpen
         text: qsTr("Write in %1").arg(root.editorName)
         icon.name: "square-code"
-        kbd: "Ctrl Shift E"
+        kbd: Keymap.hint("compose.externalEditor")
         onTriggered: Qt.callLater(root.editorRequested)
     }
 

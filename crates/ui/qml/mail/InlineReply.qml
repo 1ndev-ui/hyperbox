@@ -223,36 +223,27 @@ T.Control {
         onActivated: v => root.mode = v
     }
 
+    // The composer's keys (the keymap's compose.*), and Esc.
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canAttach) {
-            root.attachClicked()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && dropTarget.active) {
+        if (event.key === Qt.Key_Escape && dropTarget.active)
             dropTarget.cancel()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canUseEditor) {
-            root.editorRequested()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canSendLater) {
-            root.openSendMenu()
-            event.accepted = true
-            return
-        }
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-            if (event.modifiers & Qt.ShiftModifier) root.popOutClicked()
-            else if (event.modifiers & Qt.AltModifier) { if (root.canSendAndArchive && root.send(null, true)) sendButton.pulse() }
-            else if (root.send()) sendButton.pulse()
-            event.accepted = true
-        } else if (event.key === Qt.Key_Escape) {
+        else if (event.key === Qt.Key_Escape)
             root.closeRequested()
-            event.accepted = true
-        }
+        else if (Keymap.matches("compose.attach", event) && root.canAttach)
+            root.attachClicked()
+        else if (Keymap.matches("compose.externalEditor", event) && root.canUseEditor)
+            root.editorRequested()
+        else if (Keymap.matches("compose.sendLater", event) && root.canSendLater)
+            root.openSendMenu()
+        else if (Keymap.matches("compose.popOut", event))
+            root.popOutClicked()
+        else if (Keymap.matches("compose.sendAndArchive", event)) {
+            if (root.canSendAndArchive && root.send(null, true)) sendButton.pulse()
+        } else if (Keymap.matches("compose.send", event)) {
+            if (root.send()) sendButton.pulse()
+        } else
+            return
+        event.accepted = true
     }
 
     contentItem: ColumnLayout {
@@ -514,7 +505,7 @@ T.Control {
                 onCard: true
                 icon.name: "paperclip"
                 text: qsTr("Attach files")
-                kbd: "Ctrl Shift A"
+                kbd: Keymap.hint("compose.attach")
                 onClicked: root.attachClicked()
             }
             IconButton {
@@ -532,7 +523,7 @@ T.Control {
                 onCard: true
                 icon.name: "external"
                 text: qsTr("Pop out")
-                kbd: "Ctrl Shift Enter"
+                kbd: Keymap.hint("compose.popOut")
                 onClicked: root.popOutClicked()
             }
             IconButton {

@@ -187,6 +187,18 @@ Window {
     // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
     // backend is the first one that is ready, an empty model the backend's own default. Agents
     // cannot change these (not in AgentSettings' stores).
+    // The person's own keys, beside the built-in ones (the keymap's saved form; KeymapEngine).
+    Settings {
+        id: keyboardSettings
+        location: AppInfo.settingsFile
+        category: "keyboard"
+        property string keymap: ""
+        Component.onCompleted: KeymapEngine.load(Platform.nativeMenuBar, value("keymap", ""))
+    }
+    Connections {
+        target: KeymapEngine
+        function onSavedChanged() { keyboardSettings.keymap = KeymapEngine.saved }
+    }
     Settings {
         id: aiSettings
         location: AppInfo.settingsFile
@@ -1071,12 +1083,16 @@ Window {
     // other apps too): the mail's own Ctrl Q cannot see the key there. On macOS the menu bar's
     // Quit owns the key (MacMenuBar): a second Ctrl Q here makes the key ambiguous, and Qt then
     // runs neither.
-    Shortcut {
-        sequence: "Ctrl+Q"
+    KeyAction {
+        action: "app.quit"
         enabled: !Platform.nativeMenuBar
             && (!shell.item || window.setupShown || window.settingsOpen || window.calendarOpen)
         onActivated: window.requestQuit()
     }
+    // On macOS a menu bar item takes an action's first key (MacMenuBar); these take its others.
+    KeyAction { action: "app.quit"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar; onActivated: window.requestQuit() }
+    KeyAction { action: "app.newMessage"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar && window.mailReady; onActivated: window.composeFromLaunch() }
+    KeyAction { action: "app.minimize"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar; onActivated: window.showMinimized() }
     // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and
     // the palette do, from the menu.
     function toggleSettings() {
@@ -1104,13 +1120,13 @@ Window {
 
     readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
-    Shortcut { sequence: "G,C"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
-    Shortcut { sequence: "G,M"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
+    KeyAction { action: "app.goCalendar"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
+    KeyAction { action: "app.goMail"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
     Shortcut { sequence: "Esc"; enabled: window.calendarPending && !window.settingsOpen; onActivated: window.requestWorkspace(false) }
 
     // Ctrl , opens Settings, and closes it again (design-system page SettingsNav).
-    Shortcut {
-        sequence: "Ctrl+,"
+    KeyAction {
+        action: "app.settings"
         enabled: window.mailReady && !window.adding
         onActivated: window.toggleSettings()
     }

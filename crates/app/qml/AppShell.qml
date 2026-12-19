@@ -394,7 +394,7 @@ AppFrame {
     function offerUnarchive(ids) {
         const n = ids.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: "Z", undo: true }, () => {
+        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
             for (const id of ids) MailService.unarchiveThread(id)
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = ids[0]
         })
@@ -424,23 +424,23 @@ AppFrame {
         stack.textZoom = next
         return true
     }
-    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
-    Shortcut { sequence: "Ctrl+-"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
-    Shortcut { sequence: "Ctrl+0"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
-    Shortcut { sequence: "E"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    Shortcut { sequences: ["#", "Delete"]; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
-    Shortcut { sequence: "S"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
-    Shortcut { sequence: "U"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
-    Shortcut { sequence: "V"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
-    Shortcut { sequence: "X"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
-    Shortcut { sequence: "Shift+J"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
-    Shortcut { sequence: "Shift+K"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
+    KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
+    KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
+    KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
+    KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
+    KeyAction { action: "mail.delete"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
+    KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
+    KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
+    KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
+    KeyAction { action: "mail.select"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
+    KeyAction { action: "mail.selectDown"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
+    KeyAction { action: "mail.selectUp"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
     // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
     // mail's text, and in an editor it selects the text (a page takes no shortcut override).
-    Shortcut { sequence: "Ctrl+A"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
+    KeyAction { action: "mail.selectAll"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
     // Enter opens the cursor's thread; the checks and the bar stay.
-    Shortcut {
-        sequences: ["Return", "Enter"]
+    KeyAction {
+        action: "mail.open"
         enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
@@ -454,9 +454,9 @@ AppFrame {
         list.currentIndex = to
         inbox.checkRange(from, to)
     }
-    Shortcut { sequence: "/"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
-    Shortcut { sequence: "J"; enabled: root.mailKeys; onActivated: root.next() }
-    Shortcut { sequence: "K"; enabled: root.mailKeys; onActivated: list.listView.decrementCurrentIndex() }
+    KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
+    KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
+    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: list.listView.decrementCurrentIndex() }
 
     // A refused action, from the engine: the error toast.
     Connections {
@@ -906,16 +906,16 @@ AppFrame {
                 { label: qsTr("Close all groups"), icon: "chevron-right", run: () => setAll(false) }]
     }
 
-    Shortcut { sequence: "G,I"; enabled: root.mailKeys; onActivated: root.go(-1, "inbox", "") }
-    Shortcut { sequence: "G,S"; enabled: root.mailKeys; onActivated: root.goHere("starred") }
-    Shortcut { sequence: "G,T"; enabled: root.mailKeys; onActivated: root.goHere("sent") }
-    Shortcut { sequence: "G,D"; enabled: root.mailKeys; onActivated: root.goHere("drafts") }
-    Shortcut { sequence: "G,A"; enabled: root.mailKeys; onActivated: root.goHere("archive") }
+    KeyAction { action: "mail.goInbox"; enabled: root.mailKeys; onActivated: root.go(-1, "inbox", "") }
+    KeyAction { action: "mail.goStarred"; enabled: root.mailKeys; onActivated: root.goHere("starred") }
+    KeyAction { action: "mail.goSent"; enabled: root.mailKeys; onActivated: root.goHere("sent") }
+    KeyAction { action: "mail.goDrafts"; enabled: root.mailKeys; onActivated: root.goHere("drafts") }
+    KeyAction { action: "mail.goArchive"; enabled: root.mailKeys; onActivated: root.goHere("archive") }
     Instantiator {
         model: 9
-        delegate: Shortcut {
+        delegate: KeyAction {
             required property int index
-            sequence: "G," + (index + 1)
+            action: "workspace.account" + (index + 1)
             enabled: root.mailKeys
             onActivated: root.goAccount(index)
         }
@@ -970,8 +970,8 @@ AppFrame {
         else if (next === pane) pane.flickable.forceActiveFocus(Qt.TabFocusReason)
         else next.focusCurrent(Qt.TabFocusReason)
     }
-    Shortcut { sequence: "F6"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
-    Shortcut { sequence: "Shift+F6"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
+    KeyAction { action: "app.focusNext"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
+    KeyAction { action: "app.focusPrevious"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
     function focusPage(reason = Qt.TabFocusReason) {
         if (page === 0 && compact) sidebar.focusDestination(reason)
         else if (page === 2 && compact) pane.flickable.forceActiveFocus(reason)
@@ -1257,8 +1257,8 @@ AppFrame {
     // L: expand or collapse the sidebar; kept between runs. In a medium window the rail stays and
     // L opens the sidebar over the list (S10); in a compact one it goes to Mailboxes.
     property bool sidebarExpanded: true
-    Shortcut {
-        sequence: "L"
+    KeyAction {
+        action: "workspace.toggleSidebar"
         enabled: root.mailKeys
         onActivated: root.toggleSidebar()
     }
@@ -1512,8 +1512,8 @@ AppFrame {
             readonly property bool folderMenuOpen: item?.folderMenuOpen ?? false
             sourceComponent: Sidebar {
                 // Qt gives the active modal popup its own shortcut context, including during exit.
-                Shortcut {
-                    sequence: "L"
+                KeyAction {
+                    action: "workspace.toggleSidebar"
                     enabled: root.mailContentActive && overlay.visible && !root.globalMenusOpen
                     onActivated: root.toggleSidebar()
                 }
@@ -1560,8 +1560,8 @@ AppFrame {
         property Item opener
         property bool restoreOpener: true
         onClosed: if (restoreOpener && opener?.visible && opener.enabled) opener.forceActiveFocus()
-        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
-        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
+        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: Keymap.hint("app.commandPalette"); onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
+        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: Keymap.hint("workspace.shortcuts"); onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
         MenuSeparator {}
         // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.
         MenuItem {
@@ -1578,7 +1578,7 @@ AppFrame {
                 else root.updates.restart()
             }
         }
-        MenuItem { text: qsTr("Quit"); kbd: "Ctrl Q"; onTriggered: if (compose.mayQuit()) compose.quit() }
+        MenuItem { text: qsTr("Quit"); kbd: Keymap.hint("app.quit"); onTriggered: if (compose.mayQuit()) compose.quit() }
     }
 
     // The list width people chose, kept between runs (settings.conf in the profile's home folder).
@@ -1920,7 +1920,7 @@ AppFrame {
     // An empty mailbox: the onboarding scene at rest, its mail cards floating over the box
     // (artboard MailOnboard inbox and folder). The Inbox (Unified, or one account's) is clear
     // since the last sync; one account's Inbox also says what the other accounts hold.
-    readonly property var composeAction: ({ key: "compose", label: qsTr("Compose"), icon: "pencil", kbd: "C" })
+    readonly property var composeAction: ({ key: "compose", label: qsTr("Compose"), icon: "pencil", kbd: Keymap.hint("mail.compose") })
     Component {
         id: mailboxEmpty
         EmptyState {
@@ -1936,7 +1936,7 @@ AppFrame {
                              body: (since ? qsTr("Nothing new since %1.").arg(since) : qsTr("New mail will show up here."))
                                  + (othersUnread > 0 ? "\n" + qsTr("Other accounts have %1 unread.").arg(othersUnread) : ""),
                              actions: [root.composeAction].concat(othersUnread > 0
-                                 ? [{ key: "unified", label: qsTr("Go to Unified Inbox"), kbd: "G I", ghost: true }] : []) },
+                                 ? [{ key: "unified", label: qsTr("Go to Unified Inbox"), kbd: Keymap.hint("mail.goInbox"), ghost: true }] : []) },
                     starred: { title: qsTr("No starred threads"), body: qsTr("Star a thread to keep it here.") },
                     sent: { title: qsTr("Nothing sent yet"), body: qsTr("Mail you send shows up here."), actions: [root.composeAction] },
                     drafts: { title: qsTr("No drafts"), body: qsTr("Drafts you start are saved here."), actions: [root.composeAction] },
@@ -2146,8 +2146,8 @@ AppFrame {
             function onBackClicked() { navigation.back() }
         }
     }
-    Shortcut {
-        sequences: ["#", "Delete"]
+    KeyAction {
+        action: "mail.delete"
         enabled: root.mailKeys && root.outboxView && outboxReader.message !== null && !outboxReader.busy
         onActivated: root.compose.deleteOutbox(outboxReader.message.id)
     }

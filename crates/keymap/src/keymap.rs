@@ -14,9 +14,10 @@
 //!   built-in key. It may replace a key of their own that it conflicts with.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::actions::{ACTIONS, ActionDef, Platforms, RESERVED};
-use crate::key::{Chord, ParseError, Sequence};
+use crate::key::{Chord, Key, Mods, ParseError, Sequence};
 
 /// The most keys of their own a person can have; a saved file with more is cut there.
 const MAX_OWN: usize = 512;
@@ -74,6 +75,9 @@ pub enum Refusal {
     Reserved,
     /// A key of two or more steps for an action that a control reads one press at a time.
     OneStepOnly,
+    /// A key that types a character (no Ctrl, Alt or Meta) for an action that works only while
+    /// the person types: the text would take it.
+    TypesText,
     /// The action has this key already.
     Duplicate,
     /// A built-in key: it always stays.
@@ -92,6 +96,7 @@ impl Refusal {
             Refusal::Invalid(error) => error.code(),
             Refusal::Reserved => "reserved",
             Refusal::OneStepOnly => "one_step_only",
+            Refusal::TypesText => "types_text",
             Refusal::Duplicate => "duplicate",
             Refusal::BuiltIn => "built_in",
             Refusal::NotFound => "not_found",
@@ -126,7 +131,7 @@ pub struct Keymap {
     problems: Vec<Problem>,
     /// The saved entries that did not load (an action of a newer version, a key a new built-in
     /// key took): saved again as they were, so a later version or a change can use them.
-    kept: Vec<Saved>,
+    kept: Vec<Value>,
 }
 
 impl Keymap {
@@ -158,46 +163,44 @@ impl Keymap {
         if saved.trim().is_empty() {
             return map;
         }
-        let entries: Vec<serde_json::Value> = if saved.len() > MAX_SAVED {
-            map.problems.push(Problem {
-                index: 0,
-                action: String::new(),
-                keys: String::new(),
-                reason: "too_long",
-            });
-            return map;
+        let entries = if saved.len() > MAX_SAVED {
+            Err("too_long")
         } else {
-            match serde_json::from_str(saved) {
-                Ok(entries) => entries,
-                Err(_) => {
-                    map.problems.push(Problem {
-                        index: 0,
-                        action: String::new(),
-                        keys: String::new(),
-                        reason: "unreadable",
-                    });
-                    return map;
-                }
+            serde_json::from_str::<Vec<Value>>(saved).map_err(|_| "unreadable")
+        };
+        let entries = match entries {
+            Ok(entries) => entries,
+            Err(reason) => {
+                // Kept whole, as one entry, so a change of a key never writes over it.
+                map.problems.push(Problem {
+                    index: 0,
+                    action: String::new(),
+                    keys: String::new(),
+                    reason,
+                });
+                map.kept.push(json!({ "unreadable": saved }));
+                return map;
             }
         };
-        for (index, entry) in entries.into_iter().enumerate() {
-            let Ok(entry) = serde_json::from_value::<Saved>(entry) else {
+        for (index, value) in entries.into_iter().enumerate() {
+            let Ok(entry) = serde_json::from_value::<Saved>(value.clone()) else {
                 map.problems.push(Problem {
                     index,
                     action: String::new(),
                     keys: String::new(),
                     reason: "unreadable",
                 });
+                map.kept.push(value);
                 continue;
             };
             if let Err(refusal) = map.add(&entry.action, &entry.keys, false) {
                 map.problems.push(Problem {
                     index,
-                    action: entry.action.clone(),
-                    keys: entry.keys.clone(),
+                    action: entry.action,
+                    keys: entry.keys,
                     reason: refusal.code(),
                 });
-                map.kept.push(entry);
+                map.kept.push(value);
             }
         }
         map
@@ -205,15 +208,15 @@ impl Keymap {
 
     /// The saved form of the person's own keys.
     pub fn saved(&self) -> String {
-        let own = self.own.iter().map(|b| Saved {
-            action: b.action.to_owned(),
-            keys: b.keys.to_string(),
-        });
-        let entries: Vec<Saved> = own.chain(self.kept.iter().cloned()).collect();
+        let own = self
+            .own
+            .iter()
+            .map(|b| json!({ "action": b.action, "keys": b.keys.to_string() }));
+        let entries: Vec<Value> = own.chain(self.kept.iter().cloned()).collect();
         if entries.is_empty() {
             String::new()
         } else {
-            serde_json::to_string(&entries).expect("plain strings serialize")
+            serde_json::to_string(&entries).expect("JSON values serialize")
         }
     }
 
@@ -281,8 +284,26 @@ impl Keymap {
         if keys.chords().len() > 1 && !def.scopes.iter().all(|s| s.takes_steps()) {
             return Err(Refusal::OneStepOnly);
         }
+        if keys.chords()[0].types_text() && def.scopes.iter().all(|s| s.types_text()) {
+            return Err(Refusal::TypesText);
+        }
         if self.keys_of(action).any(|b| b.keys.same_press(&keys)) {
             return Err(Refusal::Duplicate);
+        }
+        // A shorter start of another key of the same action: the longer key could never finish.
+        let own_prefix: Vec<Clash> = self
+            .keys_of(action)
+            .filter(|b| b.keys.is_prefix_of(&keys) || keys.is_prefix_of(&b.keys))
+            .map(|b| Clash {
+                kind: ClashKind::Prefix,
+                action: def.id,
+                keys: b.keys.to_string(),
+                built_in: b.built_in,
+                narrower: false,
+            })
+            .collect();
+        if !own_prefix.is_empty() {
+            return Err(Refusal::Clashes(own_prefix));
         }
         if self.own.len() >= MAX_OWN {
             return Err(Refusal::TooMany);
@@ -314,8 +335,20 @@ impl Keymap {
         let Some(chord) = Chord::from_qt(code, modifiers) else {
             return false;
         };
-        let press = Sequence::single(chord);
-        self.keys_of(action).any(|b| b.keys.same_press(&press))
+        let pressed = |chord: Chord| {
+            let press = Sequence::single(chord);
+            self.keys_of(action).any(|b| b.keys.same_press(&press))
+        };
+        // A digit or a symbol that the layout types with Shift (Ctrl 0 on AZERTY is Ctrl Shift
+        // à): Qt's shortcuts try it without Shift too, so a control does the same.
+        pressed(chord)
+            || (chord.mods.contains(Mods::SHIFT)
+                && !matches!(chord.key, Key::Char(c) if c.is_ascii_alphabetic())
+                && matches!(chord.key, Key::Char(_))
+                && pressed(Chord {
+                    mods: chord.mods.without(Mods::SHIFT),
+                    ..chord
+                }))
     }
 
     /// Takes a key of the person's own from `action`.
@@ -342,7 +375,7 @@ impl Keymap {
     /// Takes every key of the person's own from `action`: its built-in keys stay.
     pub fn reset(&mut self, action: &str) {
         self.own.retain(|b| b.action != action);
-        self.kept.retain(|k| k.action != action);
+        self.kept.retain(|k| k["action"] != action);
         self.problems.retain(|p| p.action != action);
     }
 
@@ -394,10 +427,20 @@ fn clash(
             }
             let found = if prefix {
                 (ClashKind::Prefix, false)
-            } else if a.level() == b.level() {
-                (ClashKind::Conflict, false)
             } else {
-                (ClashKind::Shadow, a.level() > b.level())
+                // The narrower place takes the key only where its control reads its keys itself
+                // and claims them first (`Scope::claims_keys`); two Qt shortcuts on one key make
+                // Qt run neither.
+                let (narrow, wide) = if a.level() >= b.level() {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+                if narrow.level() > wide.level() && narrow.claims_keys() {
+                    (ClashKind::Shadow, a.level() > b.level())
+                } else {
+                    (ClashKind::Conflict, false)
+                }
             };
             if worst.is_none_or(|w| found.0 < w.0) {
                 worst = Some(found);
@@ -439,6 +482,26 @@ mod tests {
                 .filter(|(_, c)| c.blocks())
                 .collect();
             assert!(blocking.is_empty(), "built-in conflicts: {blocking:#?}");
+        }
+    }
+
+    #[test]
+    fn built_in_keys_follow_the_rules_of_ones_own() {
+        // A built-in key passes every check a key of the person's own must pass, except that it
+        // may use a reserved key.
+        for def in ACTIONS {
+            for text in def.keys {
+                let keys = Sequence::parse(text).unwrap();
+                let steps = keys.chords().len() == 1 || def.scopes.iter().all(|s| s.takes_steps());
+                assert!(
+                    steps,
+                    "{} {text}: more than one step where a control reads keys",
+                    def.id
+                );
+                let typed =
+                    keys.chords()[0].types_text() && def.scopes.iter().all(|s| s.types_text());
+                assert!(!typed, "{} {text}: the text would take this key", def.id);
+            }
         }
     }
 
@@ -505,6 +568,15 @@ mod tests {
         assert_eq!(map.add("mail.archive", "e", false), Err(Refusal::Duplicate));
         map.add("mail.archive", "Y", false).unwrap();
         assert_eq!(map.add("mail.archive", "Y", false), Err(Refusal::Duplicate));
+        // Where the person types, a key that types a character would go into the text.
+        assert_eq!(map.add("editor.bold", "B", false), Err(Refusal::TypesText));
+        assert_eq!(
+            map.add("compose.send", "Shift+S", false),
+            Err(Refusal::TypesText)
+        );
+        map.add("compose.send", "Alt+S", false).unwrap();
+        // Undo works in Mail too, where no text has the focus.
+        map.add("app.undo", "Shift+Z", false).unwrap();
         // The editor reads one press at a time.
         assert_eq!(
             map.add("editor.bold", "G,B", false),
@@ -525,6 +597,9 @@ mod tests {
         assert!(!map.matches("mail.goInbox", 0x47, 0));
         map.add("editor.bold", "Alt+B", false).unwrap();
         assert!(map.matches("editor.bold", 0x42, 0x0800_0000));
+        // A digit typed with Shift matches its key without Shift; a letter does not.
+        assert!(map.matches("view.zoomReset", 0x30, CTRL | SHIFT));
+        assert!(!map.matches("mail.archive", 0x45, SHIFT));
     }
 
     #[test]
@@ -594,6 +669,26 @@ mod tests {
     }
 
     #[test]
+    fn two_shortcuts_on_one_key_conflict_even_at_different_levels() {
+        // A composer key is a Qt shortcut as the palette's is: Qt would run neither.
+        let map = Keymap::new(LINUX);
+        let clashes = map.clashes("compose.send", &Sequence::parse("Ctrl+K").unwrap());
+        assert_eq!(clashes[0].kind, ClashKind::Conflict);
+        // An attachment claims its keys first: it shadows the mail's.
+        let clashes = map.clashes("attachment.save", &Sequence::parse("S").unwrap());
+        assert_eq!(
+            (clashes[0].kind, clashes[0].narrower),
+            (ClashKind::Shadow, true)
+        );
+        // The event card and its booking panel show together.
+        let clashes = map.clashes(
+            "calendar.editEvent",
+            &Sequence::parse("Ctrl+Enter").unwrap(),
+        );
+        assert_eq!(clashes[0].action, "booking.confirm");
+    }
+
+    #[test]
     fn a_shorter_start_conflicts() {
         let mut map = Keymap::new(LINUX);
         let Err(Refusal::Clashes(clashes)) = map.add("mail.star", "G", false) else {
@@ -607,6 +702,15 @@ mod tests {
         };
         assert_eq!(clashes[0].action, "mail.archive");
         map.add("mail.star", "G,G", false).unwrap();
+        // Nor against another key of the same action.
+        map.add("mail.star", "Q,W", false).unwrap();
+        let Err(Refusal::Clashes(clashes)) = map.add("mail.star", "Q", false) else {
+            panic!()
+        };
+        assert_eq!(
+            (clashes[0].kind, clashes[0].action),
+            (ClashKind::Prefix, "mail.star")
+        );
     }
 
     #[test]
@@ -675,7 +779,7 @@ mod tests {
                 r#"[{"action":"mail.archive","keys":"Y"},{"action":"mail.star","keys":"Q"},"#,
                 r#"{"action":"mail.gone","keys":"Q"},{"action":"mail.star","keys":"E"},"#,
                 r#"{"action":"mail.star","keys":"Y"},{"action":"mail.star","keys":"Ctrl+Nope"},"#,
-                r#"{"action":"mail.star","keys":"Esc"}]"#
+                r#"{"action":"mail.star","keys":"Esc"},{"keys":"Q"},42]"#
             )
         );
         // A reset of the action drops its entries that did not load.
@@ -683,9 +787,27 @@ mod tests {
         map.reset("mail.star");
         assert_eq!(
             map.saved(),
-            r#"[{"action":"mail.archive","keys":"Y"},{"action":"mail.gone","keys":"Q"}]"#
+            r#"[{"action":"mail.archive","keys":"Y"},{"action":"mail.gone","keys":"Q"},{"keys":"Q"},42]"#
         );
         assert!(map.problems().iter().all(|p| p.action != "mail.star"));
+    }
+
+    #[test]
+    fn an_unreadable_text_is_kept_through_a_change() {
+        let mut map = Keymap::load(LINUX, "[{ not json");
+        assert_eq!(map.problems()[0].reason, "unreadable");
+        map.add("mail.archive", "Y", false).unwrap();
+        let saved = map.saved();
+        assert_eq!(
+            saved,
+            r#"[{"action":"mail.archive","keys":"Y"},{"unreadable":"[{ not json"}]"#
+        );
+        // It stays through every later load and change, until a reset of all.
+        let mut again = Keymap::load(LINUX, &saved);
+        assert_eq!(keys(&again, "mail.archive"), ["E", "Y"]);
+        assert_eq!(again.saved(), saved);
+        again.reset_all();
+        assert_eq!(again.saved(), "");
     }
 
     #[test]

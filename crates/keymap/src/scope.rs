@@ -27,6 +27,8 @@ pub enum Scope {
     Preview,
     /// A dialog (`Dialog`): it is modal, so it takes keys alone.
     Dialog,
+    /// The native menu bar (macOS): the system takes its keys before any window does.
+    MenuBar,
 }
 
 impl Scope {
@@ -36,7 +38,17 @@ impl Scope {
             Scope::App => 0,
             Scope::Mail | Scope::Calendar | Scope::Compose | Scope::Signature | Scope::Booking => 1,
             Scope::Editor | Scope::Attachment | Scope::Preview | Scope::Dialog => 2,
+            Scope::MenuBar => 3,
         }
+    }
+
+    /// The person types text while its keys work (a composer, an editor, a form): a key that types
+    /// a character goes into the text there, and never reaches the action.
+    pub fn types_text(self) -> bool {
+        matches!(
+            self,
+            Scope::Compose | Scope::Editor | Scope::Signature | Scope::Booking
+        )
     }
 
     /// Its keys can have several steps (`G I`): Qt's Shortcut waits for the next press. A control
@@ -48,10 +60,19 @@ impl Scope {
         )
     }
 
+    /// Its control reads its keys itself and claims them before any Qt shortcut (it accepts the
+    /// ShortcutOverride for them), so a key of it wins over the same key of a wider place.
+    pub fn claims_keys(self) -> bool {
+        matches!(
+            self,
+            Scope::Editor | Scope::Attachment | Scope::Preview | Scope::Dialog | Scope::MenuBar
+        )
+    }
+
     /// Both can take keys at the same time.
     pub fn overlaps(self, other: Scope) -> bool {
         use Scope::*;
-        if self == other || self == App || other == App {
+        if self == other || [self, other].iter().any(|s| matches!(s, App | MenuBar)) {
             return true;
         }
         let pair = |a: Scope, b: Scope| (self == a && other == b) || (self == b && other == a);
@@ -62,6 +83,8 @@ impl Scope {
             || pair(Attachment, Compose)
             || pair(Preview, Mail)
             || pair(Preview, Compose)
+            // The event card's Edit and the booking panel inside it.
+            || pair(Booking, Calendar)
     }
 }
 

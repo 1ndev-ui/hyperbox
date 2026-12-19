@@ -273,6 +273,13 @@ impl Chord {
         (self.mods, self.key)
     }
 
+    /// The press types a character in a text field: a printable key or Space, with no Ctrl, Alt
+    /// or Meta.
+    pub fn types_text(self) -> bool {
+        let typing = matches!(self.key, Key::Char(_) | Key::Named(Named::Space));
+        typing && self.mods.without(Mods::SHIFT).is_empty()
+    }
+
     /// Both chords are the same press.
     pub fn same_press(self, other: Chord) -> bool {
         self.press() == other.press()
@@ -481,7 +488,9 @@ fn split_chords(text: &str) -> Vec<String> {
     let mut current = String::new();
     for c in text.chars() {
         let trimmed = current.trim_end();
-        if c == ',' && !trimmed.is_empty() && !trimmed.ends_with('+') {
+        // `Ctrl+,` names the comma; `Ctrl++,G` ends with the plus key, then a new step.
+        let open = trimmed.ends_with('+') && !trimmed.ends_with("++") && trimmed != "+";
+        if c == ',' && !trimmed.is_empty() && !open {
             parts.push(std::mem::take(&mut current));
         } else {
             current.push(c);
@@ -512,6 +521,9 @@ mod tests {
             ("+", "+"),
             (",", ","),
             ("G,,", "G,,"),
+            ("Ctrl++,G", "Ctrl++,G"),
+            ("+,G", "+,G"),
+            ("Ctrl+,,G", "Ctrl+,,G"),
             ("Escape", "Esc"),
             ("ctrl+enter", "Ctrl+Return"),
             ("Delete", "Del"),

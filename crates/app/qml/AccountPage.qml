@@ -103,6 +103,8 @@ SettingsPage {
     signal colorChosen(int tone)
     // An icon from the library; "" for the first letter.
     signal iconChosen(string name)
+    // Privacy › Gravatar photos: the picker offers a fetch only while it is on.
+    property bool gravatar: false
     property bool avatarFetching: false
     property string avatarNote: ""
     readonly property real avatarAccountId: account?.id ?? -1
@@ -299,6 +301,7 @@ SettingsPage {
                     avatar: root.account.avatar ?? ""
                     savedAvatar: root.account.savedAvatar ?? ""
                     avatarFetching: root.avatarFetching
+                    gravatar: root.gravatar
                     search: root.iconSearch
                     onChosen: name => {
                         root.avatarNote = ""

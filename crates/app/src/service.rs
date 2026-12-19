@@ -699,12 +699,9 @@ impl Service {
 
     /// Saves a custom photo for the Account from a local image file into the profile cache.
     pub async fn set_account_avatar_file(&self, id: AccountId, path: &Path) -> Result<()> {
-        let profile_dir = self
-            .avatar_profile()
-            .map(|(dir, _)| dir.to_path_buf())
-            .unwrap_or_else(hyperbox_core::profile::home);
+        let dir = self.avatar_dir();
         let path = path.to_path_buf();
-        let save_dir = profile_dir.clone();
+        let save_dir = dir.clone();
         let filename = tokio::task::spawn_blocking(move || {
             crate::account_avatar::save_from_file(&save_dir, id, &path)
         })
@@ -718,17 +715,14 @@ impl Service {
         account.settings = crate::account_avatar::with_avatar_file(&account.settings, &filename);
         self.save_accounts(vec![account]).await?;
         if let Some(old) = previous.filter(|old| old != &filename) {
-            crate::account_avatar::remove_cached_file(&profile_dir, &old);
+            crate::account_avatar::remove_cached_file(&dir, &old);
         }
         Ok(())
     }
 
     /// Removes the Account's stored photo and deletes its cached PNG so its icon or letter shows.
     pub async fn clear_account_avatar(&self, id: AccountId) -> Result<()> {
-        let profile_dir = self
-            .avatar_profile()
-            .map(|(dir, _)| dir.to_path_buf())
-            .unwrap_or_else(hyperbox_core::profile::home);
+        let dir = self.avatar_dir();
         let _changing = self.account_changes.lock().await;
         let mut account = self
             .account(id)
@@ -737,7 +731,7 @@ impl Service {
         account.settings = crate::account_avatar::without_avatar(&account.settings);
         self.save_accounts(vec![account]).await?;
         if let Some(old) = previous {
-            crate::account_avatar::remove_cached_file(&profile_dir, &old);
+            crate::account_avatar::remove_cached_file(&dir, &old);
         }
         Ok(())
     }
@@ -749,16 +743,18 @@ impl Service {
         id: AccountId,
         gravatar_enabled: bool,
     ) -> Result<bool> {
-        let Some((profile_dir, offline)) = self.avatar_profile() else {
-            return Err(Error::Offline(
-                "Hyperbox is offline. Choose an image from your computer.".into(),
+        if self.is_demo() {
+            return Err(Error::Invalid(
+                "Hyperbox cannot fetch photos in the demo. Choose an image from your computer."
+                    .into(),
             ));
-        };
-        if offline {
+        }
+        if matches!(MODE.get(), Some(Mode::Real { offline: true, .. })) {
             return Err(Error::Offline(
                 "Hyperbox is offline. Choose an image from your computer.".into(),
             ));
         }
+        let dir = self.avatar_dir();
         if !gravatar_enabled {
             return Err(Error::Invalid(
                 "Turn on Gravatar photos in Privacy settings to fetch a photo, or choose an image from your computer."
@@ -768,8 +764,7 @@ impl Service {
         let account = self
             .account(id)
             .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
-        let fetched =
-            crate::account_avatar::fetch_gravatar(profile_dir, id, &account.address).await?;
+        let fetched = crate::account_avatar::fetch_gravatar(&dir, id, &account.address).await?;
         let Some(filename) = fetched else {
             return Ok(false);
         };
@@ -781,7 +776,7 @@ impl Service {
         account.settings = crate::account_avatar::with_avatar_file(&account.settings, &filename);
         self.save_accounts(vec![account]).await?;
         if let Some(old) = previous.filter(|old| old != &filename) {
-            crate::account_avatar::remove_cached_file(profile_dir, &old);
+            crate::account_avatar::remove_cached_file(&dir, &old);
         }
         Ok(true)
     }
@@ -925,6 +920,16 @@ impl Service {
         match MODE.get()? {
             Mode::Real { data, offline } if !self.is_demo() => Some((data, *offline)),
             _ => None,
+        }
+    }
+
+    /// The folder of the Accounts' photos: the profile's cache, or one per process in the demo.
+    pub(crate) fn avatar_dir(&self) -> PathBuf {
+        match MODE.get() {
+            Some(Mode::Real { data, .. }) if !self.is_demo() => {
+                crate::account_avatar::cache_dir(data)
+            }
+            _ => std::env::temp_dir().join(format!("hyperbox-demo-{}.avatars", std::process::id())),
         }
     }
 

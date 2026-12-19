@@ -7,8 +7,8 @@ import Hyperbox.Ui
 // The account's icon (AccountIconPicker README, Settings › Accounts › account › Icon): a trigger in
 // the Select field's look with the account's glyph (first letter, library icon, or photo), and a
 // popover with a search over the icon library and a grid of 32 px cells: the first letter, photo
-// actions (saved photo, choose image, fetch from Gravatar, remove photo), then the suggested
-// icons, or the results of a search. `search(query)` answers with [{ name, label, path }]
+// actions (saved photo, choose image, fetch from Gravatar while it is on, remove photo), then the
+// suggested icons, or the results of a search. `search(query)` answers with [{ name, label, path }]
 // (MailService.searchIcons); `chosen(name)` fires on a pick ("" for the first letter). The popover
 // keeps one height in every state, so it does not jump while you type.
 Item {
@@ -26,6 +26,8 @@ Item {
     // Stored photo URL (stays non-empty while a photo is saved, even when a letter or icon is active).
     property url savedAvatar
     property bool avatarFetching: false
+    // Gravatar photos are on (Privacy): the Fetch cell shows.
+    property bool gravatar: true
     property var search: query => []
     readonly property alias popover: popover
     readonly property alias trigger: trigger
@@ -52,7 +54,9 @@ Item {
             if (root.hasSavedPhoto)
                 leading.push({ name: ":photo", label: qsTr("Photo"), path: "" })
             leading.push({ name: ":choose", label: qsTr("Choose image…"), path: "", actionIcon: "image" })
-            leading.push({ name: ":fetch", label: root.avatarFetching ? qsTr("Fetching photo…") : qsTr("Fetch photo from Gravatar"), path: "", actionIcon: "download" })
+            if (root.gravatar) {
+                leading.push({ name: ":fetch", label: root.avatarFetching ? qsTr("Fetching photo…") : qsTr("Fetch photo from Gravatar"), path: "", actionIcon: "download" })
+            }
             if (root.hasSavedPhoto)
                 leading.push({ name: ":remove", label: qsTr("Remove photo"), path: "", actionIcon: "trash" })
         }
@@ -97,6 +101,8 @@ Item {
         if (last < 0) return
         active = active < 0 ? chosenIndex() : Math.max(0, Math.min(last, active + step))
     }
+
+    readonly property alias fileDialog: photoFileDialog
 
     FileDialog {
         id: photoFileDialog
@@ -300,6 +306,7 @@ Item {
                                         photoSource: root.savedAvatar
                                     }
                                     Spinner {
+                                        objectName: "fetchSpinner"
                                         visible: cell.modelData.name === ":fetch" && root.avatarFetching
                                         anchors.centerIn: parent
                                         size: 14

@@ -115,6 +115,7 @@ fn read(
     }
     let total = |q: &Query| store.count(q).map(|c| c.threads);
     let unread = |q: &Query| store.count(q).map(|c| c.unread);
+    let avatar_dir = crate::service::started().map(|s| s.avatar_dir());
     let mut list = Vec::with_capacity(accounts.len());
     for account in accounts {
         let folders = store.folders(account.id)?;
@@ -147,9 +148,7 @@ fn read(
             None => 0,
         };
         let (icon, icon_path, letter) = crate::account_icons::mark(account);
-        let profile_dir =
-            crate::service::started().and_then(|s| s.avatar_profile().map(|(dir, _)| dir));
-        let (avatar, _) = crate::account_avatar::urls(account, profile_dir);
+        let (avatar, _) = crate::account_avatar::urls(account, avatar_dir.as_deref());
         list.push(json!({
             "id": account.id.0,
             "name": account.name,

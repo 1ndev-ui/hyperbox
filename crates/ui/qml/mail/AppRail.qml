@@ -207,6 +207,7 @@ T.Pane {
                     color: Theme.fg
                 }
                 Avatar {
+                    objectName: "accountAvatar"
                     visible: !mark.all && mark.avatar.toString().length > 0
                     anchors.fill: parent
                     size: 28
@@ -223,6 +224,7 @@ T.Pane {
                     color: Theme.island
                 }
                 Label {
+                    objectName: "accountLetter"
                     visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath === ""
                     anchors.centerIn: parent
                     style: Theme.text.labelSm

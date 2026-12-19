@@ -245,6 +245,24 @@ async fn sender_fixture_unauthorized_stops_requests_without_storing_misses() {
 }
 
 #[test]
+fn account_photos_crop_to_a_square_and_reject_unsafe_images() {
+    let thumb = account_thumbnail(&png(300, 100)).unwrap();
+    let size = image::load_from_memory(&thumb).unwrap();
+    assert_eq!((size.width(), size.height()), (THUMB_SIZE, THUMB_SIZE));
+    assert!(account_thumbnail(&png(8192, 1)).is_some());
+    for bytes in [
+        png(8193, 1),
+        png(1, 8193),
+        vec![0; MAX_ACCOUNT_IMAGE_BYTES + 1],
+        Vec::new(),
+        png(1, 1)[..24].to_vec(),
+        b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".to_vec(),
+    ] {
+        assert!(account_thumbnail(&bytes).is_none());
+    }
+}
+
+#[test]
 fn sender_fixture_rejects_unsafe_images_and_domains() {
     for bytes in [
         b"<svg onload='fetch()'/>".to_vec(),

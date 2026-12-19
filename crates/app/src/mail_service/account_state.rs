@@ -15,11 +15,11 @@ use crate::service::{Service, SyncWindow};
 
 /// The Accounts for the account dots and Settings, as JSON (see `accountsJson`).
 pub(super) fn accounts_text(s: &Service) -> String {
-    let profile_dir = s.avatar_profile().map(|(dir, _)| dir);
+    let avatar_dir = s.avatar_dir();
     let list: Vec<_> = s
         .accounts()
         .iter()
-        .map(|a| account_info_in(a, profile_dir))
+        .map(|a| account_info_in(a, Some(&avatar_dir)))
         .collect();
     serde_json::to_string(&list).unwrap_or_default()
 }
@@ -40,7 +40,7 @@ fn account_info(a: &Account) -> Value {
     account_info_in(a, None)
 }
 
-fn account_info_in(a: &Account, profile_dir: Option<&std::path::Path>) -> Value {
+fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
     let sign_in = match (&a.mail.credential, a.profile.issuer()) {
         (CredentialRef::OAuth { .. }, Some(issuer)) => json!(issuer),
         _ => json!("password"),
@@ -77,7 +77,7 @@ fn account_info_in(a: &Account, profile_dir: Option<&std::path::Path>) -> Value 
         _ => hyperbox_providers::of_account(a).help,
     };
     let (icon, icon_path, letter) = crate::account_icons::mark(a);
-    let (avatar, saved_avatar) = crate::account_avatar::urls(a, profile_dir);
+    let (avatar, saved_avatar) = crate::account_avatar::urls(a, avatar_dir);
     json!({
         "id": a.id.0,
         "tone": a.tone,

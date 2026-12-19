@@ -1049,6 +1049,7 @@ Item {
         radius: root.island ? Theme.radiusMd : 0
         account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
         accounts: root.accounts
+        gravatar: root.privacy.gravatar
         notifyText: {
             if (root.account?.unified === false) return qsTr("Off · the account is not in Unified Inbox")
             const scope = root.account ? root.notifications.scopeFor(root.account) : "same"

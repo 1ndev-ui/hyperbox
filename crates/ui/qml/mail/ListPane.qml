@@ -44,6 +44,8 @@ T.Control {
     signal rowRested(int index)
     // A plain click or Enter on a thread row: a compact window pushes the reader page.
     signal threadOpened(int index, int previousIndex)
+    // An arrow key moved the cursor to another row.
+    signal cursorMoved()
     // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
     // action ("archive", "delete" or "read") on the thread.
     property bool swipeActions: false
@@ -482,6 +484,16 @@ T.Control {
                     return
                 }
                 keyboardMenu(event)
+                if (!event.accepted) moveCursor(event)
+            }
+            // As ListView's own arrow keys, which do not say that a person moved the cursor.
+            function moveCursor(event) {
+                const from = currentIndex
+                if (event.key === Qt.Key_Up) decrementCurrentIndex()
+                else if (event.key === Qt.Key_Down) incrementCurrentIndex()
+                if (currentIndex === from) return
+                event.accepted = true
+                root.cursorMoved()
             }
             Gestures.swipe: root.swipeActions && !root.plainRows ? Qt.Horizontal : 0
             Gestures.canSwipe: (dx, dy) => rowSwipe.canStart(rows.Gestures.startPosition)

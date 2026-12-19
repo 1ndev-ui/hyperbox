@@ -59,10 +59,12 @@ pub fn refusal_json(result: &Result<(), Refusal>) -> String {
 mod tests {
     use super::*;
     use crate::keymap::System;
+    use crate::system::Os;
 
     #[test]
     fn lists_every_key_of_an_action() {
         let mut map = Keymap::new(System {
+            os: Os::Linux,
             native_menu_bar: false,
         });
         map.add("compose.send", "Alt+S", false).unwrap();
@@ -88,6 +90,7 @@ mod tests {
     #[test]
     fn says_why_a_key_was_refused() {
         let mut map = Keymap::new(System {
+            os: Os::Linux,
             native_menu_bar: false,
         });
         let answer: Value =

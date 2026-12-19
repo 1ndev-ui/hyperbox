@@ -10,23 +10,26 @@
 //!     can never finish;
 //!   - the same presses at different levels: the narrower place **shadows** the wider one there
 //!     (the editor's Ctrl K over the command palette's). Allowed, and listed.
-//! - A key of the person's own may not take a reserved key (`RESERVED`), nor clash with a
-//!   built-in key. It may replace a key of their own that it conflicts with.
+//! - A key of the person's own may not take a reserved key (`RESERVED`) or a key the system takes
+//!   (`Os::takes`), nor clash with a built-in key. It may replace a key of their own that it conflicts with.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::{ACTIONS, ActionDef, Platforms, RESERVED};
 use crate::key::{Chord, Key, Mods, ParseError, Sequence};
+use crate::system::Os;
 
 /// The most keys of their own a person can have; a saved file with more is cut there.
 const MAX_OWN: usize = 512;
 /// The largest saved text read.
 const MAX_SAVED: usize = 64 * 1024;
 
-/// The system the keymap is for: some actions exist only where the system draws the menu bar.
+/// The system the keymap is for: its own keys, the keys that type there, and whether it draws
+/// the menu bar (some actions exist only there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct System {
+    pub os: Os,
     pub native_menu_bar: bool,
 }
 
@@ -73,10 +76,12 @@ pub enum Refusal {
     UnknownAction,
     Invalid(ParseError),
     Reserved,
+    /// A key the system takes before the app (`Os::takes`).
+    System,
     /// A key of two or more steps for an action that a control reads one press at a time.
     OneStepOnly,
-    /// A key that types a character (no Ctrl, Alt or Meta) for an action that works only while
-    /// the person types: the text would take it.
+    /// A key that types a character (`Os::types_text`) for an action that works only while the
+    /// person types: the text would take it.
     TypesText,
     /// The action has this key already.
     Duplicate,
@@ -95,6 +100,7 @@ impl Refusal {
             Refusal::UnknownAction => "unknown_action",
             Refusal::Invalid(error) => error.code(),
             Refusal::Reserved => "reserved",
+            Refusal::System => "system",
             Refusal::OneStepOnly => "one_step_only",
             Refusal::TypesText => "types_text",
             Refusal::Duplicate => "duplicate",
@@ -281,10 +287,14 @@ impl Keymap {
         if is_reserved(&keys) {
             return Err(Refusal::Reserved);
         }
+        if self.system.os.takes(&keys) {
+            return Err(Refusal::System);
+        }
         if keys.chords().len() > 1 && !def.scopes.iter().all(|s| s.takes_steps()) {
             return Err(Refusal::OneStepOnly);
         }
-        if keys.chords()[0].types_text() && def.scopes.iter().all(|s| s.types_text()) {
+        if self.system.os.types_text(keys.chords()[0]) && def.scopes.iter().all(|s| s.types_text())
+        {
             return Err(Refusal::TypesText);
         }
         if self.keys_of(action).any(|b| b.keys.same_press(&keys)) {
@@ -462,10 +472,16 @@ mod tests {
     use super::*;
 
     const LINUX: System = System {
+        os: Os::Linux,
         native_menu_bar: false,
     };
     const MAC: System = System {
+        os: Os::MacOs,
         native_menu_bar: true,
+    };
+    const WINDOWS: System = System {
+        os: Os::Windows,
+        native_menu_bar: false,
     };
 
     fn keys(map: &Keymap, action: &str) -> Vec<String> {
@@ -474,7 +490,7 @@ mod tests {
 
     #[test]
     fn built_in_keys_parse_and_never_conflict() {
-        for system in [LINUX, MAC] {
+        for system in [LINUX, MAC, WINDOWS] {
             let map = Keymap::new(system);
             let blocking: Vec<_> = map
                 .all_clashes()
@@ -489,18 +505,26 @@ mod tests {
     fn built_in_keys_follow_the_rules_of_ones_own() {
         // A built-in key passes every check a key of the person's own must pass, except that it
         // may use a reserved key.
-        for def in ACTIONS {
-            for text in def.keys {
-                let keys = Sequence::parse(text).unwrap();
-                let steps = keys.chords().len() == 1 || def.scopes.iter().all(|s| s.takes_steps());
-                assert!(
-                    steps,
-                    "{} {text}: more than one step where a control reads keys",
-                    def.id
-                );
-                let typed =
-                    keys.chords()[0].types_text() && def.scopes.iter().all(|s| s.types_text());
-                assert!(!typed, "{} {text}: the text would take this key", def.id);
+        for os in [Os::Linux, Os::MacOs, Os::Windows] {
+            for def in ACTIONS {
+                for text in def.keys {
+                    let keys = Sequence::parse(text).unwrap();
+                    let steps =
+                        keys.chords().len() == 1 || def.scopes.iter().all(|s| s.takes_steps());
+                    assert!(
+                        steps,
+                        "{} {text}: more than one step where a control reads keys",
+                        def.id
+                    );
+                    let typed = os.types_text(keys.chords()[0])
+                        && def.scopes.iter().all(|s| s.types_text());
+                    assert!(!typed, "{os:?} {} {text}: the text would take it", def.id);
+                    assert!(
+                        !os.takes(&keys),
+                        "{os:?} {} {text}: the system takes it",
+                        def.id
+                    );
+                }
             }
         }
     }
@@ -583,6 +607,37 @@ mod tests {
             Err(Refusal::OneStepOnly)
         );
         map.add("mail.archive", "G,E", false).unwrap();
+    }
+
+    #[test]
+    fn refuses_the_systems_keys() {
+        // Command Shift Q logs out on macOS; elsewhere it is free.
+        let mut mac = Keymap::new(MAC);
+        assert_eq!(
+            mac.add("app.quit", "Ctrl+Shift+Q", false),
+            Err(Refusal::System)
+        );
+        Keymap::new(LINUX)
+            .add("app.quit", "Ctrl+Shift+Q", false)
+            .unwrap();
+        // Super is the desktop's on Linux; on macOS `Meta` is Control, the app's.
+        assert_eq!(
+            Keymap::new(LINUX).add("mail.archive", "Meta+E", false),
+            Err(Refusal::System)
+        );
+        mac.add("mail.archive", "Meta+E", false).unwrap();
+        // Option types a character on macOS: Option S is "ß" in a composer.
+        assert_eq!(
+            mac.add("compose.send", "Alt+S", false),
+            Err(Refusal::TypesText)
+        );
+        mac.add("mail.archive", "Alt+E", false).unwrap();
+        mac.add("compose.send", "Ctrl+Alt+S", false).unwrap();
+        // A key saved on Linux that macOS takes stays saved there, unused.
+        let saved = r#"[{"action":"app.quit","keys":"Ctrl+Shift+Q"}]"#;
+        let loaded = Keymap::load(MAC, saved);
+        assert_eq!(loaded.problems()[0].reason, "system");
+        assert_eq!(loaded.saved(), saved);
     }
 
     #[test]

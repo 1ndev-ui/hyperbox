@@ -38,8 +38,6 @@ Row {
         size: root.size
         name: root.label !== "" ? root.label : root.letter
         photoSource: root.avatar
-        color: "transparent"
-        border.width: 0
     }
 
     Rectangle {

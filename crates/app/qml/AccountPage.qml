@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hyperbox.Ui
 
@@ -111,6 +110,7 @@ SettingsPage {
         avatarFetching = false
         avatarNote = ""
     }
+    signal avatarUsed()
     signal avatarFileChosen(string file)
     signal avatarCleared()
     signal avatarFetchRequested()
@@ -230,8 +230,6 @@ SettingsPage {
             size: 40
             name: root.account.name
             photoSource: root.account.avatar ?? ""
-            color: "transparent"
-            border.width: 0
         }
         Icon {
             visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") !== ""
@@ -288,7 +286,8 @@ SettingsPage {
             }
             SettingRow {
                 title: qsTr("Icon")
-                description: qsTr("Shows in the rail and the sidebar, and in the mail list when the list shows icons.")
+                description: qsTr("Shows in the rail and the sidebar, and in the mail list when the list shows icons or avatars. Fetching a photo sends a hash of your address to Gravatar.")
+                note: root.avatarNote
                 AccountIconPicker {
                     id: iconPicker
                     tone: root.account.tone
@@ -297,49 +296,30 @@ SettingsPage {
                     letter: root.account.letter ?? ""
                     accountName: root.account.name
                     iconLabel: root.iconLabel(root.account.icon ?? "")
+                    avatar: root.account.avatar ?? ""
+                    savedAvatar: root.account.savedAvatar ?? ""
+                    avatarFetching: root.avatarFetching
                     search: root.iconSearch
-                    onChosen: name => root.iconChosen(name)
-                }
-            }
-            SettingRow {
-                title: qsTr("Avatar")
-                description: qsTr("Fetch your Google or Gravatar photo, or choose an image from your computer.")
-                note: root.avatarNote
-                RowLayout {
-                    spacing: 8
-                    Button {
-                        objectName: "fetchAvatarButton"
-                        text: root.avatarFetching ? qsTr("Fetching…") : qsTr("Fetch avatar")
-                        enabled: !root.avatarFetching
-                        onClicked: {
-                            root.avatarNote = ""
-                            root.avatarFetchRequested()
-                        }
+                    onChosen: name => {
+                        root.avatarNote = ""
+                        root.iconChosen(name)
                     }
-                    Button {
-                        objectName: "chooseAvatarButton"
-                        text: qsTr("Choose image…")
-                        onClicked: avatarFileDialog.open()
+                    onPhotoChosen: {
+                        root.avatarNote = ""
+                        root.avatarUsed()
                     }
-                    Button {
-                        objectName: "removeAvatarButton"
-                        visible: (root.account.avatar ?? "") !== ""
-                        text: qsTr("Remove")
-                        onClicked: {
-                            root.avatarNote = ""
-                            root.avatarCleared()
-                        }
+                    onPhotoFileChosen: file => {
+                        root.avatarNote = ""
+                        root.avatarFileChosen(file)
                     }
-                }
-            }
-            FileDialog {
-                id: avatarFileDialog
-                title: qsTr("Choose an account avatar")
-                fileMode: FileDialog.OpenFile
-                nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.gif)")]
-                onAccepted: {
-                    root.avatarNote = ""
-                    root.avatarFileChosen(String(selectedFile))
+                    onPhotoFetchRequested: {
+                        root.avatarNote = ""
+                        root.avatarFetchRequested()
+                    }
+                    onPhotoRemoved: {
+                        root.avatarNote = ""
+                        root.avatarCleared()
+                    }
                 }
             }
             SettingRow {

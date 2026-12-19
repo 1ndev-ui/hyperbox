@@ -218,8 +218,14 @@ impl Resolver {
     }
 }
 
-fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.len() > MAX_BYTES {
+fn decode_thumbnail(
+    bytes: &[u8],
+    max_bytes: usize,
+    max_dim: u32,
+    max_alloc: u64,
+    square_crop: bool,
+) -> Option<Vec<u8>> {
+    if bytes.is_empty() || bytes.len() > max_bytes {
         return None;
     }
     let mut reader = ImageReader::new(Cursor::new(bytes))
@@ -232,51 +238,41 @@ fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut limits = Limits::default();
-    limits.max_image_width = Some(2048);
-    limits.max_image_height = Some(2048);
-    limits.max_alloc = Some(32 * 1024 * 1024);
+    limits.max_image_width = Some(max_dim);
+    limits.max_image_height = Some(max_dim);
+    limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    let thumb = image.thumbnail(THUMB_SIZE, THUMB_SIZE).to_rgba8();
+    if image.width() == 0 || image.height() == 0 {
+        return None;
+    }
+    let thumb = if square_crop {
+        let side = image.width().min(image.height());
+        let x = (image.width() - side) / 2;
+        let y = (image.height() - side) / 2;
+        image
+            .crop_imm(x, y, side, side)
+            .resize_exact(
+                THUMB_SIZE,
+                THUMB_SIZE,
+                image::imageops::FilterType::Lanczos3,
+            )
+            .to_rgba8()
+    } else {
+        image.thumbnail(THUMB_SIZE, THUMB_SIZE).to_rgba8()
+    };
     let mut output = Cursor::new(Vec::new());
     thumb.write_to(&mut output, ImageFormat::Png).ok()?;
     Some(output.into_inner())
 }
 
-/// Center-crops and scales a user-chosen or fetched account avatar to a square PNG thumbnail.
+fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    decode_thumbnail(bytes, MAX_BYTES, 2048, 32 * 1024 * 1024, false)
+}
+
+/// Center-crops and scales a user-chosen or fetched account photo to a 96 px square PNG.
 pub fn account_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_IMAGE_BYTES {
-        return None;
-    }
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    if !matches!(
-        reader.format(),
-        Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif)
-    ) {
-        return None;
-    }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(64 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode().ok()?;
-    let side = image.width().min(image.height());
-    let x = (image.width() - side) / 2;
-    let y = (image.height() - side) / 2;
-    let cropped = image.crop_imm(x, y, side, side);
-    let thumb = cropped
-        .resize_exact(
-            THUMB_SIZE,
-            THUMB_SIZE,
-            image::imageops::FilterType::Lanczos3,
-        )
-        .to_rgba8();
-    let mut output = Cursor::new(Vec::new());
-    thumb.write_to(&mut output, ImageFormat::Png).ok()?;
-    Some(output.into_inner())
+    decode_thumbnail(bytes, MAX_ACCOUNT_IMAGE_BYTES, 8192, 64 * 1024 * 1024, true)
 }
 
 fn company_domain(domain: &str) -> bool {

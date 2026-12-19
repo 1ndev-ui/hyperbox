@@ -1060,11 +1060,12 @@ Item {
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
         onIconChosen: name => MailService.setAccountIcon(root.account.id, name)
+        onAvatarUsed: MailService.useAccountAvatar(root.account.id)
         onAvatarFileChosen: file => MailService.setAccountAvatarFile(root.account.id, file)
         onAvatarCleared: MailService.clearAccountAvatar(root.account.id)
         onAvatarFetchRequested: {
             accountPage.avatarFetching = true
-            MailService.fetchAccountAvatar(root.account.id)
+            MailService.fetchAccountAvatar(root.account.id, root.privacy.gravatar)
         }
         Connections {
             target: MailService

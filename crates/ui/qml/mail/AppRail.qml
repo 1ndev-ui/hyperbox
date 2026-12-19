@@ -212,8 +212,6 @@ T.Pane {
                     size: 28
                     name: mark.text
                     photoSource: mark.avatar
-                    color: "transparent"
-                    border.width: 0
                 }
                 Icon {
                     objectName: "accountIcon"

@@ -235,20 +235,24 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setAccountIcon"]
         fn set_account_icon(self: &MailService, account: f64, name: &QString);
-        /// Saves a custom avatar for the Account from a local image file URL or path.
+        /// Saves a custom photo for the Account from a local image file URL or path.
         /// Answers with `accountAvatarResult`.
         #[qinvokable]
         #[cxx_name = "setAccountAvatarFile"]
         fn set_account_avatar_file(self: &MailService, account: f64, file: &QString);
-        /// Removes the Account's avatar so its icon or letter shows again.
+        /// Makes the Account's saved photo its active mark again. Answers with `accountUpdated`.
+        #[qinvokable]
+        #[cxx_name = "useAccountAvatar"]
+        fn use_account_avatar(self: &MailService, account: f64);
+        /// Removes the Account's photo so its icon or letter shows again.
         #[qinvokable]
         #[cxx_name = "clearAccountAvatar"]
         fn clear_account_avatar(self: &MailService, account: f64);
-        /// Fetches the Account's avatar from Google or Gravatar. Answers with
-        /// `accountAvatarResult`.
+        /// Fetches the Account's photo from Gravatar when `gravatar_enabled` is true. Answers
+        /// with `accountAvatarResult`.
         #[qinvokable]
         #[cxx_name = "fetchAccountAvatar"]
-        fn fetch_account_avatar(self: &MailService, account: f64);
+        fn fetch_account_avatar(self: &MailService, account: f64, gravatar_enabled: bool);
         /// Result of an account avatar change or fetch.
         #[qsignal]
         #[cxx_name = "accountAvatarResult"]
@@ -698,21 +702,31 @@ impl qobject::MailService {
         });
     }
 
+    fn use_account_avatar(&self, account: f64) {
+        self.change_sending(account, move |s| async move {
+            s.use_account_avatar(AccountId(account as i64)).await
+        });
+    }
+
     fn clear_account_avatar(&self, account: f64) {
         self.change_sending(account, move |s| async move {
             s.clear_account_avatar(AccountId(account as i64)).await
         });
     }
 
-    fn fetch_account_avatar(&self, account: f64) {
+    fn fetch_account_avatar(&self, account: f64, gravatar_enabled: bool) {
         let qt = self.qt_thread();
         let s = service();
         s.spawn(async move {
-            let (ok, message) = match s.fetch_account_avatar(AccountId(account as i64)).await {
+            let (ok, message) = match s
+                .fetch_account_avatar(AccountId(account as i64), gravatar_enabled)
+                .await
+            {
                 Ok(true) => (true, String::new()),
                 Ok(false) => (
                     false,
-                    "No remote avatar found. Choose an image from your computer.".into(),
+                    "Hyperbox found no photo for this address. Choose an image from your computer."
+                        .into(),
                 ),
                 Err(e) => (false, e.to_string()),
             };

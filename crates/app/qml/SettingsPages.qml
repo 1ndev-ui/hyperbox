@@ -997,7 +997,11 @@ Item {
                         status: health[0] === "error" ? "danger" : ""
                         clickable: true
                         onClicked: root.openAccount(modelData.id)
-                        leading: AccountAvatar { name: accountRow.modelData.name; tone: accountRow.modelData.tone }
+                        leading: AccountAvatar {
+                            name: accountRow.modelData.name
+                            tone: accountRow.modelData.tone
+                            photoSource: accountRow.modelData.avatar ?? ""
+                        }
 
                         RowLayout {
                             visible: accountRow.health[0] !== "error"
@@ -1081,6 +1085,7 @@ Item {
         radius: root.island ? Theme.radiusMd : 0
         account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
         accounts: root.accounts
+        gravatar: root.privacy.gravatar
         notifyText: {
             if (root.account?.unified === false) return qsTr("Off · the account is not in Unified Inbox")
             const scope = root.account ? root.notifications.scopeFor(root.account) : "same"
@@ -1092,6 +1097,21 @@ Item {
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
         onIconChosen: name => MailService.setAccountIcon(root.account.id, name)
+        onAvatarUsed: MailService.useAccountAvatar(root.account.id)
+        onAvatarFileChosen: file => MailService.setAccountAvatarFile(root.account.id, file)
+        onAvatarCleared: MailService.clearAccountAvatar(root.account.id)
+        onAvatarFetchRequested: {
+            accountPage.avatarFetching = true
+            MailService.fetchAccountAvatar(root.account.id, root.privacy.gravatar)
+        }
+        Connections {
+            target: MailService
+            function onAccountAvatarResult(account, ok, message) {
+                if (account !== root.accountId) return
+                accountPage.avatarFetching = false
+                accountPage.avatarNote = ok ? "" : message
+            }
+        }
         onUnifiedToggled: on => MailService.setAccountUnified(root.account.id, on)
         iconSearch: query => JSON.parse(MailService.searchIcons(query))
         onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)

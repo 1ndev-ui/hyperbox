@@ -73,7 +73,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             style: Theme.text.heading
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             text: root.mode === "move" ? qsTr("Move this booking")
                 : root.mode === "ask" ? qsTr("Ask %1 to pick a new time?").arg(root.first)
                 : qsTr("Cancel this booking?")

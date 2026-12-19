@@ -688,7 +688,7 @@ Item {
                     description: qsTr("System follows your desktop.")
                     Segmented {
                         id: themeControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Mode")
                         options: [
                             { value: "system", label: qsTr("System") },
@@ -704,7 +704,7 @@ Item {
                     description: qsTr("Islands sets the panes apart. Inverted puts them on a lighter ground.")
                     Segmented {
                         id: layoutControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Layout")
                         options: [
                             { value: "classic", label: qsTr("Classic") },
@@ -733,7 +733,7 @@ Item {
                     description: qsTr("Reduced stops movement.")
                     Segmented {
                         id: motionControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Motion")
                         options: [
                             { value: "system", label: qsTr("System") },
@@ -753,6 +753,42 @@ Item {
                         hideLabel: true
                         checked: root.appearance.smoothScrolling
                         onToggled: root.appearance.smoothScrolling = checked
+                    }
+                }
+            }
+        }
+        // The interface font and text size (artboard FontPicker).
+        SettingGroup {
+            title: qsTr("Text")
+            subtitle: qsTr("For menus, lists and buttons. Mail keeps the fonts its sender chose.")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Font")
+                    description: fontControl.missing
+                        ? qsTr("%1 is not on this computer, so Hyperbox uses Geist. Pick another font or install it again.").arg(root.appearance.font)
+                        : qsTr("Any font on this computer.")
+                    FontChoice {
+                        id: fontControl
+                        objectName: "fontChoice"
+                        Layout.preferredWidth: Theme.px(240)
+                        value: root.appearance.font
+                        onActivated: v => root.appearance.font = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Size")
+                    description: qsTr("Changes all text in Hyperbox.")
+                    Segmented {
+                        id: textSizeControl
+                        Layout.preferredWidth: Theme.px(240)
+                        label: qsTr("Size")
+                        options: [
+                            { value: "smaller", label: qsTr("Smaller") },
+                            { value: "default", label: qsTr("Default") },
+                            { value: "larger", label: qsTr("Larger") }
+                        ]
+                        value: root.appearance.textSize
+                        onActivated: v => root.appearance.textSize = v
                     }
                 }
             }
@@ -781,7 +817,7 @@ Item {
                     description: qsTr("Comfortable adds a subject line.")
                     Segmented {
                         id: densityControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Density")
                         options: [
                             { value: "compact", label: qsTr("Compact") },
@@ -869,7 +905,7 @@ Item {
                     description: qsTr("How long sent mail waits, so you can take it back.")
                     Select {
                         objectName: "undoSendSelect"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Undo send")
                         hideLabel: true
                         options: [{ value: "0", label: qsTr("Off") }].concat([5, 10, 20, 30].map(n => ({ value: String(n), label: qsTr("%n seconds", "", n) })))
@@ -887,7 +923,7 @@ Item {
                     description: qsTr("What R and the reply button do. %1 does the other.").arg(KeyLabel.text("Shift R"))
                     Segmented {
                         objectName: "defaultReplyControl"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Default reply")
                         options: [
                             { value: "reply", label: qsTr("Reply") },
@@ -915,7 +951,7 @@ Item {
                     TextField {
                         id: domainsField
                         objectName: "internalDomainsField"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("My domains")
                         hideLabel: true
                         text: root.compose.internalDomains
@@ -1016,7 +1052,7 @@ Item {
                     note: root.windowChosen !== "" ? qsTr("Hyperbox uses %1 from its next start. You do not need to do anything.").arg(words[root.windowChosen]) : ""
                     Select {
                         id: windowControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Sync window")
                         hideLabel: true
                         options: [
@@ -1153,7 +1189,7 @@ Item {
                     Select {
                         objectName: "dockCount"
                         visible: systemBadgeRow.allowed && systemBadgeRow.state !== "needsYou"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Badge counts")
                         hideLabel: true
                         options: [{ value: "new", label: qsTr("New mail") }, { value: "unread", label: qsTr("All unread mail") }]
@@ -1175,7 +1211,7 @@ Item {
                     })[root.notifications.scope]
                     Select {
                         objectName: "notifyScope"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Notify about")
                         hideLabel: true
                         options: ["all", "people", "nothing"].map(v => ({ value: v, label: root.scopeNames[v] }))
@@ -1200,7 +1236,7 @@ Item {
                         leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
                         Select {
                             objectName: "accountScope"
-                            Layout.preferredWidth: 240
+                            Layout.preferredWidth: Theme.px(240)
                             label: qsTr("Notify about, %1").arg(scopeRow.modelData.name)
                             hideLabel: true
                             options: [{ value: "same", label: qsTr("Default"), hint: root.scopeNames[root.notifications.scope] }]
@@ -1532,7 +1568,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 style: Theme.text.caption
-                                lineHeight: 18
+                                lineHeight: Theme.px(18)
                                 color: Theme.fgSubtle
                                 wrapMode: Text.WordWrap
                                 text: aboutPage.notes[index]

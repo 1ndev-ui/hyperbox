@@ -26,6 +26,8 @@ ThreadRowLayout {
 
     property url photoSource
     property string from
+    // The text styles of the row (Theme.text); the font picker's preview gives its own family.
+    property QtObject textStyles: Theme.text
     property string subject
     property string snippet
     property string time
@@ -192,7 +194,7 @@ ThreadRowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.row
+            style: row.textStyles.row
             font.weight: row.nameWeight
             color: row.nameColor
             opacity: row.textOpacity
@@ -202,7 +204,7 @@ ThreadRowLayout {
         Label {
             visible: row.count > 1
             Layout.leftMargin: 6
-            style: Theme.text.caption
+            style: row.textStyles.caption
             color: row.secondaryTextColor
             opacity: row.textOpacity
             font.features: { "tnum": 1 }
@@ -237,7 +239,7 @@ ThreadRowLayout {
     subjectItems: [
         StyleMetrics {
             id: rowMetrics
-            style: Theme.text.row
+            style: row.textStyles.row
         },
         // .hb-thread__status: margin-right 6px; never shrinks.
         Loader {
@@ -254,7 +256,7 @@ ThreadRowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.row
+            style: row.textStyles.row
             font.weight: row.nameWeight
             color: row.subjectColor
             opacity: row.textOpacity
@@ -267,7 +269,7 @@ ThreadRowLayout {
             Layout.preferredWidth: 0 // flex-basis 0: the snippet takes what the subject leaves
             Layout.minimumWidth: row.snippetMinimum
             Layout.leftMargin: 6
-            style: Theme.text.row
+            style: row.textStyles.row
             color: row.secondaryTextColor
             opacity: row.textOpacity
             elide: Text.ElideRight
@@ -323,7 +325,7 @@ ThreadRowLayout {
             Layout.minimumWidth: row.accountStyle === "icon" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
             horizontalAlignment: Text.AlignRight
             opacity: row.textOpacity
-            style: Theme.text.caption
+            style: row.textStyles.caption
             // Failed: "Not sent" in danger at 500 replaces the time; waiting: "Sign in" in warning.
             font.weight: row.status === "failed" || row.status === "waiting" ? 500 : 400
             color: row.status === "failed" ? Theme.danger : row.status === "waiting" ? Theme.warning
@@ -493,14 +495,14 @@ ThreadRowLayout {
                 objectName: "countdownSeconds"
                 visible: row.seconds >= 0
                 Layout.minimumWidth: Math.ceil(2.5 * secondsMetrics.ch)
-                style: Theme.text.labelSm
+                style: row.textStyles.labelSm
                 color: Theme.fgSubtle
                 font.features: { "tnum": 1 }
                 text: qsTr("%1s").arg(row.seconds)
                 Accessible.ignored: true
                 StyleMetrics {
                     id: secondsMetrics
-                    style: Theme.text.labelSm
+                    style: row.textStyles.labelSm
                 }
             }
         }
@@ -540,7 +542,7 @@ ThreadRowLayout {
                 color: Theme.warning
             }
             Label {
-                style: Theme.text.labelSm
+                style: row.textStyles.labelSm
                 color: Theme.warning
                 text: qsTr("No reply yet")
             }
@@ -551,7 +553,7 @@ ThreadRowLayout {
     Component {
         id: draft
         Label {
-            style: Theme.text.labelSm
+            style: row.textStyles.labelSm
             color: Theme.fgSubtle
             text: qsTr("Draft")
         }

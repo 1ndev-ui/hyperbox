@@ -108,9 +108,9 @@ FocusScope {
                         rightPadding: 16
                         horizontalAlignment: Text.AlignRight
                         style: Theme.text.monoQuery
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         font.weight: Font.Normal
-                        lineHeight: 20
+                        lineHeight: Theme.px(20)
                         color: Theme.fgSubtle
                         font.features: { "tnum": 1 }
                         text: Array.from({ length: root.lineCount }, (_, i) => i + 1).join("\n")

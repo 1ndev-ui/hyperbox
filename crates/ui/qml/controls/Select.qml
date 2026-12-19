@@ -37,12 +37,17 @@ T.Control {
     property int listWidth: 280
     // A wider list at the end of a row opens under the trigger's right edge.
     property bool listAtEnd: false
+    // The value's text style; null: the field's or the inline text.
+    property QtObject valueStyle: null
+    // The popup that opens in place of the Listbox (a picker with its own search, the UI font). It
+    // places itself under `trigger` and calls activated(); null: the Listbox of `options`.
+    property Component popup: null
     // Draws a state without input, for the gallery and the state matrix: hover | active | focus | open.
     property string forceState: ""
     readonly property alias trigger: trigger
     // The list, made on the first open and then kept: a popup makes its content when it is
     // made, and most selects are never opened. Null until then.
-    readonly property Listbox list: listLoader.item
+    readonly property T.Popup list: listLoader.item
     readonly property bool open: (list?.visible ?? false) || forceState === "open"
     // The options as the list shows them.
     readonly property var items: options.map(o => typeof o === "string" ? { value: o, label: o } : o)
@@ -137,7 +142,7 @@ T.Control {
                         // A field's value fills the row, so the chevron stays at the right padding
                         // for any text; with a hint, the hint fills instead.
                         Layout.maximumWidth: root.inline || (root.current?.hint ?? "") !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
-                        style: root.inline ? Theme.text.control : root.fieldText
+                        style: root.valueStyle ?? (root.inline ? Theme.text.control : root.fieldText)
                         color: !root.enabled ? Theme.fgDisabled : root.current ? Theme.fg : Theme.fgSubtle
                         elide: Text.ElideRight
                         text: root.current ? root.current.label : root.placeholder
@@ -214,7 +219,11 @@ T.Control {
     Loader {
         id: listLoader
         active: false
-        sourceComponent: Listbox {
+        sourceComponent: root.popup ?? listbox
+    }
+    Component {
+        id: listbox
+        Listbox {
             parent: trigger
             x: root.listAtEnd ? trigger.width - width : trigger.leftInset
             y: trigger.height + Theme.space1

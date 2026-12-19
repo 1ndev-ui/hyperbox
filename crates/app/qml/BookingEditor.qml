@@ -162,7 +162,7 @@ FocusScope {
                     spacing: 8
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { Layout.fillWidth: true; style: Theme.text.labelSm; lineHeight: 24; color: Theme.fgSubtle; text: qsTr("Preview") }
+                        Label { Layout.fillWidth: true; style: Theme.text.labelSm; lineHeight: Theme.px(24); color: Theme.fgSubtle; text: qsTr("Preview") }
                         TextLink { text: qsTr("Open the page"); onClicked: Qt.openUrlExternally(root.linkUrl) }
                     }
                     BookingPhonePreview {
@@ -250,7 +250,7 @@ FocusScope {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 1
-                Label { Layout.fillWidth: true; style: Theme.text.label; lineHeight: 18; wrapMode: Text.WordWrap; text: itemRow.title }
+                Label { Layout.fillWidth: true; style: Theme.text.label; lineHeight: Theme.px(18); wrapMode: Text.WordWrap; text: itemRow.title }
                 Label { visible: itemRow.meta !== ""; style: Theme.text.caption; color: Theme.fgMuted; text: itemRow.meta }
             }
             RowLayout { id: actionRow; spacing: 2 }

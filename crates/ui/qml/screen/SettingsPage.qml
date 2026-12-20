@@ -91,7 +91,9 @@ Rectangle {
             id: page
             readonly property int side: root.narrow ? 24 : 48
             x: Math.max(side, (flick.width - width) / 2)
-            y: root.narrow ? 28 : 40
+            // A narrow page with "‹ <back>" starts lower: the button then sits 24 px from the top,
+            // on the line of the window buttons where the app draws them, not cut at the edge.
+            y: root.narrow ? (root.back !== "" ? 44 : 28) : 40
             width: Math.min(720, flick.width - side * 2)
             spacing: 0
 

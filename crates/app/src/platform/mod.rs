@@ -99,10 +99,13 @@ pub trait Platform: Sync {
         false
     }
 
-    /// Whether the window's content can run under the system's title bar, which then keeps only
-    /// its window buttons (macOS): Main has no title bar row, and the app rail's top keeps the
-    /// buttons' room (`WindowChrome.qml`). The person can keep the system's title bar (Settings ›
-    /// Appearance). Elsewhere the desktop decorates the window.
+    /// Whether the window's content can run under the system's title bar (macOS, Windows): Main
+    /// has no title bar row. On macOS the title bar keeps its buttons, and the app rail's top keeps
+    /// their room (`WindowChrome.qml`); on Windows the app draws them ([`app_window_buttons`]).
+    /// The person can keep the system's title bar (Settings › Appearance). Elsewhere the desktop
+    /// decorates the window.
+    ///
+    /// [`app_window_buttons`]: Platform::app_window_buttons
     fn content_under_title_bar(&self) -> bool {
         false
     }
@@ -112,6 +115,20 @@ pub trait Platform: Sync {
     fn title_bar_double_click(&self) -> TitleBarClick {
         TitleBarClick::Zoom
     }
+
+    /// Whether the app draws the window buttons itself, at the window's top-right corner, while
+    /// its content runs under the title bar (Windows: `WindowButtons.qml`). macOS keeps its own.
+    fn app_window_buttons(&self) -> bool {
+        false
+    }
+
+    /// Where the app's maximize button is, in the window's logical pixels, so the system treats
+    /// it as its own (Windows shows Snap Layouts over it). An empty rect while none shows.
+    fn place_maximize_button(&self, _x: f64, _y: f64, _width: f64, _height: f64) {}
+
+    /// Opens the window's system menu at a point in its logical pixels, where a right click on a
+    /// title bar opens it (Windows, where the app draws the title bar's place).
+    fn show_window_menu(&self, _x: f64, _y: f64) {}
 
     /// Native changes to the main window after QML made it and before it shows.
     fn prepare_main_window(&self, _engine: std::pin::Pin<&mut cxx_qt_lib::QQmlApplicationEngine>) {}

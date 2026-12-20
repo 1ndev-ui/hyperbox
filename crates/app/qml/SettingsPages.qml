@@ -715,11 +715,13 @@ Item {
                         onActivated: v => root.appearance.layout = v
                     }
                 }
-                // macOS: the window buttons in the rail, or the system's title bar.
+                // macOS and Windows: the window buttons in the app, or the system's title bar.
                 SettingRow {
                     visible: Platform.contentUnderTitleBar
                     title: qsTr("Hide the title bar")
-                    description: qsTr("The window buttons sit at the top of the rail. Turn off to show the macOS title bar.")
+                    description: Platform.appWindowButtons
+                        ? qsTr("The window buttons sit at the top right. Turn off to show the Windows title bar.")
+                        : qsTr("The window buttons sit at the top of the rail. Turn off to show the macOS title bar.")
                     Switch {
                         objectName: "hideTitleBarSwitch"
                         text: qsTr("Hide the title bar")

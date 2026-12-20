@@ -1505,6 +1505,10 @@ FocusScope {
                 if (recurrence) weekModel.createRecurringEvent(cal, title, start, end, id, guests, meet, recurrence)
                 else weekModel.createEvent(cal, title, start, end, id, guests, meet)
             }
+            onSaveAllDayRequested: (cal, title, startDate, endDate, id, guests, meet, recurrence) => {
+                root.writeKinds.set(id, "create")
+                weekModel.createAllDayEvent(cal, title, startDate, endDate, id, guests, meet, recurrence)
+            }
             onCancelConsentRequested: weekModel.cancelConsent()
             onDismissed: {
                 if (root.activePage && !root.suspending) {

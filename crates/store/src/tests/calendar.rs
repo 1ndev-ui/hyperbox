@@ -576,8 +576,11 @@ mod queue {
         let create = Change::Create(NewEvent {
             id: "focus".into(),
             title: "Focus".into(),
-            start_ms: 125,
-            end_ms: 145,
+            when: When::Timed {
+                start: 125,
+                end: 145,
+                timezone: "UTC".into(),
+            },
             guests: Vec::new(),
             add_meet: false,
             repeat: None,
@@ -916,8 +919,11 @@ mod queue {
         let create = Change::Create(NewEvent {
             id: "abc".into(),
             title: "Lunch".into(),
-            start_ms: 150,
-            end_ms: 160,
+            when: When::Timed {
+                start: 150,
+                end: 160,
+                timezone: "UTC".into(),
+            },
             guests: Vec::new(),
             add_meet: false,
             repeat: None,

@@ -120,7 +120,6 @@ Item {
     function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut") {
         if (id < 0) return
         const ids = bulk || selected.includes(id) ? selected.slice() : [id]
-        if (kind !== "palette" && ids.includes(shell.currentThread)) shell.readerUsed()
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
                     keyboard, command, above, via, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
@@ -215,6 +214,8 @@ Item {
     function run(id, via = "context_menu") {
         const m = messageTarget, rows = targets, c = rows[0]
         if (m && messageThread !== shell.currentThread) return
+        // An action uses the thread; a menu that closes with no choice does not.
+        if (m || rows.some(row => row.id === shell.currentThread)) shell.readerUsed()
         if (features[id]) Analytics.count(features[id], via)
         switch (id) {
         case "reply": case "replyAll": case "replyList": case "forward": shell.compose.open(id, m ? m.id : c.newest); return

@@ -36,7 +36,9 @@ RowLayout {
     Layout.fillHeight: false
     Layout.preferredHeight: 56
     Layout.leftMargin: compact ? Theme.space2 : gutter
-    Layout.rightMargin: compact ? Theme.space2 : Theme.space4
+    // The toolbar runs to the window's top-right corner: the app's window buttons sit there, and
+    // the last control keeps 8 px from them, as in the reader.
+    Layout.rightMargin: WindowFrame.buttonsRoom > 0 ? WindowFrame.buttonsRoom + 8 : compact ? Theme.space2 : Theme.space4
     spacing: compact ? Theme.space1 : Theme.space2
 
     IconButton {

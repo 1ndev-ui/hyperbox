@@ -956,6 +956,10 @@ AppFrame {
     readonly property string widthClass: frameWidth >= Theme.widthExpanded ? "expanded"
         : frameWidth >= Theme.widthMedium ? "medium" : "compact"
     readonly property bool compact: widthClass === "compact"
+    // The middle of the action row at the window's top-right corner, from the window's top, where
+    // it is not the reader toolbar's (Main lines the app's window buttons up with it): a compact
+    // window's list page. -1 elsewhere.
+    readonly property real cornerActionsCenter: compact && page === 1 ? list.y + list.actionsCenter : -1
     readonly property bool docked: widthClass === "expanded"
     // Under rail-width + list-width-min + reader-width-min (1048 px), plus sidebar-width while the
     // sidebar docks open (1288 px), the list and the reader may go to their tight widths, and the
@@ -1713,6 +1717,8 @@ AppFrame {
         Layout.minimumWidth: root.compact ? 0 : root.tight ? Theme.listWidthTight : Theme.listWidthMin
         Layout.maximumWidth: root.compact ? Number.POSITIVE_INFINITY : list.chosenWidth
         back: root.compact ? qsTr("Mailboxes") : ""
+        // A compact window's list page fills the window: the window buttons sit over its title.
+        cornerRoom: root.compact ? WindowFrame.buttonsRoom : 0
         onBackClicked: navigation.back()
         onThreadOpened: (index, previousIndex) => {
             // A click or Enter on a row (docs/adr/0026); the arrows move the cursor only.

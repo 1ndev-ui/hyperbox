@@ -23,14 +23,23 @@ pub mod qobject {
         #[qml_singleton]
         /// The system draws the app's menu bar (macOS): Main makes MacMenuBar.
         #[qproperty(bool, native_menu_bar, READ, CONSTANT, cxx_name = "nativeMenuBar")]
-        /// The window's content can run under the system's title bar, which keeps only its
-        /// buttons (macOS): WindowChrome then makes the title bar's work the app's.
+        /// The window's content can run under the system's title bar (macOS, Windows):
+        /// WindowChrome then makes the title bar's work the app's.
         #[qproperty(
             bool,
             content_under_title_bar,
             READ,
             CONSTANT,
             cxx_name = "contentUnderTitleBar"
+        )]
+        /// The app draws the window buttons at the window's top-right corner while its content
+        /// runs under the title bar (Windows): Main shows WindowButtons.
+        #[qproperty(
+            bool,
+            app_window_buttons,
+            READ,
+            CONSTANT,
+            cxx_name = "appWindowButtons"
         )]
         /// The menu word for a new message: "Compose", or "New Message" where the system's
         /// menus say so.
@@ -61,6 +70,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "titleBarDoubleClick"]
         fn title_bar_double_click(self: &Platform) -> QString;
+        /// Where the app's maximize button is, in the window's logical pixels (an empty rect
+        /// while none shows): Windows shows Snap Layouts over it.
+        #[qinvokable]
+        #[cxx_name = "placeMaximizeButton"]
+        fn place_maximize_button(self: &Platform, x: f64, y: f64, width: f64, height: f64);
+        /// Opens the window's system menu at a point in the window (a right click on the top
+        /// edge, Windows).
+        #[qinvokable]
+        #[cxx_name = "showWindowMenu"]
+        fn show_window_menu(self: &Platform, x: f64, y: f64);
     }
 }
 
@@ -69,6 +88,7 @@ use cxx_qt_lib::QString;
 pub struct PlatformRust {
     native_menu_bar: bool,
     content_under_title_bar: bool,
+    app_window_buttons: bool,
     compose_word: QString,
     system_name: QString,
     install_label: QString,
@@ -88,6 +108,14 @@ impl qobject::Platform {
         crate::platform::current().title_bar_changed();
     }
 
+    fn place_maximize_button(&self, x: f64, y: f64, width: f64, height: f64) {
+        crate::platform::current().place_maximize_button(x, y, width, height);
+    }
+
+    fn show_window_menu(&self, x: f64, y: f64) {
+        crate::platform::current().show_window_menu(x, y);
+    }
+
     fn title_bar_double_click(&self) -> QString {
         use crate::platform::TitleBarClick;
         QString::from(match crate::platform::current().title_bar_double_click() {
@@ -104,6 +132,7 @@ impl Default for PlatformRust {
         Self {
             native_menu_bar: platform.native_menu_bar(),
             content_under_title_bar: platform.content_under_title_bar(),
+            app_window_buttons: platform.app_window_buttons(),
             compose_word: QString::from(platform.compose_word()),
             system_name: QString::from(hyperbox_desktop::info::os_name().as_str()),
             install_label: QString::from(platform.install_label()),

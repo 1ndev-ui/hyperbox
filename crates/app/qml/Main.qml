@@ -6,7 +6,12 @@ import Hyperbox.Ui
 Window {
     id: window
 
-    flags: chrome.active ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
+    // Where the app draws the window buttons (Windows), the flags name them: Qt's Alt+Space system
+    // menu greys Minimize and Maximize for a window whose flags do not.
+    flags: !chrome.active ? Qt.Window
+        : Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+            | (chrome.appButtons ? Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint
+                | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint : 0)
     width: 1280
     height: 800
     // Shown when the desktop's appearance is applied, so the first frame is already in the System
@@ -1077,6 +1082,30 @@ Window {
         content: window.contentItem
         active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
     }
+
+    // Windows: the window buttons, drawn by the app at the window's top-right corner over the
+    // header there, which keeps their room (WindowFrame).
+    WindowButtons {
+        id: windowButtons
+        z: 1000
+        window: window
+        visible: chrome.active && chrome.appButtons
+        anchors { top: parent.top; right: parent.right }
+        // The page at the corner, which sits in an island (6 px from the window's edges) in the
+        // Islands layout, except in a narrow window.
+        readonly property Item page: window.setupShown ? setup.item
+            : window.settingsOpen ? settingsView.item
+            : window.displayingCalendar ? calendar.item : shell.item
+        inset: page?.islands ? 6 : 0
+        cornerRadius: inset > 0 ? Theme.radiusMd : 0
+        // In line with the actions of the header below: the calendar toolbar (56 px), a compact
+        // list's title row, else the reader toolbar's and the pages' 48 px row.
+        center: window.settingsOpen || window.setupShown ? inset + rowHeight / 2
+            : window.displayingCalendar ? inset + 28
+            : (shell.item?.cornerActionsCenter ?? -1) >= 0 ? shell.item.cornerActionsCenter
+            : inset + rowHeight / 2
+    }
+    Binding { target: WindowFrame; property: "buttonsRoom"; value: windowButtons.visible ? windowButtons.buttonWidth * 3 : 0 }
 
     // The one entry for every explicit quit: Ctrl Q, the app menu's Quit (macOS), the tray's
     // or the menu bar item's Quit, the Dock menu's Quit and a quit from the system (Tray's

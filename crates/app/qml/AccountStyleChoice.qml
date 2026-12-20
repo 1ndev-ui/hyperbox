@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// Settings › Appearance › Mail list › Account in the list (AccountMark README): three choice cards
+// Settings › Appearance › Mail list › Account in the list (AccountMark README): four choice cards
 // (ChoiceSurface, the theme picker's rule), each with a small list in that style, so the person sees
 // what they choose, in the list's density (Comfortable: two lines and a larger avatar, as ThreadRow
 // draws them). The preview's rows are the person's first three accounts in their own colors

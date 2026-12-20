@@ -56,7 +56,7 @@ Item {
     readonly property real reboundPeriod: 1.6
     readonly property real reboundAmplitude: 0.31
 
-    // The person uses the view: a press on it, or a scroll with the wheel, the touchpad or a reading
+    // The person uses the view: a press on it (a right press only asks for a menu), or a scroll with the wheel, the touchpad or a reading
     // key, also where the view is at its end. A touchpad's momentum does not count: it goes on after
     // the fingers lift, and can reach content that opened since.
     signal used()
@@ -398,7 +398,7 @@ Item {
         acceptedButtons: Qt.AllButtons
         onActiveChanged: {
             if (!active) return
-            root.used()
+            if (!(point.pressedButtons & Qt.RightButton)) root.used()
             root.stop()
             root.springBack()
         }

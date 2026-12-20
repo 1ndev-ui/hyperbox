@@ -23,8 +23,8 @@ Item {
     AppShell { id: shell; anchors.fill: parent }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
-    function click(item, x = item.width / 2, y = item.height / 2) {
-        input.mouseClick(item, x, y, Qt.LeftButton, Qt.NoModifier, -1)
+    function click(item, x = item.width / 2, y = item.height / 2, button = Qt.LeftButton) {
+        input.mouseClick(item, x, y, button, Qt.NoModifier, -1)
     }
     function scroll(item) { input.mouseWheel(item, 100, 40, Qt.NoButton, Qt.NoModifier, 0, -120, -1) }
     function key(value, modifiers = Qt.NoModifier) { input.keyClick(value, modifiers, -1) }
@@ -35,6 +35,13 @@ Item {
             const result = find(child, predicate)
             if (result) return result
         }
+        return null
+    }
+    // The context menu's item `id`, while the menu shows.
+    function choice(id) {
+        const menu = shell.readerActions.menu
+        for (let i = 0; menu.visible && i < menu.count; i++)
+            if (menu.itemAt(i).entry?.id === id) return menu.itemAt(i)
         return null
     }
     function card() { return find(shell, c => c.messageStackCard === true) }
@@ -95,6 +102,25 @@ Item {
             ...reopen(),
             ...staysUnread("before a star", () => first, () => { view.forceActiveFocus(); shell.toggleStar() }),
             isRead("an action reads it", () => first),
+
+            // A menu with no choice leaves the thread unread, on its message and on its row.
+            ...reopen(),
+            ...staysUnread("before a menu", () => first, () => click(card(), 100, 4, Qt.RightButton)),
+            { what: "the message's menu opens", until: () => choice("reply") !== null },
+            ...staysUnread("the message's menu is open", () => first, () => shell.readerActions.menu.close()),
+            { what: "it closes", until: () => !shell.readerActions.menu.visible, then: () => {
+                const row = view.itemAtIndex(0)
+                click(row, row.width / 2, row.height / 2, Qt.RightButton)
+            } },
+            { what: "the row's menu opens", until: () => choice("reply") !== null },
+            ...staysUnread("the row's menu is open", () => first, () => shell.readerActions.menu.close()),
+            { what: "the row's menu closes", until: () => !shell.readerActions.menu.visible },
+            ...staysUnread("after both menus", () => first, () => {
+                const row = view.itemAtIndex(0)
+                click(row, row.width / 2, row.height / 2, Qt.RightButton)
+            }),
+            { what: "the menu opens again, to take the star off", until: () => choice("unstar") !== null, then: () => click(choice("unstar")) },
+            isRead("an action from the menu reads it", () => first),
 
             // An agent shows the thread; a notification click is the person's choice.
             ...reopen(),

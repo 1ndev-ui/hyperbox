@@ -18,7 +18,7 @@ ColumnLayout {
     property alias toolbar: toolbar
     // The scrolling page, for content that depends on what is on screen (HTML mail views).
     readonly property alias flickable: scroll
-    // The person used the page: a press anywhere on it, or a scroll.
+    // The person used the page: a press anywhere on it (not a right press), or a scroll.
     signal used()
     // Pinch and Ctrl+wheel over the page ask the owner for a text zoom.
     property bool zoomable: false

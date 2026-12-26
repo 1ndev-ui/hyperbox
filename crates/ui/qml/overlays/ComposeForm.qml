@@ -407,6 +407,7 @@ T.Control {
                                  bodyEdit.implicitHeight + 32 + (quoteFold.visible ? quoteFold.height + Theme.space2 : 0),
                                  signatureLoader.item ? signatureLoader.y + signatureLoader.height + 16 : 0)
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: !bodyEdit.activeFocus
                     onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
                 }

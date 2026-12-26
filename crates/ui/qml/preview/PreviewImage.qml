@@ -94,6 +94,7 @@ FocusScope {
             sourceComponent: root.animated ? moving : still
         }
         TapHandler {
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             onDoubleTapped: eventPoint => {
                 const p = root.mapFromItem(view.contentItem, eventPoint.position)
                 if (root.zoom > 0) root.fit()

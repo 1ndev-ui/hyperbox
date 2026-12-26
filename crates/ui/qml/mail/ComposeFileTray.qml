@@ -126,6 +126,7 @@ Item {
                     }
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     acceptedButtons: Qt.RightButton
                     onTapped: point => chip.menu().popup(chip, point.position.x, point.position.y)
                 }
@@ -147,6 +148,7 @@ Item {
                 Item {
                     anchors { fill: parent; rightMargin: removeButton.visible ? removeButton.width + chip.rightPadding : 0 }
                     TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
                         acceptedButtons: Qt.LeftButton
                         onTapped: { chip.forceActiveFocus(Qt.MouseFocusReason); if (chip.previewable) tray.opened(chip.index) }
                     }

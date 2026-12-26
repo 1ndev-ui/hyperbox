@@ -114,17 +114,21 @@ Surface {
                 text: qsTr("Your hours: %1").arg(root.hours.length ? BookingKit.range(root.hoursStart, root.hoursEnd, true) : qsTr("none"))
             }
         }
-        // .fv__axis: every two hours, over the tracks (margin-left 104).
+        // .fv__axis: every two hours, over the tracks (margin-left 104). Fewer when their texts would
+        // touch, as with larger text.
         Item {
             id: axis
             Layout.fillWidth: true
             Layout.leftMargin: 104
             Layout.bottomMargin: 4
             implicitHeight: 16
+            StyleMetrics { id: widestHour; style: Theme.text.axis; text: BookingKit.clock(720 + root.from % 60, true) }
+            // The first and the last text sit inside the axis, so they are half a text nearer.
+            readonly property int step: [120, 180, 240, 360].find(m => width * m / Math.max(1, root.to - root.from) >= widestHour.advanceWidth * 1.5 + 4) ?? 720
             Repeater {
                 model: {
                     const out = []
-                    for (let m = root.from; m <= root.to; m += 120) out.push(m)
+                    for (let m = root.from; m <= root.to; m += axis.step) out.push(m)
                     return out
                 }
                 delegate: Label {

@@ -1,11 +1,13 @@
 //! The company behind a work address, for a first signature: the name and the logo its own
 //! website gives (docs/adr/0025). Only a company's domain is read, never a mail provider's, and
 //! only its home page and one icon: HTTPS, redirects inside its domain, small answers, a short
-//! time.
+//! time, and never a host of this computer or its network ([`hyperbox_net::public_host`]).
 //! Anything that fails gives nothing, and the signature starts from the name alone.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use hyperbox_net::public_host::{self, PublicResolver};
 use reqwest::{Client, Url, redirect};
 use resvg::{tiny_skia, usvg};
 
@@ -141,48 +143,63 @@ fn registrable(host: &str) -> Option<(String, String)> {
 
 /// Reads the company's website: `https://<domain>/`, then `https://www.<domain>/`.
 pub async fn look(domain: &str) -> Site {
-    let Some(client) = client(domain, true) else {
+    let Some(web) = Fetcher::new(domain, true) else {
         return Site::default();
     };
     let bases = [
         format!("https://{domain}/"),
         format!("https://www.{domain}/"),
     ];
-    tokio::time::timeout(LIMIT, look_at(&client, domain, &bases))
+    tokio::time::timeout(LIMIT, look_at(&web, domain, &bases))
         .await
         .unwrap_or_default()
 }
 
-/// rustls, a short time limit, and redirects only inside the company's own domain (`acme.com`
-/// to `www.acme.com`), never to another host's.
-pub(crate) fn client(domain: &str, https_only: bool) -> Option<Client> {
-    let domain = domain.to_owned();
-    let redirect = redirect::Policy::custom(move |attempt| {
-        let host = attempt.url().host_str().unwrap_or_default().to_owned();
-        if attempt.previous().len() >= 3 {
-            attempt.stop()
-        } else if host == domain || host.ends_with(&format!(".{domain}")) {
-            attempt.follow()
-        } else {
-            attempt.stop()
-        }
-    });
-    Client::builder()
-        .use_rustls_tls()
-        .https_only(https_only)
-        .user_agent(format!("hyperbox/{}", hyperbox_core::version()))
-        .redirect(redirect)
-        .connect_timeout(Duration::from_secs(4))
-        .timeout(LIMIT)
-        .build()
-        .ok()
+/// The client for one website or one image, whose address a page, a person or an AI answer names.
+pub(crate) struct Fetcher {
+    http: Client,
+    public: bool,
 }
 
-async fn look_at(client: &Client, domain: &str, bases: &[String]) -> Site {
+impl Fetcher {
+    /// rustls, a short time limit, and redirects only inside the domain (`acme.com` to
+    /// `www.acme.com`), never to another host's. `public`: over HTTPS and to public addresses
+    /// only; a test turns it off for its own server.
+    pub(crate) fn new(domain: &str, public: bool) -> Option<Fetcher> {
+        let domain = domain.to_owned();
+        let redirect = redirect::Policy::custom(move |attempt| {
+            let host = attempt.url().host_str().unwrap_or_default();
+            let inside = host == domain || host.ends_with(&format!(".{domain}"));
+            let allowed = !public || public_host::allowed_hop(attempt.url());
+            if attempt.previous().len() < 3 && inside && allowed {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        });
+        let mut builder = Client::builder()
+            .use_rustls_tls()
+            .https_only(public)
+            .user_agent(format!("hyperbox/{}", hyperbox_core::version()))
+            .redirect(redirect)
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(LIMIT);
+        if public {
+            // A proxy would look the name up itself, past the resolver.
+            builder = builder.dns_resolver(Arc::new(PublicResolver)).no_proxy();
+        }
+        Some(Fetcher {
+            http: builder.build().ok()?,
+            public,
+        })
+    }
+}
+
+async fn look_at(web: &Fetcher, domain: &str, bases: &[String]) -> Site {
     for base in bases {
         let Ok(url) = Url::parse(base) else { continue };
         // Only the head matters: a large page is read up to its `</head>`.
-        let Some((page, base)) = get(client, url, MAX_PAGE, true).await else {
+        let Some((page, base)) = get(web, url, MAX_PAGE, true).await else {
             continue;
         };
         let page = String::from_utf8_lossy(&page);
@@ -195,7 +212,7 @@ async fn look_at(client: &Client, domain: &str, bases: &[String]) -> Site {
             if url.scheme() != "https" && base.scheme() == "https" {
                 continue;
             }
-            if let Some((bytes, _)) = get(client, url, MAX_IMAGE_BYTES, false).await
+            if let Some((bytes, _)) = get(web, url, MAX_IMAGE_BYTES, false).await
                 && let Some(ok) = usable(bytes)
             {
                 logo = Some(ok);
@@ -204,7 +221,7 @@ async fn look_at(client: &Client, domain: &str, bases: &[String]) -> Site {
         }
         if logo.is_none()
             && let Some(url) = fallback
-            && let Some((bytes, _)) = get(client, url, MAX_IMAGE_BYTES, false).await
+            && let Some((bytes, _)) = get(web, url, MAX_IMAGE_BYTES, false).await
         {
             logo = usable(bytes);
         }
@@ -218,24 +235,23 @@ async fn look_at(client: &Client, domain: &str, bases: &[String]) -> Site {
 
 /// The answer's bytes and its address after redirects. A page (`head`) stops at its `</head>` or
 /// at `max`; an image longer than `max` is no answer.
-pub(crate) async fn get(
-    client: &Client,
-    url: Url,
-    max: usize,
-    head: bool,
-) -> Option<(Vec<u8>, Url)> {
-    fetch(client, url, max, head).await.ok()
+async fn get(web: &Fetcher, url: Url, max: usize, head: bool) -> Option<(Vec<u8>, Url)> {
+    fetch(web, url, max, head).await.ok()
 }
 
 /// As [`get`], with the reason when there is no answer, in words for the AI log (never the
 /// address: the caller names it).
 pub(crate) async fn fetch(
-    client: &Client,
+    web: &Fetcher,
     url: Url,
     max: usize,
     head: bool,
 ) -> Result<(Vec<u8>, Url), String> {
-    let mut resp = client.get(url).send().await.map_err(|e| {
+    // The resolver is never asked for a literal address.
+    if web.public && !public_host::allowed_hop(&url) {
+        return Err("the address is not a public https: address".into());
+    }
+    let mut resp = web.http.get(url).send().await.map_err(|e| {
         if e.is_redirect() {
             "it redirects to another host".to_owned()
         } else if e.is_timeout() {
@@ -631,7 +647,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_bytes(png(180, 180)))
             .mount(&server)
             .await;
-        let http = client("127.0.0.1", false).unwrap();
+        let http = Fetcher::new("127.0.0.1", false).unwrap();
         let site = look_at(&http, "acme.com", &[format!("{}/", server.uri())]).await;
         assert_eq!(site.company.as_deref(), Some("Acme"));
         assert_eq!(site.logo, Some(png(180, 180)));
@@ -651,7 +667,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_bytes(png(16, 16)))
             .mount(&server)
             .await;
-        let http = client("127.0.0.1", false).unwrap();
+        let http = Fetcher::new("127.0.0.1", false).unwrap();
         let site = look_at(&http, "acme.com", &[format!("{}/", server.uri())]).await;
         assert_eq!(site, Site::default());
     }
@@ -663,7 +679,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(500))
             .mount(&server)
             .await;
-        let http = client("127.0.0.1", false).unwrap();
+        let http = Fetcher::new("127.0.0.1", false).unwrap();
         let site = look_at(
             &http,
             "acme.com",
@@ -671,5 +687,27 @@ mod tests {
         )
         .await;
         assert_eq!(site, Site::default());
+    }
+
+    #[tokio::test]
+    async fn never_asks_a_host_on_this_computer_or_its_network() {
+        // Were the guard off, the plain HTTP server would answer a request or a TLS hello.
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let web = Fetcher::new("localhost", true).unwrap();
+        for address in [
+            format!("https://127.0.0.1:{port}/a.png"),
+            format!("https://localhost:{port}/a.png"),
+            format!("https://[::1]:{port}/a.png"),
+            format!("http://127.0.0.1:{port}/a.png"),
+            "https://169.254.169.254/latest".to_owned(),
+        ] {
+            let url = Url::parse(&address).unwrap();
+            assert!(fetch(&web, url, 1 << 10, false).await.is_err(), "{address}");
+        }
+        let asked = tokio::time::timeout(Duration::from_millis(100), server.accept()).await;
+        assert!(asked.is_err(), "no connection reached the server");
+        // A name of numbers is an address to a URL parser: `0.1` is 0.0.0.1.
+        assert_eq!(look("0.1").await, Site::default());
     }
 }

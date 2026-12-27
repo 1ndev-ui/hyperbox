@@ -1,6 +1,6 @@
 //! What a run is doing now, read from its events: a window shows it as a small line ("Searching
 //! the web", "Laying out the signature"). Two sources tell the step:
-//! - the agent's tool calls (`Event::Tool`): the web, a download, image work, other work;
+//! - the agent's tool calls (`Event::Tool`): the web, or other work;
 //! - the answer as it is written: it is JSON in the schema's key order, so the last key the
 //!   answer has reached tells what the agent writes now. Each task names its keys' steps.
 //!
@@ -12,8 +12,6 @@ use crate::Event;
 pub const THINKING: &str = "thinking";
 pub const RETRYING: &str = "retrying";
 pub const WEB: &str = "web";
-pub const DOWNLOADING: &str = "download";
-pub const EDITING_IMAGE: &str = "image";
 pub const WORKING: &str = "working";
 
 /// The tool a Claude Code answer with a schema is written through: not a step of its own.
@@ -47,7 +45,7 @@ impl Steps {
             }
             Event::Retrying { .. } => Some(RETRYING),
             Event::Tool { name, .. } if name == ANSWER_TOOL => None,
-            Event::Tool { name, detail } => Some(tool_step(name, detail)),
+            Event::Tool { name, .. } => Some(tool_step(name)),
             // After a tool, the agent thinks again until it calls the next one or writes.
             Event::ToolDone { .. } => Some(THINKING),
             Event::Delta(piece) => {
@@ -84,38 +82,11 @@ impl Steps {
     }
 }
 
-/// The step a tool call is: by the tool's name, and for a shell command by its programs.
-fn tool_step(name: &str, detail: &str) -> &'static str {
+/// The step a tool call is, by the tool's name.
+fn tool_step(name: &str) -> &'static str {
     let name = name.to_ascii_lowercase();
     if name.contains("web") || name.contains("fetch") || name.contains("search") {
         return WEB;
-    }
-    if name == "bash" || name == "shell" {
-        let words: Vec<&str> = detail
-            .split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|')
-            .filter(|w| !w.is_empty())
-            .collect();
-        let has = |programs: &[&str]| {
-            words
-                .iter()
-                .any(|w| programs.contains(&w.rsplit('/').next().unwrap_or(w)))
-        };
-        if has(&[
-            "magick",
-            "convert",
-            "rsvg-convert",
-            "inkscape",
-            "vips",
-            "ffmpeg",
-            "sips",
-            "pngquant",
-            "optipng",
-        ]) {
-            return EDITING_IMAGE;
-        }
-        if has(&["curl", "wget"]) {
-            return DOWNLOADING;
-        }
     }
     WORKING
 }
@@ -168,18 +139,7 @@ mod tests {
             detail: detail.into(),
         };
         assert_eq!(s.on(&tool("WebSearch", "yahoo logo svg")), Some(WEB));
-        assert_eq!(
-            s.on(&tool("Bash", "curl -sL https://example.com/y.svg -o y.svg")),
-            Some(DOWNLOADING)
-        );
-        assert_eq!(
-            s.on(&tool(
-                "Bash",
-                "cd /tmp && /usr/bin/magick y.svg -resize 96x96 y.png"
-            )),
-            Some(EDITING_IMAGE)
-        );
-        assert_eq!(s.on(&tool("Bash", "ls -la")), Some(WORKING));
+        assert_eq!(s.on(&tool("Tool", "plan")), Some(WORKING));
         assert_eq!(s.on(&tool(ANSWER_TOOL, "")), None, "the answer is no step");
         assert_eq!(
             s.on(&Event::ToolDone {

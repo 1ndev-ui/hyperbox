@@ -220,12 +220,12 @@ pub(crate) fn image_runtime() -> &'static tokio::runtime::Runtime {
 
 /// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, at
 /// most 5 redirects, 15 s), capped at 8 MiB. Only https, and only to public addresses
-/// ([`crate::public_host`]): an `http:` URL is asked over `https:`. The URL never reaches the
+/// ([`hyperbox_net::public_host`]): an `http:` URL is asked over `https:`. The URL never reaches the
 /// log.
 pub(crate) async fn remote_image(url: &str) -> Option<Vec<u8>> {
     use std::sync::{Arc, OnceLock};
 
-    use crate::public_host::{PublicResolver, allowed_hop, image_url};
+    use hyperbox_net::public_host::{PublicResolver, allowed_hop, image_url};
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()

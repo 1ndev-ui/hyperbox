@@ -20,8 +20,6 @@ QtObject {
         switch (step) {
         case "thinking": return qsTr("%1 is thinking").arg(backend)
         case "web": return qsTr("Searching the web")
-        case "download": return qsTr("Downloading a file")
-        case "image": return qsTr("Editing an image")
         case "working": return qsTr("%1 is working").arg(backend)
         case "retrying": return qsTr("The provider is busy. Trying again")
         }

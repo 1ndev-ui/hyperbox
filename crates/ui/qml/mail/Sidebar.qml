@@ -238,7 +238,8 @@ T.Pane {
                 Layout.fillWidth: true
                 opacity: root.headerReveal
                 style: Theme.text.caption
-                color: root.account?.health ? Theme.danger : Theme.fgSubtle
+                // A sync that goes on is no problem.
+                color: root.account?.health && root.account.health !== "syncing" ? Theme.danger : Theme.fgSubtle
                 elide: Text.ElideRight
                 text: root.account ? (root.account.health ? root.account.healthText : root.account.address ?? "")
                     : root.accounts.map(a => a.name).join(", ")

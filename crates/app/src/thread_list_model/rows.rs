@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use cxx_qt_lib::{QString, QVariant};
-use hyperbox_core::contract::model::{AccountId, ThreadId, ThreadRow};
+use hyperbox_core::contract::model::{AccountId, Address, ThreadId, ThreadRow};
 
 use super::selection;
 use crate::service::Service;
@@ -131,8 +131,29 @@ pub(super) struct Row {
     pub(super) no_reply: bool,
 }
 
-/// The rows of `threads`: the name each shows is its newest sender who is not the Account
-/// itself, else "You".
+/// The name and the address that a row shows: its newest sender who is not the Account itself
+/// (`own`), else "You". A message without a sender counts only when no other has one.
+fn shown_sender(senders: &[Address], own: Option<&str>) -> (String, String) {
+    let mut shown: Vec<&Address> = senders
+        .iter()
+        .filter(|a| !view::display_name(a).is_empty())
+        .collect();
+    if shown.is_empty() {
+        shown = senders.iter().collect();
+    }
+    let sender = shown
+        .iter()
+        .find(|a| own.is_none_or(|own| !a.email.eq_ignore_ascii_case(own)));
+    (
+        sender.map_or_else(|| "You".to_string(), |a| view::display_name(a)),
+        sender
+            .or(shown.first())
+            .map(|a| a.email.clone())
+            .unwrap_or_default(),
+    )
+}
+
+/// The rows of `threads`, each with its `shown_sender`.
 pub(super) fn rows(s: &Service, threads: Vec<ThreadRow>) -> Vec<Row> {
     let accounts: HashMap<AccountId, (String, u8)> = s
         .accounts()
@@ -145,15 +166,7 @@ pub(super) fn rows(s: &Service, threads: Vec<ThreadRow>) -> Vec<Row> {
             let (own, tone) = accounts
                 .get(&thread.account)
                 .map_or((None, 1), |(address, tone)| (Some(address.as_str()), *tone));
-            let sender = thread
-                .senders
-                .iter()
-                .find(|a| own.is_none_or(|own| !a.email.eq_ignore_ascii_case(own)));
-            let from = sender.map_or_else(|| "You".to_string(), view::display_name);
-            let sender_email = sender
-                .or_else(|| thread.senders.first())
-                .map(|a| a.email.clone())
-                .unwrap_or_default();
+            let (from, sender_email) = shown_sender(&thread.senders, own);
             Row {
                 server: false,
                 thread,
@@ -273,6 +286,27 @@ pub(super) fn edits(old: &[ThreadId], new: &[ThreadId]) -> Vec<Edit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message can come without a sender (a draft that another device made, a broken header).
+    #[test]
+    fn a_message_without_a_sender_does_not_hide_the_others() {
+        let address = |name: Option<&str>, email: &str| Address {
+            name: name.map(Into::into),
+            email: email.into(),
+        };
+        let blank = address(None, "");
+        let own = address(Some("Alex"), "me@example.com");
+        let sam = address(Some("Sam"), "sam@example.org");
+        let shown = |senders: &[&Address]| {
+            let senders: Vec<Address> = senders.iter().map(|a| (*a).clone()).collect();
+            shown_sender(&senders, Some("me@example.com"))
+        };
+        let pair = |from: &str, email: &str| (from.to_string(), email.to_string());
+        assert_eq!(shown(&[&blank, &sam]), pair("Sam", "sam@example.org"));
+        assert_eq!(shown(&[&blank, &own]), pair("You", "me@example.com"));
+        assert_eq!(shown(&[&own, &sam]), pair("Sam", "sam@example.org"));
+        assert_eq!(shown(&[&blank]), pair("", ""));
+    }
 
     fn ids(v: &[i64]) -> Vec<ThreadId> {
         v.iter().map(|&i| ThreadId(i)).collect()

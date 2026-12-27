@@ -405,7 +405,7 @@ exit 0
 }
 
 #[tokio::test]
-async fn run_with_workspace_uses_workspace_profile_blocking_mcp_only() {
+async fn run_with_workspace_has_no_tools_either() {
     let fake = Fake::new();
     let home = fake.root.path().join("home");
     let ws = fake.root.path().join("ws");
@@ -445,20 +445,25 @@ async fn run_with_workspace_uses_workspace_profile_blocking_mcp_only() {
             "--disable-telemetry",
             "--include-default-customizations=false",
             "--cli_dir_name",
-            "hyperbox-workspace",
+            "hyperbox-isolated",
+            "--agent",
+            "hyperbox-text",
         ]
     );
-    let settings_path = home.join(".gemini/antigravity-cli/hyperbox-workspace/settings.json");
+    let settings_path = home.join(".gemini/antigravity-cli/hyperbox-isolated/settings.json");
     let settings: Value =
         serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
-    assert_eq!(settings["permissions"]["deny"], json!(["mcp(*)"]));
-    assert!(settings.get("allowNonWorkspaceAccess").is_none());
-
-    let canonical_ws = std::fs::canonicalize(&ws).unwrap();
-    let canonical_cwd = std::fs::canonicalize(fake.read("cwd").trim()).unwrap();
-    assert_eq!(canonical_cwd, canonical_ws);
+    let deny = settings["permissions"]["deny"].as_array().unwrap();
+    for rule in ["command(*)", "read_file(*)", "write_file(*)", "mcp(*)"] {
+        assert!(deny.contains(&json!(rule)), "missing {rule} in {settings}");
+    }
+    assert_eq!(settings["allowNonWorkspaceAccess"], json!(false));
+    assert!(
+        fake.read("cwd").contains("agy-run-"),
+        "the folder with the agent that has no tools"
+    );
     let perm: Value = serde_json::from_str(&fake.read("perm")).unwrap();
-    assert_eq!(perm["result"]["outcome"]["optionId"], "allow");
+    assert_eq!(perm["result"]["outcome"]["optionId"], "reject");
 }
 
 #[tokio::test]

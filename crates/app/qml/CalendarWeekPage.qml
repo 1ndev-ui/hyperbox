@@ -751,6 +751,8 @@ FocusScope {
                                     : {id: "remove", label: qsTr("Remove from my calendar"), icon: "trash", danger: true})
         return actions
     }
+    // The delete key of a Mac laptop sends Backspace.
+    function isDeleteKey(event) { return event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace }
     function invokeEventAction(action, anchor, point, occurrence) {
         if (!occurrence || creating || editing || actionPanel.item?.visible) return
         if (action === "open") { showDetails(anchor, occurrence, point); return }
@@ -964,7 +966,7 @@ FocusScope {
             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
                 root.showMenu(entry, occurrence)
                 event.accepted = true
-            } else if (event.key === Qt.Key_Delete && occurrence.editable) {
+            } else if (root.isDeleteKey(event) && occurrence.editable) {
                 root.invokeEventAction("delete", entry, null, occurrence)
                 event.accepted = true
             }

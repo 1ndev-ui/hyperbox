@@ -471,7 +471,8 @@ fn base64(data: &[u8]) -> std::result::Result<Vec<u8>, String> {
     let footer = joined_base64(rest[padding..].trim_ascii(), &mut bytes);
     let lost_line = |line: &[u8]| {
         let line = line.trim_ascii();
-        line.len() >= MIN_LOST_LINE && line.iter().all(|&b| is_base64(b))
+        line.iter().all(|&b| is_base64(b) || b == b'=')
+            && line.iter().filter(|&&b| b != b'=').count() >= MIN_LOST_LINE
     };
     if footer.len() > MAX_FOOTER || footer.split(|&b| b == b'\n').any(lost_line) {
         return Err("data after the end of the base64".into());
@@ -480,8 +481,8 @@ fn base64(data: &[u8]) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// Some programs join parts that each have their own padding. Adds the bytes of those that follow
-/// the first, and returns the text after the last one. A part without padding counts when it ends
-/// the text: a word of a footer can look like base64 too.
+/// the first, and returns the text after the last one. A line without padding counts when a line
+/// with padding or the end of the text follows: a word of a footer can look like base64 too.
 fn joined_base64<'a>(mut text: &'a [u8], bytes: &mut Vec<u8>) -> &'a [u8] {
     let (mut rest, mut unpadded) = (text, Vec::new());
     while !rest.is_empty() {
@@ -490,7 +491,7 @@ fn joined_base64<'a>(mut text: &'a [u8], bytes: &mut Vec<u8>) -> &'a [u8] {
         rest = rest[end..].trim_ascii_start();
         let Some(part) = base64_line(line) else { break };
         unpadded.extend(part);
-        if line.ends_with(b"=") || rest.is_empty() {
+        if line.contains(&b'=') || rest.is_empty() {
             bytes.append(&mut unpadded);
             text = rest;
         }
@@ -660,6 +661,10 @@ mod tests {
                 "aGVsbG8=aGVsbG8=\r\n\r\nSent through the list\r\n",
                 "hellohello",
             ),
+            (
+                "aGVsbG8=aGVsbG8=aGVsbG8h\r\nFor you only.\r\n",
+                "hellohellohello!",
+            ),
             ("aGVsbG8=\r\nConfidential\r\nFor you only.\r\n", "hello"),
         ] {
             assert_eq!(
@@ -681,5 +686,11 @@ mod tests {
         // A line of 75 characters, as no encoder with padding writes it.
         let odd = with(&format!("{}\r\n", "A".repeat(75)), 1);
         assert!(decode(&ContentEncoding::Base64, odd).is_err());
+        // Padding at a place where no encoder puts it.
+        let padded = with(&format!("{}=\r\n", "A".repeat(74)), 1);
+        assert!(decode(&ContentEncoding::Base64, padded).is_err());
+        // A line of signs is part of a footer.
+        let signs = with(&format!("{}\r\nFor you only.\r\n", "=".repeat(70)), 1);
+        assert_eq!(decode(&ContentEncoding::Base64, signs).unwrap(), b"hello");
     }
 }

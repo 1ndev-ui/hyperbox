@@ -44,6 +44,11 @@ AppFrame {
     property bool matchHtmlMail: true
     // Settings › Compose › Default reply: R and the main reply buttons reply to all.
     property bool defaultReplyAll: false
+    // Settings › General › Mark as read: open | seconds | manual.
+    property string markRead: "open"
+    // How long a thread shows before it is marked read (ms); -1: only the person marks it. "open"
+    // waits a moment too, so a thread passed with J or K stays unread.
+    readonly property int readDelay: markRead === "manual" ? -1 : Number(markRead) * 1000 || 600
     // Settings › Advanced › Text editor (Main's `advancedSettings`), for the composers.
     property QtObject editorSettings: null
     signal editorSettingsRequested()
@@ -368,17 +373,17 @@ AppFrame {
     // The read delay counts from when the thread's content shows: a thread that loads for longer
     // than the delay is read after it shows, not never.
     function readSoon() {
-        if (readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) markRead.restart()
-        else markRead.stop()
+        if (readDelay >= 0 && readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) readTimer.restart()
+        else readTimer.stop()
     }
     Timer {
-        id: markRead
-        interval: 600
-        onTriggered: if (root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
+        id: readTimer
+        interval: Math.max(0, root.readDelay)
+        onTriggered: if (root.readDelay >= 0 && root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
     }
     // The person set the thread's read state: using it does not change that.
     function stopAutoRead(thread) {
-        markRead.stop()
+        readTimer.stop()
         if (thread === currentThread) chosenThread = thread
     }
 

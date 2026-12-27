@@ -15,6 +15,7 @@
     "show_in": ["dock_and_menu_bar", "dock", "menu_bar"],
     "check_updates": "bool",
     "install_updates": "bool",
+    "mark_read": ["open", "2", "5", "10", "30", "manual"],
     "mode": ["system", "dark", "light"],
     "theme": ["hyperbox", "desktop", "stock", "custom"],
     "theme_light": "bool",

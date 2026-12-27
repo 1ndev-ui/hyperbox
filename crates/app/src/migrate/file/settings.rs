@@ -85,6 +85,10 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("compose/sheetFormatBar", Bool),
     ("compose/replyFormatBar", Bool),
     ("compose/spelling", Text),
+    (
+        "reading/markRead",
+        Choice(&["open", "2", "5", "10", "30", "manual"]),
+    ),
     ("advanced/preparedPages", Number(&[0, 1, 2, 3, 4, 5])),
     ("advanced/searchOnServer", Bool),
     ("advanced/editorEveryMessage", Bool),

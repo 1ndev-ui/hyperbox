@@ -1,10 +1,13 @@
 #include "clipboard_file.h"
 
+#include <future>
+#include <memory>
 #include <optional>
 #include <thread>
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaObject>
@@ -12,12 +15,10 @@
 #include <QtCore/QMimeDatabase>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
-#include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThreadPool>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
-#include <QtCore/QWaitCondition>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
@@ -53,15 +54,14 @@ void hyperbox_app_copy_file(const QString &path, bool image)
 
 namespace {
 
-// The pasted pictures: their folder, and the files that the workers still write. A worker drops its
-// picture when the file is there. The pool is last: when the process ends it waits for its workers,
-// before the rest goes.
+// The pasted pictures: their folder, and by path the files that the workers still write. A worker
+// drops its picture and its entry when the file is there. The pool is last: when the process ends it
+// waits for its workers, before the rest goes.
 struct Pastes
 {
     std::optional<QTemporaryDir> folder;
     QMutex lock;
-    QSet<QString> writing;
-    QWaitCondition written;
+    QHash<QString, std::shared_future<void>> writes;
     QThreadPool workers;
 };
 Pastes &pastes()
@@ -74,10 +74,14 @@ Pastes &pastes()
 
 void hyperbox_app_finish_paste(const QString &path)
 {
-    Pastes &all = pastes();
-    const QMutexLocker lock(&all.lock);
-    while (all.writing.contains(path))
-        all.written.wait(&all.lock);
+    // A copy: nothing waits for this thread when the process ends, and `pastes` can go before it.
+    std::shared_future<void> write;
+    {
+        const QMutexLocker lock(&pastes().lock);
+        write = pastes().writes.value(path);
+    }
+    if (write.valid())
+        write.wait();
 }
 
 QString hyperbox_app_clipboard_attachments()
@@ -120,17 +124,20 @@ QString hyperbox_app_clipboard_attachments()
         // On a worker: a large picture takes most of a second. The file gets its name when it is
         // whole, so nothing reads half of it.
         Pastes &all = pastes();
+        const auto written = std::make_shared<std::promise<void>>();
         {
             const QMutexLocker lock(&all.lock);
-            all.writing.insert(path);
+            all.writes.insert(path, written->get_future().share());
         }
-        all.workers.start([&all, image, path] {
+        all.workers.start([&all, written, image, path] {
             const QString part = path + QStringLiteral(".part");
             if (image.save(part, "PNG"))
                 QFile::rename(part, path);
-            const QMutexLocker lock(&all.lock);
-            all.writing.remove(path);
-            all.written.wakeAll();
+            {
+                const QMutexLocker lock(&all.lock);
+                all.writes.remove(path);
+            }
+            written->set_value();
         });
         localFiles.append(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
     }

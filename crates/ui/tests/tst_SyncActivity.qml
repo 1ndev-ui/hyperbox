@@ -32,6 +32,10 @@ Item {
         timeout: 4500
         steps: [
             { what: "the status is laid out", until: () => status.width > 0, then: () => {
+                // The activities change with each folder that the person opens: a closed panel makes no rows of them.
+                check(!shows("Personal"), "a closed panel holds no rows")
+                status.activities = [{ name: "Personal", tone: 2, detail: "Checking for new mail" }]
+                check(!shows("Personal"), "a closed panel makes no rows for a change")
                 search.forceActiveFocus(Qt.TabFocusReason)
                 point(status)
             }},
@@ -46,8 +50,11 @@ Item {
                 check(status.panel.opened && shows("28 messages downloaded"), "pointer can enter the panel and read live progress")
                 point(search)
             }},
-            { what: "the pointer leaves: the panel closes", until: () => !status.panel.visible, then: () => status.forceActiveFocus(Qt.TabFocusReason) },
-            { what: "keyboard focus opens the panel", until: () => status.panel.opened, then: () => input.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
+            { what: "the pointer leaves: the panel closes", until: () => !status.panel.visible, then: () => {
+                check(!shows("Personal"), "the rows go when the panel has closed")
+                status.forceActiveFocus(Qt.TabFocusReason)
+            }},
+            { what: "keyboard focus opens the panel", until: () => status.panel.opened && shows("28 messages downloaded"), then: () => input.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
             { what: "Escape closes the panel", until: () => !status.panel.visible, then: () => {
                 check(status.activeFocus, "Escape leaves keyboard focus on its trigger")
                 input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)

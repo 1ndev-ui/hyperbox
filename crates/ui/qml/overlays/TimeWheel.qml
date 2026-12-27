@@ -332,6 +332,7 @@ T.Popup {
         }
         // A click on the band keeps the time; on another row the drum turns to it.
         TapHandler {
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: point => {
                 const off = Math.asin(Math.max(-1, Math.min(1, (point.position.y - card.height / 2) / control.drumRadius)))
                 const i = control.clampIndex(Math.round(control.position + off / control.step))

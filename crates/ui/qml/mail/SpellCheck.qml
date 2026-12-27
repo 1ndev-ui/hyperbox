@@ -255,6 +255,7 @@ Item {
     // A right click on a misspelled word; elsewhere it does what it did before.
     TapHandler {
         acceptedButtons: Qt.RightButton
+        gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: point => root.openAt(root.editor.positionAt(point.position.x, point.position.y), { x: point.position.x, y: point.position.y })
     }
     Shortcut {

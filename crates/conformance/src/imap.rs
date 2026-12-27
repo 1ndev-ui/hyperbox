@@ -103,6 +103,10 @@ pub struct Server {
     /// STATUS adds HIGHESTMODSEQ unasked, even without CONDSTORE (a server that does not
     /// match its CAPABILITY).
     pub status_modseq: bool,
+    /// The server reports HIGHESTMODSEQ on EXAMINE without advertising CONDSTORE.
+    pub examine_modseq: bool,
+    /// The tagged reply to a FETCH with CHANGEDSINCE, if the server refuses it.
+    pub reject_changed_since: Option<&'static str>,
     /// STATUS answers these UIDNEXT and MESSAGES for a mailbox, whatever it holds (a server
     /// that answers STATUS from a stale cache).
     pub stale_status: Vec<(String, u32, usize)>,
@@ -268,6 +272,8 @@ impl FakeImap {
             list_literals: false,
             status_partial: false,
             status_modseq: false,
+            examine_modseq: false,
+            reject_changed_since: None,
             garbled_fetches: 0,
             message_id_fetch_no: false,
             stale_status: Vec::new(),
@@ -707,7 +713,7 @@ fn handle(server: &mut Server, conn: &mut Conn, tag: &str, args: &[Tok]) -> (Str
                     out += &format!("* {} EXISTS\r\n", m.messages.len());
                     out += &format!("* OK [UIDVALIDITY {}] valid\r\n", m.uidvalidity);
                     out += &format!("* OK [UIDNEXT {}] next\r\n", m.uidnext);
-                    if condstore {
+                    if condstore || server.examine_modseq {
                         out += &format!("* OK [HIGHESTMODSEQ {}] modseq\r\n", highest.unwrap());
                     }
                     conn.selected = Some(path);
@@ -905,6 +911,11 @@ fn fetch(server: &mut Server, conn: &Conn, tag: &str, args: &[Tok]) -> String {
                 _ => {}
             }
         }
+    }
+    if changed_since.is_some()
+        && let Some(reply) = server.reject_changed_since
+    {
+        return format!("{tag} {reply}\r\n");
     }
     let id_header_only = items
         .iter()

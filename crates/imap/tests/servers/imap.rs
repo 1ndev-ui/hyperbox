@@ -259,8 +259,7 @@ async fn one_message_id_is_one_message_across_mailboxes() {
     assert_eq!(moved[0].folders, ["Archive"]);
 }
 
-async fn later_sync_finds_flags_deletes_and_new_mail(capabilities: &[&str]) -> Vec<String> {
-    let world = World::new(capabilities).await;
+async fn later_sync_finds_flags_deletes_and_new_mail(world: World) -> Vec<String> {
     let (one, two) = {
         let mut s = world.imap.lock();
         let one = s.append(
@@ -322,7 +321,7 @@ async fn later_sync_finds_flags_deletes_and_new_mail(capabilities: &[&str]) -> V
 
 #[tokio::test]
 async fn later_sync_without_condstore_diffs_uids_and_flags() {
-    let fetches = later_sync_finds_flags_deletes_and_new_mail(PLAIN).await;
+    let fetches = later_sync_finds_flags_deletes_and_new_mail(World::new(PLAIN).await).await;
     assert!(
         fetches.iter().all(|f| !f.contains("CHANGEDSINCE")),
         "{fetches:?}"
@@ -335,8 +334,64 @@ async fn later_sync_without_condstore_diffs_uids_and_flags() {
 }
 
 #[tokio::test]
+async fn later_sync_ignores_an_unsolicited_modseq_without_condstore() {
+    let world = World::new(PLAIN).await;
+    world.imap.lock().examine_modseq = true;
+    let fetches = later_sync_finds_flags_deletes_and_new_mail(world).await;
+    assert!(
+        fetches.iter().all(|f| !f.contains("CHANGEDSINCE")),
+        "{fetches:?}"
+    );
+}
+
+#[tokio::test]
+async fn later_sync_diffs_flags_when_the_server_refuses_changed_since() {
+    for (capabilities, reply) in [
+        (CONDSTORE, "BAD unsupported modifier"),
+        (QRESYNC, "NO not supported"),
+    ] {
+        let world = World::new(capabilities).await;
+        world.imap.lock().reject_changed_since = Some(reply);
+        let fetches = later_sync_finds_flags_deletes_and_new_mail(world).await;
+        let mut commands = fetches.iter();
+        assert!(commands.any(|f| f.contains("CHANGEDSINCE")), "{fetches:?}");
+        assert!(
+            commands.any(|f| f == "UID FETCH 1:* (UID FLAGS)"),
+            "{fetches:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn later_sync_does_not_retry_a_busy_server_with_a_full_listing() {
+    let world = World::new(CONDSTORE).await;
+    world.imap.lock().append(
+        "INBOX",
+        &message("1@example.com", "one"),
+        "01-Nov-2026 10:00:00 +0000",
+        &[],
+    );
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+    {
+        let mut server = world.imap.lock();
+        server.set_flags("INBOX", 1, &["\\Seen"]);
+        server.reject_changed_since = Some("NO [UNAVAILABLE] busy");
+    }
+    assert!(matches!(
+        source.sync(Some(&cursor), 10).await,
+        Err(Error::Server { .. })
+    ));
+    let fetches = world.imap.lock().logged("UID FETCH");
+    assert!(
+        fetches.last().unwrap().contains("CHANGEDSINCE"),
+        "{fetches:?}"
+    );
+}
+
+#[tokio::test]
 async fn later_sync_with_condstore_asks_for_changes_only() {
-    let fetches = later_sync_finds_flags_deletes_and_new_mail(CONDSTORE).await;
+    let fetches = later_sync_finds_flags_deletes_and_new_mail(World::new(CONDSTORE).await).await;
     assert!(
         fetches
             .iter()
@@ -352,7 +407,7 @@ async fn later_sync_with_condstore_asks_for_changes_only() {
 
 #[tokio::test]
 async fn later_sync_with_qresync_uses_vanished() {
-    let fetches = later_sync_finds_flags_deletes_and_new_mail(QRESYNC).await;
+    let fetches = later_sync_finds_flags_deletes_and_new_mail(World::new(QRESYNC).await).await;
     assert!(
         fetches.iter().any(|f| f.contains("VANISHED")),
         "{fetches:?}"

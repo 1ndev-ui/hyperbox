@@ -75,7 +75,7 @@ T.Button {
         implicitHeight: implicitWidth
         radius: control.size === "sm" ? Theme.radiusSm : Theme.radiusMd
         color: !control.enabled ? "transparent" : control.showActive ? control.pressedFill : control.showHover ? control.hoverFill
-             : control.active ? (control.onNav ? Theme.navSelected : Theme.surfaceSelected) : "transparent"
+             : control.active ? (control.onCard ? Theme.surfaceCardPressed : control.onNav ? Theme.navSelected : Theme.surfaceSelected) : "transparent"
         StateFade on color { instant: () => control.showHover || control.showActive }
 
         FocusRing {

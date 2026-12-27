@@ -1,5 +1,4 @@
-//! Browser sign-in, for every OAuth issuer (Google in module `gmail`, Microsoft in module
-//! `microsoft`):
+//! Browser sign-in, for every OAuth issuer (modules `gmail`, `microsoft` and `fastmail`):
 //!
 //! - One sign-in waits at a time ([`BrowserSignIn`]): until the person cancels, a newer sign-in
 //!   replaces it, or the timeout. A cancel counts until the save starts; a save that fails takes
@@ -22,14 +21,16 @@ use hyperbox_auth::{
     MICROSOFT_CLIENT_ID_VAR, OAuth, SecretKind, Secrets, SignInFailure, Tokens, grants,
     refusal_code,
 };
-use hyperbox_backends::{ClientUnavailable, signs_in_with_google, signs_in_with_microsoft};
+use hyperbox_backends::{
+    ClientUnavailable, signs_in_with_fastmail, signs_in_with_google, signs_in_with_microsoft,
+};
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{Account, AccountId, Issuer, MailBackend};
 use hyperbox_sync::DEFAULT_POLL;
 use tokio::sync::oneshot;
 
-use super::Service;
 use super::microsoft::SignedIn;
+use super::{Service, fastmail};
 
 /// How long a sign-in waits for the browser to come back. Google's pages for an app in Testing
 /// add a warning step, so the person gets time to read it.
@@ -44,7 +45,8 @@ pub fn done_text(account: &Account, again: bool) -> String {
     }
 }
 
-/// The browser sign-in of the service, and a Microsoft sign-in that waits for "Add account".
+/// The browser sign-in of the service, and a Microsoft or Fastmail sign-in that waits for "Add
+/// account".
 pub(super) struct BrowserSignIn {
     timeout: Duration,
     /// The sign-in that waits now: its number and the sender that cancels it.
@@ -52,6 +54,10 @@ pub(super) struct BrowserSignIn {
     next_sign_in: Mutex<u64>,
     /// A Microsoft sign-in that ended in the browser; the person has not added it yet.
     pub(super) signed_in: Mutex<Option<SignedIn>>,
+    /// The same for Fastmail.
+    pub(super) fastmail: Mutex<Option<fastmail::SignedIn>>,
+    /// The Fastmail client of the last sign-in in this run; empty when that one did not end.
+    pub(super) fastmail_client: Mutex<Option<serde_json::Value>>,
     /// When the issuer ends an Account's grant, as its last sign-in said
     /// (`refresh_token_expires_in`: Google's grants of an app in Testing).
     grant_ends: Mutex<HashMap<AccountId, SystemTime>>,
@@ -69,6 +75,8 @@ impl BrowserSignIn {
             waiting: Mutex::default(),
             next_sign_in: Mutex::default(),
             signed_in: Mutex::default(),
+            fastmail: Mutex::default(),
+            fastmail_client: Mutex::default(),
             grant_ends: Mutex::default(),
         }
     }
@@ -90,7 +98,7 @@ impl BrowserSignIn {
     }
 
     /// Makes this sign-in the one that waits; a sign-in that waited before ends as replaced,
-    /// and a Microsoft sign-in that waited for "Add account" is dropped.
+    /// and a Microsoft or Fastmail sign-in that waited for "Add account" is dropped.
     pub(super) fn begin(&self) -> Ticket<'_> {
         let number = {
             let mut next = lock(&self.next_sign_in);
@@ -100,6 +108,7 @@ impl BrowserSignIn {
         let (cancel, cancelled) = oneshot::channel();
         *lock(&self.waiting) = Some((number, cancel));
         lock(&self.signed_in).take();
+        lock(&self.fastmail).take();
         Ticket {
             sign_in: self,
             number,
@@ -376,13 +385,15 @@ pub fn browser_issuer(account: &Account) -> Option<Issuer> {
         Some(Issuer::Google)
     } else if signs_in_with_microsoft(account) {
         Some(Issuer::Microsoft)
+    } else if signs_in_with_fastmail(account) {
+        Some(Issuer::Fastmail)
     } else {
         None
     }
 }
 
 impl Service {
-    /// Signs an OAuth Account (Google or Microsoft) in again, after its issuer ended its
+    /// Signs an OAuth Account (Google, Microsoft or Fastmail) in again, after its issuer ended its
     /// grant: the new grant must be for the same address. The new refresh token goes to the
     /// keyring and the loop resumes. Cancel works as for [`Service::add_gmail_account`].
     pub fn reconnect(
@@ -405,6 +416,7 @@ impl Service {
             // The sign-in checks the address, so the browser page can say when it is another
             // account.
             let expected = Some(account.address.as_str());
+            let mut client = None;
             let (oauth, grant, _) = match issuer {
                 Issuer::Google => {
                     let gmail_api = account.mail.backend == MailBackend::GmailRest;
@@ -417,18 +429,24 @@ impl Service {
                         .guard(self.microsoft_sign_in(expected, None, browser))
                         .await?
                 }
-                // `browser_issuer` gives no Fastmail yet: its sign-in waits for its artboard.
+                // Fastmail can have dropped this device's client, so a new one signs in.
                 Issuer::Fastmail => {
-                    return Err(SignInError::Failed(Error::Invalid(
-                        "Hyperbox cannot sign in to Fastmail in the browser yet.".into(),
-                    )));
+                    let new = serde_json::json!({});
+                    let (oauth, grant, address, registered) = ticket
+                        .guard(self.fastmail_sign_in(new, expected, expected, browser))
+                        .await?;
+                    client = Some(registered);
+                    (oauth, grant, address)
                 }
             };
             let _changing = self.account_changes.lock().await;
-            let account = self
+            let mut account = self
                 .account(id)
                 .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
             ticket.commit()?;
+            if let Some(client) = client {
+                account.mail.discovered = client;
+            }
             self.reconnected(account, &secrets, oauth, grant).await
         }
     }
@@ -449,6 +467,10 @@ impl Service {
             .store(id, SecretKind::RefreshToken, grant.refresh_token())
             .await
             .map_err(SignInError::Keyring)?;
+        // A Fastmail sign-in has a new client, and only that client can use the new grant.
+        if self.account(id).as_ref() != Some(&account) {
+            self.save_accounts(vec![account.clone()]).await?;
+        }
         if oauth.profile().issuer == IssuerId::Google {
             self.forget_other_clients(id, secrets.as_ref(), oauth.client_id())
                 .await;

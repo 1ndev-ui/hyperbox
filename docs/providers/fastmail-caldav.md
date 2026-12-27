@@ -9,7 +9,7 @@
   - Proxy hosts accept any port: `imaps-proxy` and `smtps-proxy`.
   - The username is the full address. `#`, `/` or `=` can replace `@` for clients that cannot handle `@`.
   - The Basic plan has **no** IMAP, SMTP or DAV access. Setup must show a clear error for this case.
-- **Auth:** the normal password never works. The user must make an **app password**, which has scopes, including one that covers all DAV services. JMAP takes API tokens or OAuth.
+- **Auth:** the normal password never works. The user must make an **app password**, which has scopes, including one that covers all DAV services. JMAP takes API tokens or OAuth, never an app password.
 - **OAuth for third-party desktop clients** ([fastmail.com/dev](https://www.fastmail.com/dev/)):
   - Native clients do **not** need manual registration. They use a loopback redirect or a private-use URI scheme.
   - Only public (web) redirect URIs need registration, by email to partnerships@fastmailteam.com.
@@ -17,6 +17,7 @@
     - open dynamic client registration, with redirects limited to loopback or private-use schemes;
     - discovery of the auth server through autoconfig, Protected Resource Metadata, or an `openid-configuration` hint in the OAUTHBEARER response;
     - standard scopes: `urn:ietf:params:oauth:scope:mail`, `:calendars` and `:contacts`.
+  - The mail scope opens JMAP too ([its resource metadata](https://api.fastmail.com/.well-known/oauth-protected-resource/jmap/session)). The registration endpoint refuses the `urn:ietf:params:jmap:*` scopes as `invalid_client_metadata` (checked 2026-12-27).
   - Hyperbox can use one generic OAuth code path for Fastmail now, and for other servers when they adopt the draft.
 - **JMAP mail** (RFC 8620/8621):
   - Session: `https://api.fastmail.com/jmap/session`. It covers mail, submission and contacts.

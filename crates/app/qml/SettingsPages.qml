@@ -297,9 +297,9 @@ Item {
         Qt.callLater(() => { if (accountPage.visible) accountPage.focusFix() })
     }
 
-    // "Sign in again" for an account that signs in in the browser (Google or Microsoft).
+    // "Sign in again" for an account that signs in in the browser (Google, Microsoft or Fastmail).
     function reconnect() {
-        if (!["google", "microsoft"].includes(account?.signIn) || signingIn >= 0) return
+        if (!["google", "microsoft", "fastmail"].includes(account?.signIn) || signingIn >= 0) return
         signingIn = account.id
         root.reconnectAccount(account.id)
     }
@@ -423,6 +423,10 @@ Item {
             root.signInStep(account, state, text, url)
         }
         function onMicrosoftSignIn(account, state, json) {
+            const step = JSON.parse(json)
+            root.signInStep(account, state, step.text, step.url)
+        }
+        function onFastmailSignIn(account, state, json) {
             const step = JSON.parse(json)
             root.signInStep(account, state, step.text, step.url)
         }
@@ -1234,7 +1238,7 @@ Item {
                         readonly property string fix: state?.fix ?? ""
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
-                            : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                            : state?.state === "signIn" && ["google", "microsoft", "fastmail"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
                         readonly property bool isMovedRow: accountDrag.holding && accountDrag.fromIndex === index
                         readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
                         readonly property alias dragHandleItem: dragHandleControl

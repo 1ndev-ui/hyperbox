@@ -72,16 +72,25 @@ pub(crate) fn http_client() -> Result<Client> {
 /// Revokes `token` (a refresh token) at the issuer's revocation endpoint (RFC 7009), so a
 /// removed account's grant ends at the provider too, not only in the keyring. Ok when
 /// `endpoints` has none. The token goes in the form body, so no error text can show it.
-pub async fn revoke_token(endpoints: &Endpoints, issuer: &str, token: &str) -> Result<()> {
+/// `client_id`: the public client that the token belongs to, for an issuer that asks for it
+/// (Fastmail; RFC 7009 2.1).
+pub async fn revoke_token(
+    endpoints: &Endpoints,
+    issuer: &str,
+    client_id: Option<&str>,
+    token: &str,
+) -> Result<()> {
     let Some(url) = &endpoints.revoke else {
         return Ok(());
     };
+    let mut form = vec![("token", token)];
+    form.extend(client_id.map(|id| ("client_id", id)));
     let response = http_client()?
         .post(url.clone())
         // A revoke runs in the background of a removal: a short limit ends it soon when the
         // network hangs.
         .timeout(REVOKE_TIMEOUT)
-        .form(&[("token", token)])
+        .form(&form)
         .send()
         .await
         .map_err(|e| error::from_reqwest(issuer, e))?;
@@ -612,6 +621,12 @@ pub struct Grant {
 impl Grant {
     pub fn refresh_token(&self) -> &str {
         &self.refresh_token
+    }
+
+    /// The first access token, for the profile's first resource: setup checks the account with
+    /// it before anything is saved.
+    pub fn access_token(&self) -> &str {
+        &self.access.token
     }
 
     /// When the issuer ends this grant, when it said so (`refresh_token_expires_in`).

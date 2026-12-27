@@ -1462,13 +1462,13 @@ async fn fastmail_caldav_reads_with_the_mail_token_and_refreshes_a_refused_one()
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }
 
-const JMAP_SESSION: &str = "https://mail.example.com/jmap/session";
+const JMAP_URL: &str = "https://mail.example.com/jmap/session";
 
 fn jmap(credential: CredentialRef) -> Account {
     account(
         ProfileId::Generic,
         MailBackend::Jmap {
-            session: JMAP_SESSION.into(),
+            session: JMAP_URL.into(),
         },
         SubmitBackend::Jmap,
         credential,
@@ -1481,7 +1481,9 @@ fn jmap_with_a_password_reads_and_sends_on_its_session() {
         Plan::of(&jmap(CredentialRef::Password)).unwrap(),
         Plan {
             mail: Mail::Jmap {
-                session: JMAP_SESSION.into(),
+                sign_in: JmapSignIn::Password {
+                    session: JMAP_URL.into(),
+                },
                 window: SyncWindow::Days(30),
             },
             calendar: None,
@@ -1519,4 +1521,80 @@ fn a_jmap_record_that_does_not_fit_builds_nothing() {
         backends(MemorySecrets::new()).build(&plain),
         Err(Error::Invalid(_))
     ));
+}
+
+/// A Fastmail Account as the browser sign-in saves it.
+fn fastmail_jmap(session: &str) -> Account {
+    let mut account = fastmail_oauth(caldav(CredentialRef::SameAsMail));
+    account.mail.backend = MailBackend::Jmap {
+        session: session.into(),
+    };
+    account.submit.backend = SubmitBackend::Jmap;
+    account
+}
+
+/// The token opens Fastmail's own session, also when the record names another one. The
+/// calendar stays on CalDAV with the same token.
+#[test]
+fn fastmail_oauth_reads_and_sends_over_jmap() {
+    for session in [JMAP_SESSION, "https://mail.example.com/jmap/session"] {
+        assert_eq!(
+            Plan::of(&fastmail_jmap(session)).unwrap(),
+            Plan {
+                mail: Mail::Jmap {
+                    sign_in: JmapSignIn::Fastmail,
+                    window: SyncWindow::Days(30),
+                },
+                calendar: caldav_plan_with(CalDavSecret::MailToken),
+            },
+            "{session}"
+        );
+    }
+    // Fastmail's JMAP server takes no app password, but the record alone decides: a password
+    // goes to the session it names, never to a token's path.
+    let mut password = fastmail_jmap(JMAP_SESSION);
+    password.mail.credential = CredentialRef::Password;
+    assert!(invalid(&password));
+    password.submit.credential = CredentialRef::Password;
+    assert!(matches!(
+        Plan::of(&password).unwrap().mail,
+        Mail::Jmap {
+            sign_in: JmapSignIn::Password { .. },
+            ..
+        }
+    ));
+}
+
+/// The built session signs in with a token from the saved refresh token and lists the mail.
+#[tokio::test]
+async fn a_fastmail_account_reads_over_jmap_with_its_token() {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/refresh"))
+        .and(body_string_contains("client_id=fake-fm-client"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": hyperbox_conformance::jmap::TOKEN,
+            "expires_in": 3599,
+            "token_type": "Bearer",
+        })))
+        .mount(&server)
+        .await;
+    let fake = hyperbox_conformance::jmap::FakeJmap::start().await;
+    fake.on_fastmail();
+    let secrets = MemorySecrets::new();
+    secrets
+        .store(AccountId(7), SecretKind::RefreshToken, "fm-refresh")
+        .await
+        .unwrap();
+    let session = backends(secrets)
+        .with_fastmail(fake_fastmail(&format!("{}/oauth/refresh", server.uri())))
+        .with_jmap_origin(&fake.uri())
+        .build(&fastmail_jmap(JMAP_SESSION))
+        .unwrap();
+    session.mail.connect().await.unwrap();
+    let folders = session.mail.folders().await.unwrap();
+    assert!(folders.iter().any(|f| f.name == "Travel"));
 }

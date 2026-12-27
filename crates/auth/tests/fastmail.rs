@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hyperbox_auth::{
-    CALENDARS_SCOPE, Endpoints, FASTMAIL, FASTMAIL_CALENDAR, FASTMAIL_MAIL, JMAP_SCOPES,
-    MAIL_SCOPE, OAuth, OAuthClient, SignInFailure, Tokens, forget_registration,
+    CALENDARS_SCOPE, Endpoints, FASTMAIL, FASTMAIL_CALENDAR, FASTMAIL_MAIL, MAIL_SCOPE, OAuth,
+    OAuthClient, SignInFailure, Tokens, forget_registration, revoke_token,
 };
 use hyperbox_core::contract::Error;
 use serde_json::{Value, json};
@@ -101,19 +101,18 @@ async fn a_device_registers_once_and_keeps_the_client_id_in_discovered() {
     );
     assert_eq!(body["response_types"], json!(["code"]));
     assert_eq!(body["client_name"], "Hyperbox");
+    // Fastmail refuses a registration with any scope outside its `scopes_supported`.
     let scopes: Vec<&str> = body["scope"].as_str().unwrap().split(' ').collect();
-    for scope in [
-        "openid",
-        "email",
-        "offline_access",
-        MAIL_SCOPE,
-        CALENDARS_SCOPE,
-    ]
-    .into_iter()
-    .chain(JMAP_SCOPES)
-    {
-        assert!(scopes.contains(&scope), "{scope} not in {scopes:?}");
-    }
+    assert_eq!(
+        scopes,
+        [
+            "openid",
+            "email",
+            "offline_access",
+            MAIL_SCOPE,
+            CALENDARS_SCOPE
+        ]
+    );
     assert!(body["software_id"].is_string() && body["software_version"].is_string());
 
     // A client of another issuer's endpoint is not reused.
@@ -296,4 +295,28 @@ async fn only_a_registered_client_gets_the_trailing_slash() {
             profile.name
         );
     }
+}
+
+/// Fastmail takes a revoke from a public client, so the form names the client.
+#[tokio::test]
+async fn a_revoke_names_the_registered_client() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/revoke"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let mut endpoints = endpoints(&server);
+    endpoints.revoke = Some(Url::parse(&format!("{}/oauth/revoke", server.uri())).unwrap());
+    revoke_token(&endpoints, "Fastmail", Some(CLIENT_ID), "fake-refresh")
+        .await
+        .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let form: HashMap<String, String> = url::form_urlencoded::parse(&requests[0].body)
+        .into_owned()
+        .collect();
+    assert_eq!(form["token"], "fake-refresh");
+    assert_eq!(form["client_id"], CLIENT_ID);
+    let issuer = FASTMAIL.endpoints().revoke.unwrap();
+    assert_eq!(issuer.as_str(), "https://api.fastmail.com/oauth/revoke");
 }

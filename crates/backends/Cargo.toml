@@ -7,8 +7,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-# Graph requests to a test fake (`Backends::with_graph_origin`); tests only.
-fake = ["hyperbox-graph/fake"]
+# Graph and JMAP requests to test fakes (`Backends::with_graph_origin`, `with_jmap_origin`);
+# tests only.
+fake = ["hyperbox-graph/fake", "hyperbox-jmap/fake"]
 
 [dependencies]
 log = "0.4"
@@ -28,6 +29,7 @@ url = "2"
 base64 = "0.22"
 hyperbox-conformance = { path = "../conformance" }
 hyperbox-graph = { path = "../graph", features = ["fake"] }
+hyperbox-jmap = { path = "../jmap", features = ["fake"] }
 hyperbox-store = { path = "../store" }
 hyperbox-sync = { path = "../sync" }
 jiff = { version = "0.2", default-features = false, features = ["std"] }

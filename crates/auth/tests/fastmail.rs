@@ -197,6 +197,19 @@ async fn fastmail_signs_in_with_the_registered_client() {
     assert_eq!(q["client_id"], CLIENT_ID);
     assert_eq!(q["code_challenge_method"], "S256");
     assert!(!q.contains_key("prompt"), "{q:?}");
+    // Fastmail answers `invalid_target` to a sign-in that does not name each service.
+    let resources: Vec<_> = consent
+        .query_pairs()
+        .filter(|(name, _)| name == "resource")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(
+        resources,
+        [
+            "https://api.fastmail.com/jmap/session",
+            "https://caldav.fastmail.com"
+        ]
+    );
     // The registered redirect, `http://127.0.0.1/`, on this sign-in's port.
     let redirect = Url::parse(&q["redirect_uri"]).unwrap();
     assert_eq!(

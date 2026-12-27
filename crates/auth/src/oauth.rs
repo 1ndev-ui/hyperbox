@@ -233,6 +233,10 @@ impl OAuth {
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state)
             .extend_pairs(profile.authorize_params);
+        if profile.resource_indicators {
+            url.query_pairs_mut()
+                .extend_pairs(profile.resources.iter().map(|r| ("resource", r.audience)));
+        }
         match &permission {
             Permission::Calendar { .. } => {
                 url.query_pairs_mut().append_pair("prompt", "consent");

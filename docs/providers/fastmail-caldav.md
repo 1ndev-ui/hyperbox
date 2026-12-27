@@ -18,6 +18,8 @@
     - discovery of the auth server through autoconfig, Protected Resource Metadata, or an `openid-configuration` hint in the OAUTHBEARER response;
     - standard scopes: `urn:ietf:params:oauth:scope:mail`, `:calendars` and `:contacts`.
   - The mail scope opens JMAP too ([its resource metadata](https://api.fastmail.com/.well-known/oauth-protected-resource/jmap/session)). The registration endpoint refuses the `urn:ietf:params:jmap:*` scopes as `invalid_client_metadata` (checked 2026-12-27).
+  - The authorize page needs one `resource` parameter (RFC 8707) for each service, with the value from the issuer's `protected_resources`. Without it, Fastmail returns `invalid_target` after the login (seen 2026-12-27). One sign-in can name JMAP and CalDAV together: the consent page shows.
+  - An account without a paid plan cannot allow an app: the consent page says "Choose a plan to use this feature" (seen 2026-12-27).
   - Hyperbox can use one generic OAuth code path for Fastmail now, and for other servers when they adopt the draft.
 - **JMAP mail** (RFC 8620/8621):
   - Session: `https://api.fastmail.com/jmap/session`. It covers mail, submission and contacts.

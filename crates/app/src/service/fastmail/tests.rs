@@ -199,7 +199,8 @@ impl Servers {
 }
 
 /// The person in the browser: each page the app opens goes back to the loopback with `params`.
-/// Ends when the sign-in ends; gives the pages.
+/// Fastmail refuses a page that does not name both services. Ends when the sign-in ends; gives
+/// the pages.
 async fn person(mut pages: mpsc::UnboundedReceiver<String>, params: &str) -> Vec<Url> {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let mut opened = Vec::new();
@@ -207,6 +208,17 @@ async fn person(mut pages: mpsc::UnboundedReceiver<String>, params: &str) -> Vec
         let page = Url::parse(&page).unwrap();
         assert_eq!(page.host_str(), Some("accounts.example.com"));
         let query: HashMap<String, String> = page.query_pairs().into_owned().collect();
+        let names = |service: &str| {
+            page.query_pairs()
+                .any(|(name, value)| name == "resource" && value == service)
+        };
+        let params = if names("https://api.fastmail.com/jmap/session")
+            && names("https://caldav.fastmail.com")
+        {
+            params
+        } else {
+            "error=invalid_target"
+        };
         let back = format!(
             "{}?state={}&{params}",
             query["redirect_uri"], query["state"]

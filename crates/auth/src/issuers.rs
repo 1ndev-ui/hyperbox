@@ -67,12 +67,12 @@ pub const MAIL_SCOPE: &str = "urn:ietf:params:oauth:scope:mail";
 /// CalDAV at an issuer of the open public client profile.
 pub const CALENDARS_SCOPE: &str = "urn:ietf:params:oauth:scope:calendars";
 
-/// Mail on Fastmail: JMAP, IMAP and SMTP. The audience is the IMAP host, as the issuer's
+/// Mail and sending on Fastmail, over JMAP. The audience is the session URL, as the issuer's
 /// `protected_resources` names it. Fastmail refuses to register a client that asks for the
 /// `urn:ietf:params:jmap:*` scopes (checked 2026-12-27): its JMAP API takes the mail scope
 /// (https://api.fastmail.com/.well-known/oauth-protected-resource/jmap/session).
 pub static FASTMAIL_MAIL: Resource = Resource {
-    audience: "imap.fastmail.com",
+    audience: "https://api.fastmail.com/jmap/session",
     scopes: &[MAIL_SCOPE],
 };
 
@@ -140,6 +140,9 @@ pub struct OAuthProfile {
     /// Each refresh asks for one resource's scopes (Microsoft). Else one refresh gives a token
     /// for every scope of the grant (Google).
     pub token_per_resource: bool,
+    /// The sign-in names each resource's audience in a `resource` parameter (RFC 8707).
+    /// Fastmail answers `invalid_target` without it.
+    pub resource_indicators: bool,
     /// Where a work account's admin allows the app for the whole organization.
     pub admin_consent: Option<&'static str>,
 }
@@ -164,6 +167,7 @@ pub static GOOGLE: OAuthProfile = OAuthProfile {
     prompt: "select_account consent",
     resources: &[&GOOGLE_MAIL],
     token_per_resource: false,
+    resource_indicators: false,
     admin_consent: None,
 };
 
@@ -188,11 +192,12 @@ pub static MICROSOFT: OAuthProfile = OAuthProfile {
     prompt: "select_account",
     resources: &[&MICROSOFT_MAIL, &MICROSOFT_GRAPH, &MICROSOFT_GRAPH_MAIL],
     token_per_resource: true,
+    resource_indicators: false,
     admin_consent: Some("https://login.microsoftonline.com/organizations/adminconsent"),
 };
 
 /// Fastmail (checked 2026-11-20): a public client that each device registers for itself, PKCE,
-/// the address from userinfo, and one access token for JMAP, IMAP, SMTP and CalDAV. Sources:
+/// the address from userinfo, and one access token for JMAP and CalDAV. Sources:
 /// - Metadata: https://api.fastmail.com/.well-known/oauth-authorization-server
 /// - Native clients need no manual registration: https://www.fastmail.com/dev/
 /// - The profile: https://datatracker.ietf.org/doc/draft-ietf-mailmaint-oauth-public/
@@ -215,6 +220,7 @@ pub static FASTMAIL: OAuthProfile = OAuthProfile {
     prompt: "",
     resources: &[&FASTMAIL_MAIL, &FASTMAIL_CALENDAR],
     token_per_resource: false,
+    resource_indicators: true,
     admin_consent: None,
 };
 

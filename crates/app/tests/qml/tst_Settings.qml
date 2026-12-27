@@ -251,7 +251,7 @@ Item {
             { what: "General shows Mark as read", until: () => test.settings.section === "General" && !!test.named("markReadSelect") && !test.pages.stack.busy,
               then: () => {
                   test.markRead = test.named("markReadSelect")
-                  check(test.markRead.value === "open" && test.shell.readDelay === 600, "a thread is read when opened by default")
+                  check(test.markRead.value === "open" && test.shell.readDelay === 100, "a thread is read as soon as it opens by default")
                   test.click(test.markRead.trigger)
               } },
             { what: "the Mark as read list opens", until: () => test.markRead.list?.opened,

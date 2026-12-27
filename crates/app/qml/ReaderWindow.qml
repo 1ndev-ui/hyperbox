@@ -91,8 +91,8 @@ Window {
                 pane.follow()
                 pane.flickable.forceActiveFocus()
             }
-            // The person asked for this thread: it is read once it has shown for a moment. Mail that
-            // comes later stays unread.
+            // The person asked for this thread: it is read once it has shown for the read delay. Mail
+            // that comes later stays unread.
             onThreadChanged: {
                 if (!thread) return
                 subject = thread.subject

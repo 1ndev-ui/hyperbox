@@ -44,7 +44,7 @@ Item {
             } },
             { what: "two unread threads", until: () => unread(first) === true && unread(second) === true, then: () => click(row(second)) },
             { what: "the clicked thread shows", until: () => shows(second) },
-            { what: "the moment of When opened passes", until: () => driver.waited > 1000, then: () => {
+            { what: "it shows for a while", until: () => driver.waited > 1000, then: () => {
                 check(unread(second) === true, "manually: a click leaves the thread unread")
                 view.forceActiveFocus()
                 key(Qt.Key_R)

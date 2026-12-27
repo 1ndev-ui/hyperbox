@@ -14,7 +14,7 @@
 # its prefix, default ~/qt-win for x86_64 and ~/qt-win-arm64 for arm64) and vpk (dotnet tool install -g vpk --version 1.3.39-g8d2844f).
 # Signing: with WINDOWS_SIGN_PFX (a code signing certificate and key, PKCS #12) and
 # WINDOWS_SIGN_PASSWORD_FILE, vpk signs every file through packaging/windows/sign.sh
-# (osslsigncode). Without them the release is unsigned, and SmartScreen warns before the first
+# (osslsigncode), which leaves the signed DLLs of Qt and Microsoft as they are. Without them the release is unsigned, and SmartScreen warns before the first
 # start. A self-signed certificate signs too, but only a PC that trusts it sees a publisher.
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail

@@ -8,6 +8,7 @@
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QInputMethodEvent>
 #include <QtGui/QPointingDevice>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
@@ -186,4 +187,14 @@ bool hyperbox_app_mouse_pointer(double x, double y, std::int32_t button, std::in
     const Qt::MouseButtons held = kind == 2 ? Qt::NoButton : Qt::MouseButtons(which);
     return QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
             window, local, window->mapToGlobal(local), held, kind == 1 ? Qt::NoButton : which, type);
+}
+
+bool hyperbox_app_input_text(const QString &composed, const QString &done)
+{
+    QObject *field = QGuiApplication::focusObject();
+    if (!field)
+        return false;
+    QInputMethodEvent event(composed, {});
+    event.setCommitString(done);
+    return QCoreApplication::sendEvent(field, &event);
 }

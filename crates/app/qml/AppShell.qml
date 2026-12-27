@@ -77,8 +77,9 @@ AppFrame {
     property Item appRail: null
     // The rail shows beside the shell, except on a narrow window's list and thread pages (S10).
     readonly property bool railShown: !compact || page === 0
-    // The rail's sidebar button: "Collapse sidebar" while the panel shows.
-    readonly property bool panelShown: docked ? sidebarExpanded : overlay.visible
+    // The rail's sidebar button: "Collapse sidebar" while the panel shows. In a narrow window the
+    // panel is the first page.
+    readonly property bool panelShown: compact ? page === 0 : docked ? sidebarExpanded : overlay.visible
     property int lastMailPage: 1
     // Settings opened from the rail give the focus back to the rail (Main.qml); from the mail,
     // to where it was.

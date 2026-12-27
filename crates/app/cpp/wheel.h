@@ -20,6 +20,14 @@ bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dx, std::int
 // a begin, one zoom step to `scale` times the size, an end.
 bool hyperbox_app_send_pinch(double x, double y, double scale);
 
+// Tests only: puts a picture of noise, which PNG packs badly, on the clipboard of the offscreen
+// platform; a width of 0 empties it. False on any other platform: there it is the clipboard of the
+// person.
+bool hyperbox_app_copy_noise(std::int32_t width, std::int32_t height);
+
+// Tests only: how many of these pictures are still in memory.
+std::int32_t hyperbox_app_noise_pictures();
+
 // Tests only: move the pointer within the capture window through Qt platform input.
 bool hyperbox_app_move_pointer(double x, double y);
 

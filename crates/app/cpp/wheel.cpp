@@ -1,8 +1,13 @@
 #include "wheel.h"
 
+#include <atomic>
+
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QRandomGenerator>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QImage>
 #include <QtGui/QPointingDevice>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
@@ -97,6 +102,30 @@ bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dx, std::int
                                                  : Qt::MouseEventNotSynthesized);
     // Delivered now, as the event loop would deliver the Wayland plugin's event.
     return QWindowSystemInterface::flushWindowSystemEvents();
+}
+
+static std::atomic<std::int32_t> noisePictures = 0;
+
+bool hyperbox_app_copy_noise(std::int32_t width, std::int32_t height)
+{
+    if (QGuiApplication::platformName() != "offscreen"_L1)
+        return false;
+    if (width == 0) {
+        QGuiApplication::clipboard()->clear();
+        return true;
+    }
+    auto *pixels = new quint32[qsizetype(width) * height];
+    QRandomGenerator(1).fillRange(pixels, qsizetype(width) * height);
+    ++noisePictures;
+    // The cleanup runs when nothing holds the picture any more.
+    QGuiApplication::clipboard()->setImage(QImage(reinterpret_cast<uchar *>(pixels), width, height, QImage::Format_RGB32,
+        [](void *data) { delete[] static_cast<quint32 *>(data); --noisePictures; }, pixels));
+    return true;
+}
+
+std::int32_t hyperbox_app_noise_pictures()
+{
+    return noisePictures;
 }
 
 bool hyperbox_app_send_pinch(double x, double y, double scale)

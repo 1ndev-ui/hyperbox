@@ -2220,8 +2220,12 @@ Item {
             const files = { attachments: saved.attachments, inlineFiles: saved.inlineFiles }
             flow.hydrating = true
             const host = flow.hostWhere(s => s.draftId === id)
-            if (host)
+            if (host) {
                 flow.setState(host, Object.assign({}, flow.stateOf(host), files))
+                // A pasted picture has its file only now.
+                for (const f of saved.inlineFiles ?? [])
+                    if (f.sourceUrl) flow.editorOf(host).format.addImage(f.contentId, f.sourceUrl)
+            }
             if (flow.closedReply?.draftId === id)
                 flow.closedReply = Object.assign({}, flow.closedReply, files)
             flow.hydrating = false

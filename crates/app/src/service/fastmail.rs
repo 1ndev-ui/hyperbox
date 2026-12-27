@@ -122,6 +122,12 @@ pub(super) async fn find_calendar(
     Ok((calendar, calendars.len()))
 }
 
+/// Which step of a sign-in failed: the person sees the same text for each. `error` names no
+/// address, token or URL.
+fn log_failed(step: &str, error: &Error) {
+    log::warn!("Fastmail sign-in: Hyperbox could not get {step}: {error}");
+}
+
 impl Service {
     /// Signs in with Fastmail in the browser (`browser` gets each page; the UI opens it), checks
     /// the account's mail, sending and calendar (`checking` gets its address first), and keeps
@@ -260,8 +266,15 @@ impl Service {
         {
             log::warn!("{line}");
         }
-        let grant = grant?;
-        let address = oauth.verified_email(&grant).await?;
+        let grant = grant.inspect_err(|e| {
+            if let SignInError::Failed(e) = e {
+                log_failed("the token", e);
+            }
+        })?;
+        let address = oauth
+            .verified_email(&grant)
+            .await
+            .inspect_err(|e| log_failed("the address", e))?;
         Ok((oauth, grant, address, client))
     }
 
@@ -275,12 +288,19 @@ impl Service {
     ) -> std::result::Result<Option<(NewCalendar, usize)>, SignInError> {
         let tokens: Arc<dyn TokenSource> = Arc::new(NewToken(grant.access_token().to_owned()));
         let jmap = self.backends.fastmail_jmap(Arc::clone(&tokens))?;
-        if !jmap.connect().await?.submission {
+        let session = jmap
+            .connect()
+            .await
+            .inspect_err(|e| log_failed("the JMAP session", e))?;
+        if !session.submission {
+            log::warn!("Fastmail sign-in: the JMAP session has no submission");
             return Err(SignInError::NotGranted(
                 "the JMAP session has no submission".into(),
             ));
         }
-        jmap.folders().await?;
+        jmap.folders()
+            .await
+            .inspect_err(|e| log_failed("the folders", e))?;
         match find_calendar(self.backends.caldav_net(), address, tokens).await {
             Ok(found) => Ok(Some(found)),
             Err(e) => {

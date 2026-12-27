@@ -67,6 +67,8 @@ Item {
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
+    // { markRead: open | seconds | manual } (QtCore Settings in Main.qml).
+    required property QtObject reading
     // { enabled, tool, model } (QtCore Settings in Main.qml): Settings › AI › AI in Hyperbox.
     required property QtObject ai
     // UpdateFlow (Main.qml): Settings › General.
@@ -626,6 +628,28 @@ Item {
                                   { value: "quit", label: qsTr("Quit Hyperbox") }]
                         value: root.notifications.closeAction
                         onActivated: v => root.notifications.closeAction = v
+                    }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Reading")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Mark as read")
+                    description: root.reading.markRead === "manual" ? qsTr("A thread stays unread until you mark it as read.")
+                        : root.reading.markRead === "open" ? qsTr("Hyperbox marks a thread as read when you open it.")
+                        : qsTr("Hyperbox marks a thread as read after you have it open for this long.")
+                    Select {
+                        objectName: "markReadSelect"
+                        Layout.preferredWidth: Theme.px(280)
+                        label: qsTr("Mark as read")
+                        hideLabel: true
+                        options: [{ value: "open", label: qsTr("When opened") }]
+                            .concat([2, 5, 10, 30].map(n => ({ value: String(n), label: qsTr("After %n seconds", "", n) })))
+                            .concat([{ value: "manual", label: qsTr("Manually") }])
+                        value: root.reading.markRead
+                        onActivated: v => root.reading.markRead = v
                     }
                 }
             }

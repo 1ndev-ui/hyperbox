@@ -1,7 +1,7 @@
 //! `SignatureView`: one stored signature drawn as the app shows it outside the signature window
 //! (docs/adr/0025): the card on the account page and the block in the composer. It gives the
 //! preview page for the light or the dark paper (the link icons as `data:` URLs, drawn on a worker
-//! thread), fetches the logo from the image host when the page asks for it, and looks in the sent
+//! thread), fetches the images the page asks for, and looks in the sent
 //! mail for a signature to start from ("No signature yet").
 
 #[cxx_qt::bridge]
@@ -35,8 +35,8 @@ pub mod qobject {
         fn set_stored(self: Pin<&mut SignatureView>, stored: QString);
         #[cxx_name = "setDark"]
         fn set_dark(self: Pin<&mut SignatureView>, dark: bool);
-        /// The bytes of an image the page asks for (`MailDocument.imageRequested`): only an
-        /// image on Hyperbox's image host is fetched.
+        /// The bytes of an image the page asks for (`MailDocument.imageRequested`): one on
+        /// Hyperbox's image host, or any public `https:` image of the person's own HTML.
         #[qinvokable]
         #[cxx_name = "fetchImage"]
         fn fetch_image(self: Pin<&mut SignatureView>, url: &QUrl);
@@ -168,15 +168,18 @@ impl qobject::SignatureView {
 
     fn fetch_image(self: Pin<&mut Self>, url: &QUrl) {
         let target = url.to_string();
-        if !hyperbox_signature::is_hosted_image(&target) {
+        let hosted = hyperbox_signature::is_hosted_image(&target);
+        // The sanitizer left an image from elsewhere only in the person's own HTML.
+        if !hosted && !hyperbox_signature::is_remote_image(&target) {
             return;
         }
         let url = url.clone();
         let qt = self.qt_thread();
         crate::thread_reader::image_runtime().spawn(async move {
             // An image saved a moment ago can still be on its way to the host: try again a few
-            // times before the card leaves a gap.
-            for wait in [0, 2, 5, 10] {
+            // times before the card leaves a gap. An image from elsewhere is asked for once.
+            let waits: &[u64] = if hosted { &[0, 2, 5, 10] } else { &[0] };
+            for &wait in waits {
                 tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
                 if let Some(bytes) = crate::thread_reader::remote_image(&target).await {
                     let _ = qt.queue(move |view| {
@@ -185,7 +188,9 @@ impl qobject::SignatureView {
                     return;
                 }
             }
-            log::info!("signature: an image of the signature did not load from the image host");
+            if hosted {
+                log::info!("signature: an image of the signature did not load from the image host");
+            }
         });
     }
 

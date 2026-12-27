@@ -107,6 +107,7 @@ fn import(url: &str, progress: &dyn Fn(&str, i32)) -> std::io::Result<Import> {
     let path = QUrl::from(url)
         .to_local_file()
         .ok_or_else(|| std::io::Error::other("Choose a local file."))?;
+    qobject::hyperbox_app_finish_paste(&path);
     let local = PathBuf::from(path.to_string());
     let metadata = std::fs::metadata(&local)?;
     if metadata.is_dir() {

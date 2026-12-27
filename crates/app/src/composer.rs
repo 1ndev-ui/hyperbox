@@ -17,6 +17,7 @@ pub mod qobject {
         type QString = cxx_qt_lib::QString;
         include!("clipboard_file.h");
         fn hyperbox_app_clipboard_attachments() -> QString;
+        fn hyperbox_app_finish_paste(path: &QString);
         fn hyperbox_app_file_mime(path: &QString) -> QString;
     }
 

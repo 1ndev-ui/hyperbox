@@ -152,6 +152,38 @@ Item {
     // The saved drafts' summaries: { id, account, updated, kind, message, thread, snippet, to }.
     readonly property var drafts: JSON.parse(Composer.draftsJson)
     function savedDraft(id) { return id ? drafts.find(d => String(d.id) === String(id)) ?? null : null }
+    // Only a draft that was in the store can have been deleted by an agent. A new
+    // composition has an id too, even before its first save.
+    property var previousDrafts: []
+    onDraftsChanged: {
+        const before = previousDrafts
+        previousDrafts = drafts
+        if (!before?.length) return
+        for (const host of hosts()) {
+            const state = stateOf(host)
+            const id = state?.draftId
+            if (!id || savedDraft(id) || writes[id]?.remove || sends.submitting(state.key)) continue
+            if (!account(state.account)) continue
+            const last = before.find(d => d.id === id)
+            if (!last || last.revision < (state.revision ?? 0)) continue
+            const writer = writerOf(host)
+            // An autosave can have finished since the person opened this draft.
+            // Keep those edits in a separate draft. Undo can restore the old id.
+            if (writer.dirty || writer.failed || revision(state) > (state.revision ?? 0)) {
+                setState(host, Object.assign({}, state, {draftId: Composer.newDraftId(), revision: 0}))
+                writer.edit()
+                writer.flush()
+            } else if (host === sheet) {
+                sheetState = null
+                sheet.close()
+            } else if (host === replyEditor) {
+                replyState = null
+                replyLeft(state.message)
+            } else {
+                releaseWindow(host)
+            }
+        }
+    }
     readonly property var storedReply: replying || !threadMessages.length ? null
         : drafts.find(d => d.kind !== "new" && flow.inThread(d.message)
             && !flow.windows.some(w => w.state.draftId === d.id)
@@ -2220,8 +2252,12 @@ Item {
             const files = { attachments: saved.attachments, inlineFiles: saved.inlineFiles }
             flow.hydrating = true
             const host = flow.hostWhere(s => s.draftId === id)
-            if (host)
+            if (host) {
                 flow.setState(host, Object.assign({}, flow.stateOf(host), files))
+                // A pasted picture has its file only now.
+                for (const f of saved.inlineFiles ?? [])
+                    if (f.sourceUrl) flow.editorOf(host).format.addImage(f.contentId, f.sourceUrl)
+            }
             if (flow.closedReply?.draftId === id)
                 flow.closedReply = Object.assign({}, flow.closedReply, files)
             flow.hydrating = false

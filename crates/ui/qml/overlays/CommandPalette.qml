@@ -382,6 +382,7 @@ T.Popup {
                 Accessible.name: qsTr("Keyboard shortcuts")
                 Accessible.onPressAction: if (control.shortcutLink) control.shortcutsRequested()
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: control.shortcutLink
                     onTapped: control.shortcutsRequested()
                 }

@@ -14,7 +14,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::html::{self, Node};
-use crate::sanitize::IMAGE_HOST;
+use crate::sanitize::{IMAGE_HOST, remote_images};
 use crate::site::{client, draw_svg, fetch, raster_size};
 use crate::upload::MAX_IMAGE_BYTES;
 
@@ -54,8 +54,10 @@ struct Ask {
 
 /// Makes the answer's images and writes their host addresses into its HTML; an image that
 /// cannot be made goes from the HTML. `workspace` is the run's folder, where a `file` image is.
-pub async fn resolve(answer: &mut Value, workspace: Option<&Path>) -> Report {
-    let asks: Vec<Ask> = answer
+/// `remote` lists the images the signature loads from elsewhere: the ones the answer keeps go to
+/// the image host too.
+pub async fn resolve(answer: &mut Value, workspace: Option<&Path>, remote: &[String]) -> Report {
+    let mut asks: Vec<Ask> = answer
         .get("images")
         .and_then(Value::as_array)
         .map(|list| {
@@ -81,6 +83,19 @@ pub async fn resolve(answer: &mut Value, workspace: Option<&Path>) -> Report {
                 .collect()
         })
         .unwrap_or_default();
+    if let Some(html) = answer.get("html").and_then(Value::as_str) {
+        let kept = remote_images(html)
+            .into_iter()
+            .filter(|url| remote.contains(url));
+        asks.extend(kept.map(|url| Ask {
+            id: url.clone(),
+            alt: String::new(),
+            svg: None,
+            file: None,
+            site: None,
+            url: Some(url),
+        }));
+    }
     let mut notes = Vec::new();
     let made = tokio::time::timeout(LIMIT, make_all(asks, workspace, &mut notes))
         .await
@@ -89,7 +104,7 @@ pub async fn resolve(answer: &mut Value, workspace: Option<&Path>) -> Report {
             BTreeMap::new()
         });
     if let Some(html) = answer.get("html").and_then(Value::as_str) {
-        let html = place(html, &made);
+        let html = place(html, &made, remote);
         answer["html"] = Value::String(html);
     }
     Report {
@@ -223,15 +238,19 @@ fn hosted(bytes: Vec<u8>) -> Option<Made> {
     })
 }
 
-/// The HTML with each `hb-image:` image at its host address, and without the ones not made.
-fn place(input: &str, made: &BTreeMap<String, Made>) -> String {
-    fn walk(nodes: &mut Vec<Node>, made: &BTreeMap<String, Made>) {
+/// The HTML with each `hb-image:` image and each `remote` one at its host address, and without
+/// the ones not made.
+fn place(input: &str, made: &BTreeMap<String, Made>, remote: &[String]) -> String {
+    fn walk(nodes: &mut Vec<Node>, made: &BTreeMap<String, Made>, remote: &[String]) {
         nodes.retain_mut(|node| {
             let Node::Element(e) = node else {
                 return true;
             };
             if e.name == "img"
-                && let Some(id) = e.attr("src").and_then(|s| s.trim().strip_prefix(PREFIX))
+                && let Some(id) = e.attr("src").map(str::trim).and_then(|s| {
+                    s.strip_prefix(PREFIX)
+                        .or_else(|| remote.iter().any(|r| r == s).then_some(s))
+                })
             {
                 let Some(image) = made.get(id.trim()) else {
                     return false;
@@ -240,12 +259,12 @@ fn place(input: &str, made: &BTreeMap<String, Made>) -> String {
                 e.set_attr("src", &url);
                 return true;
             }
-            walk(&mut e.children, made);
+            walk(&mut e.children, made, remote);
             true
         });
     }
     let mut nodes = html::parse(input);
-    walk(&mut nodes, made);
+    walk(&mut nodes, made, remote);
     html::write(&nodes)
 }
 
@@ -266,7 +285,7 @@ mod tests {
                 {"id": "insecure", "svg": null, "url": "http://example.com/a.png", "alt": ""}
             ]
         });
-        let made = resolve(&mut answer, None).await.made;
+        let made = resolve(&mut answer, None, &[]).await.made;
         assert_eq!(made.len(), 1);
         let image = &made[0];
         assert!(crate::is_hosted_image(&image.url), "{}", image.url);
@@ -278,9 +297,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_image_from_elsewhere_goes_to_the_host_or_goes() {
+        let url = "https://example.com/a.png?w=1&h=2".to_owned();
+        let html = r#"<b>Lina</b><img src="https://example.com/a.png?w=1&amp;h=2" height="24">"#;
+        let image = hosted(draw_svg(DOT, DRAWN_PX).unwrap()).unwrap();
+        let made = BTreeMap::from([(url.clone(), image.clone())]);
+        let remote = [url];
+        assert_eq!(
+            place(html, &made, &remote),
+            format!("<b>Lina</b><img src=\"{}\" height=\"24\">", image.url)
+        );
+        assert_eq!(place(html, &BTreeMap::new(), &remote), "<b>Lina</b>");
+        // An image already on the host stays beside it.
+        let on_host = format!("<img src=\"{}\">", image.url);
+        assert_eq!(
+            place(&format!("{html}{on_host}"), &BTreeMap::new(), &remote),
+            format!("<b>Lina</b>{on_host}")
+        );
+        // One the person's signature does not have is not fetched; the answer check refuses it.
+        let mut answer = json!({"html": html, "images": []});
+        let report = resolve(&mut answer, None, &[]).await;
+        assert!(report.made.is_empty() && report.notes.is_empty());
+        assert_eq!(answer["html"], html);
+    }
+
+    #[tokio::test]
     async fn no_images_leaves_the_html_as_it_was() {
         let mut answer = json!({"html": "<div data-hb=\"name\">Lina</div>", "images": []});
-        assert!(resolve(&mut answer, None).await.made.is_empty());
+        assert!(resolve(&mut answer, None, &[]).await.made.is_empty());
         assert_eq!(answer["html"], "<div data-hb=\"name\">Lina</div>");
     }
 
@@ -293,7 +337,7 @@ mod tests {
             .map(|i| format!("<img src=\"hb-image:m{i}\">"))
             .collect();
         let mut answer = json!({"html": html, "images": images});
-        assert_eq!(resolve(&mut answer, None).await.made.len(), MAX_IMAGES);
+        assert_eq!(resolve(&mut answer, None, &[]).await.made.len(), MAX_IMAGES);
         assert_eq!(
             answer["html"].as_str().unwrap().matches("<img").count(),
             MAX_IMAGES
@@ -312,7 +356,7 @@ mod tests {
             "html": "<img src=\"hb-image:a\"><img src=\"hb-image:b\"><img src=\"hb-image:c\"><img src=\"hb-image:d\"><img src=\"hb-image:e\">",
             "images": [ask("a", "mark.svg"), ask("b", "../mark.svg"), ask("c", "link.png"), ask("d", "big.png"), ask("e", "gone.png")]
         });
-        let report = resolve(&mut answer, Some(&folder)).await;
+        let report = resolve(&mut answer, Some(&folder), &[]).await;
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(report.made.len(), 1);
         assert_eq!(answer["html"].as_str().unwrap().matches("<img").count(), 1);
@@ -333,7 +377,7 @@ mod tests {
             "html": "<img src=\"hb-image:y\">",
             "images": [{"id": "y", "alt": "Yahoo", "svg": null, "file": null, "site": null, "url": "http://example.com/y.png"}]
         });
-        let report = resolve(&mut answer, None).await;
+        let report = resolve(&mut answer, None, &[]).await;
         assert!(report.made.is_empty());
         assert_eq!(
             report.notes,

@@ -61,7 +61,8 @@ pub mod qobject {
         /// background downloads later sends `cached` then.
         #[qinvokable]
         fn lookup(self: &AttachmentFiles, message: f64, files: &QString);
-        /// Fetches the file, then `opened` gives its URL for the desktop.
+        /// Fetches the file, then `opened` gives its URL for the desktop. `failed` for a file
+        /// that can run a program.
         #[qinvokable]
         fn open(self: &AttachmentFiles, message: f64, part: &QString, name: &QString);
         /// Writes the file to `file` (a local file URL), from the private copy when there is
@@ -81,9 +82,10 @@ pub mod qobject {
         fn save_all(self: &AttachmentFiles, message: f64, files: &QString, folder: &QUrl);
         /// Hands a file that is here to the desktop through the portal: its default app
         /// (read-only), or with `ask` the desktop's app chooser ("Open with"). `launchFailed`
-        /// when there is no portal: the caller opens the URL itself.
+        /// when there is no portal: the caller opens the URL itself. A file that can run a program
+        /// is refused: false, and no signal.
         #[qinvokable]
-        fn launch(self: &AttachmentFiles, file: &QUrl, ask: bool);
+        fn launch(self: &AttachmentFiles, file: &QUrl, ask: bool) -> bool;
         /// Puts a file that is here on the clipboard: for file managers, and for an image the
         /// image itself (decoded off the GUI thread).
         #[qinvokable]
@@ -235,6 +237,19 @@ impl qobject::AttachmentFiles {
     }
 
     fn open(&self, message: f64, part: &QString, name: &QString) {
+        if runs_code(&name.to_string()) {
+            let part = part.clone();
+            let _ = self.qt_thread().queue(move |mut files| {
+                files.as_mut().failed(
+                    message,
+                    part,
+                    QString::from("failed"),
+                    QString::from("Hyperbox does not open files that can run programs."),
+                    0.0,
+                )
+            });
+            return;
+        }
         self.run(message, part, name, Then::Open);
     }
 
@@ -377,10 +392,17 @@ impl qobject::AttachmentFiles {
         });
     }
 
-    fn launch(&self, file: &QUrl, ask: bool) {
+    fn launch(&self, file: &QUrl, ask: bool) -> bool {
+        // The name on disk decides: it is the one the desktop reads the type from.
+        let path = file.to_local_file().unwrap_or_default().to_string();
+        if runs_code(&path) {
+            log::warn!("a file that can run a program was not opened");
+            return false;
+        }
         self.portal(file, false, move |path| async move {
             hyperbox_desktop::open::open_file(&path, ask).await
         });
+        true
     }
 
     fn copy_file(&self, file: &QUrl, image: bool) {
@@ -877,37 +899,125 @@ fn clear_dir(root: &Path) {
     }
 }
 
-/// File types that the desktop runs as programs (or installs) when it opens them.
-const PROGRAMS: [&str; 29] = [
-    "desktop",
+/// File types that the desktop runs as programs, installs or follows to a program when it opens
+/// them. One list for every system: a file saved on one can go to another.
+const PROGRAMS: &[&str] = &[
+    // Scripts, with an interpreter on any system.
     "sh",
     "bash",
     "zsh",
     "fish",
     "csh",
+    "tcsh",
     "ksh",
     "py",
+    "pyw",
+    "pyc",
+    "pyz",
+    "pyzw",
     "pl",
     "rb",
     "php",
     "lua",
     "js",
+    "mjs",
     "jar",
     "jnlp",
-    "exe",
-    "msi",
-    "bat",
-    "cmd",
-    "com",
-    "scr",
-    "ps1",
-    "vbs",
+    // Linux: launchers, programs and packages.
+    "desktop",
     "appimage",
     "run",
     "bin",
     "deb",
     "rpm",
+    "snap",
+    "flatpak",
     "flatpakref",
+    "flatpakrepo",
+    // Windows: programs and libraries.
+    "exe",
+    "com",
+    "scr",
+    "pif",
+    "cpl",
+    "dll",
+    "ocx",
+    "sys",
+    "xll",
+    "gadget",
+    // Windows: scripts, and files that carry a command.
+    "bat",
+    "cmd",
+    "ps1",
+    "ps1xml",
+    "psm1",
+    "psd1",
+    "vb",
+    "vbs",
+    "vbe",
+    "jse",
+    "ws",
+    "wsf",
+    "wsh",
+    "wsc",
+    "sct",
+    "hta",
+    "chm",
+    "msc",
+    "reg",
+    "inf",
+    // Windows: shortcuts and files that point the shell at a program or a server.
+    "lnk",
+    "url",
+    "website",
+    "scf",
+    "appref-ms",
+    "library-ms",
+    "search-ms",
+    "searchconnector-ms",
+    "settingcontent-ms",
+    "rdp",
+    // Windows: installers and troubleshooting packages.
+    "msi",
+    "msp",
+    "mst",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "appinstaller",
+    "application",
+    "diagcab",
+    "diagcfg",
+    "diagpkg",
+    // macOS: programs, scripts and automations.
+    "app",
+    "command",
+    "tool",
+    "terminal",
+    "scpt",
+    "scptd",
+    "applescript",
+    "osax",
+    "action",
+    "workflow",
+    "shortcut",
+    "saver",
+    "prefpane",
+    // macOS: installers, profiles and links that can start a local program.
+    "pkg",
+    "mpkg",
+    "mobileconfig",
+    "configprofile",
+    "inetloc",
+    "fileloc",
+    "webloc",
+    // Disk images: what is inside opens outside the checks for downloaded files.
+    "dmg",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
 ];
 
 /// Whether a file with this name would run code when the desktop opens it. Trailing dots and
@@ -1036,6 +1146,29 @@ mod tests {
             "setup.exe.",
             "setup.exe . . ",
             "run.SH...",
+            "invoice.pdf.lnk",
+            "Invoice.LNK . ",
+            "site.url",
+            "form.hta",
+            "a.wsf",
+            "a.jse",
+            "a.vbe",
+            "a.pif",
+            "a.cpl",
+            "a.msc",
+            "a.reg",
+            "a.inf",
+            "a.msix",
+            "a.pyw",
+            "a.library-ms",
+            "notes.command",
+            "a.tool",
+            "a.terminal",
+            "update.pkg",
+            "a.dmg",
+            "a.inetloc",
+            "a.scpt",
+            "a.workflow",
         ] {
             assert!(runs_code(name), "{name}");
         }
@@ -1043,6 +1176,11 @@ mod tests {
             "itinerary.pdf",
             "photo.jpeg",
             "contract.docx",
+            "invite.ics",
+            "photos.zip",
+            "page.html",
+            "lnk",
+            "a.lnk.pdf",
             "README",
             "sh",
             "a.shx",

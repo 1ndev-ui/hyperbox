@@ -1,15 +1,22 @@
 #include "clipboard_file.h"
 
+#include <future>
+#include <memory>
+#include <optional>
 #include <thread>
 
 #include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaObject>
 #include <QtCore/QMimeData>
 #include <QtCore/QMimeDatabase>
+#include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QThreadPool>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
 #include <QtGui/QClipboard>
@@ -45,6 +52,38 @@ void hyperbox_app_copy_file(const QString &path, bool image)
     }).detach();
 }
 
+namespace {
+
+// The pasted pictures: their folder, and by path the files that the workers still write. A worker
+// drops its picture and its entry when the file is there. The pool is last: when the process ends it
+// waits for its workers, before the rest goes.
+struct Pastes
+{
+    std::optional<QTemporaryDir> folder;
+    QMutex lock;
+    QHash<QString, std::shared_future<void>> writes;
+    QThreadPool workers;
+};
+Pastes &pastes()
+{
+    static Pastes all;
+    return all;
+}
+
+} // namespace
+
+void hyperbox_app_finish_paste(const QString &path)
+{
+    // A copy: nothing waits for this thread when the process ends, and `pastes` can go before it.
+    std::shared_future<void> write;
+    {
+        const QMutexLocker lock(&pastes().lock);
+        write = pastes().writes.value(path);
+    }
+    if (write.valid())
+        write.wait();
+}
+
 QString hyperbox_app_clipboard_attachments()
 {
     const QMimeData *data = QGuiApplication::clipboard()->mimeData();
@@ -72,18 +111,34 @@ QString hyperbox_app_clipboard_attachments()
 
         // Each paste keeps its own image.png until the asynchronous draft copy has finished.
         // QTemporaryDir creates the parent owner-only and removes all snapshots on process exit.
-        static const QTemporaryDir snapshots(QDir::tempPath() + QStringLiteral("/hyperbox-paste-XXXXXX"));
-        if (!snapshots.isValid())
+        std::optional<QTemporaryDir> &snapshots = pastes().folder;
+        if (!snapshots)
+            snapshots.emplace(QDir::tempPath() + QStringLiteral("/hyperbox-paste-XXXXXX"));
+        if (!snapshots->isValid())
             return {};
         const QString subdir = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        const QDir parent(snapshots.path());
+        const QDir parent(snapshots->path());
         if (!parent.mkdir(subdir))
             return {};
         const QString path = parent.filePath(subdir + QStringLiteral("/image.png"));
-        if (!image.save(path, "PNG")) {
-            QDir(parent.filePath(subdir)).removeRecursively();
-            return {};
+        // On a worker: a large picture takes most of a second. The file gets its name when it is
+        // whole, so nothing reads half of it.
+        Pastes &all = pastes();
+        const auto written = std::make_shared<std::promise<void>>();
+        {
+            const QMutexLocker lock(&all.lock);
+            all.writes.insert(path, written->get_future().share());
         }
+        all.workers.start([&all, written, image, path] {
+            const QString part = path + QStringLiteral(".part");
+            if (image.save(part, "PNG"))
+                QFile::rename(part, path);
+            {
+                const QMutexLocker lock(&all.lock);
+                all.writes.remove(path);
+            }
+            written->set_value();
+        });
         localFiles.append(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
     }
     return localFiles.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(localFiles).toJson(QJsonDocument::Compact));

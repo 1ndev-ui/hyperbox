@@ -818,7 +818,8 @@ Rectangle {
             // An account that needs a check has no sign-in step to go back to: its form is
             // the place to fix it, or Skip.
             if (importing && importCheck !== "") break
-            step = importing ? "importSignIn" : "address"
+            // A Google address came from the Gmail page.
+            step = importing ? "importSignIn" : googleAddress ? "gmailPassword" : "address"
             break
         // The queue goes on only by Continue or Skip; the summary only by Open the inbox.
         case "importSignIn":
@@ -961,7 +962,8 @@ Rectangle {
         problem = null
         found = null
         busy = "finding"
-        AccountSetup.find(address.trim())
+        // On the Gmail page the person chose Google: its servers, whatever the domain.
+        AccountSetup.find(address.trim(), step === "gmailPassword")
     }
 
     // The lookup's answer, after the checks have shown for min-spinner (T4).
@@ -974,7 +976,7 @@ Rectangle {
         }
         fill(answer)
         if (step === "gmailPassword") {
-            if (hasSettings) connect()
+            if (hasSettings && googleAddress) connect()
             else problem = { kind: "invalid" }
         } else if (googleAddress) {
             openGmail("address")
@@ -1031,9 +1033,10 @@ Rectangle {
     // Google shows an app password in four groups: the spaces are not part of it.
     function sentPassword() { return checkStep === "gmailPassword" ? appPasswordText : password }
     // What AccountSetup.check gets: the settings, Bridge's certificate the person trusted, and
-    // the JMAP server found, tried first (not after the person typed servers by hand).
+    // the JMAP server found, tried first (not after the person typed servers by hand). With
+    // `google`, the servers are always Google's.
     function checkRequest() {
-        return { address: address.trim(), settings: settings(), fallback_user: found ? found.fallback_user : null,
+        return { address: address.trim(), google: checkStep === "gmailPassword", settings: settings(), fallback_user: found ? found.fallback_user : null,
                  certificate: checkStep === "proton" ? bridgeCertificate : null,
                  jmap: found && found.jmap && checkStep !== "manual" && checkStep !== "proton" ? found.jmap : null }
     }
@@ -1041,7 +1044,7 @@ Rectangle {
     // The record AccountSetup.save gets: the passed settings, the profile and the calendar.
     function saveRequest() {
         return {
-            address: address.trim(), name: providerName, settings: checked.settings,
+            address: address.trim(), google: checkStep === "gmailPassword", name: providerName, settings: checked.settings,
             profile: found && found.profile ? found.profile : "generic",
             calendar: calendar ? { home_set: calendar.home_set, discovered: calendar.discovered } : null,
             certificate: checkStep === "proton" ? bridgeCertificate : null,
@@ -1059,7 +1062,8 @@ Rectangle {
     function afterCheck() {
         calendar = null
         mailStep = step
-        if (!wantsCalendar) return save()
+        // Google's calendar takes no app password.
+        if (checkStep === "gmailPassword" || !wantsCalendar) return save()
         calendarProblem = null
         calendarUrl = ""
         calendarPassword = ""
@@ -1091,6 +1095,8 @@ Rectangle {
             return
         }
         focusSmtp = sendingProblem
+        // The form takes any server: a Google app password does not go along.
+        if (step === "gmailPassword") password = ""
         if (problemKind !== "not_found") problem = null
         step = "manual"
         Qt.callLater(focusStep)
@@ -1153,11 +1159,15 @@ Rectangle {
     // Back from the first page of the Gmail flow: to the import's sign-in, the address step or
     // the chooser. In the import, the app password page is the first page while the sign-in is off.
     function backFromGmail() {
+        // The app password is for Google only: the next provider's page starts empty.
+        password = ""
         if (importing) {
             if (googleSignIn) step = "importSignIn"
-        } else if (gmailFrom === "address") {
-            // The address step, with the address kept; Continue looks it up again.
-            found = null
+            return
+        }
+        // The address is kept without Google's servers: the address step looks it up again.
+        found = null
+        if (gmailFrom === "address") {
             step = "address"
         } else {
             profile = ""
@@ -1218,10 +1228,10 @@ Rectangle {
         }
     }
 
-    // The app password's Continue: the Gmail servers for the address (a lookup when the address
-    // changed), then the usual check and save.
+    // The app password's Continue: Google's servers for the address, never those of a lookup of
+    // its domain, then the usual check and save.
     function connectAppPassword() {
-        if (found && found.address === address.trim() && hasSettings) return connect()
+        if (googleAddress && found.address === address.trim() && hasSettings) return connect()
         find()
     }
 

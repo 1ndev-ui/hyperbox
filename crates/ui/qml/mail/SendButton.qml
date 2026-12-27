@@ -293,8 +293,10 @@ RowLayout {
     }
 
     // A popup makes its items when it is made: the menu and the picker wait for their first use.
+    // They are in Send: an empty Loader in the row takes the space between two buttons.
     Loader {
         id: menuLoader
+        parent: send
         active: false
         sourceComponent: Menu {
             objectName: "sendMenu"
@@ -362,6 +364,7 @@ RowLayout {
     }
     Loader {
         id: pickerLoader
+        parent: send
         active: false
         sourceComponent: DateTimePicker {
             objectName: "sendLaterPicker"
@@ -373,6 +376,7 @@ RowLayout {
     }
     Loader {
         id: remindPickerLoader
+        parent: send
         active: false
         sourceComponent: DateTimePicker {
             objectName: "remindPicker"

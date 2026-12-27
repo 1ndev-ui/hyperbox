@@ -2469,6 +2469,9 @@ async fn draft_cleanup_without_uidplus_marks_the_verified_uid_and_expunges_draft
 
 #[tokio::test]
 async fn uid_search_or_refused_falls_back_to_single_message_id_searches() {
+    use hyperbox_core::contract::query::parse;
+    use std::collections::HashSet;
+
     let world = World::new(PLAIN).await;
     {
         let mut s = world.imap.lock();
@@ -2501,8 +2504,7 @@ async fn uid_search_or_refused_falls_back_to_single_message_id_searches() {
     let source = world.source();
     let (_, cursor) = sync_all(&source, None, 10).await;
 
-    // Copy two messages into Archive at once: join_copies sends a compound OR search for both,
-    // gets BAD, and falls back to single HEADER Message-ID searches.
+    // Sync joins the new copies from the Message-ID index and does not UID SEARCH.
     {
         let mut s = world.imap.lock();
         s.copy("INBOX", 1, "Archive");
@@ -2523,7 +2525,6 @@ async fn uid_search_or_refused_falls_back_to_single_message_id_searches() {
         "first pair joins across folders: {joined_first:?}"
     );
 
-    // Copy two more messages: OR is already known unsupported, so no second OR is sent.
     {
         let mut s = world.imap.lock();
         s.copy("INBOX", 3, "Archive");
@@ -2541,8 +2542,19 @@ async fn uid_search_or_refused_falls_back_to_single_message_id_searches() {
     assert_eq!(
         joined_second.len(),
         2,
-        "second pair joins without re-probing OR: {joined_second:?}"
+        "second pair joins from the index: {joined_second:?}"
     );
+
+    // Excluding a folder still searches. A refused compound OR is probed once, then each
+    // Message-ID is searched alone. The next exclusion does not send OR again.
+    let first_search = source
+        .search(&parse("-in:Archive").unwrap(), 10, None, &HashSet::new())
+        .await;
+    assert!(first_search.is_ok(), "{first_search:?}");
+    let second_search = source
+        .search(&parse("-in:Archive").unwrap(), 10, None, &HashSet::new())
+        .await;
+    assert!(second_search.is_ok(), "{second_search:?}");
 
     let searches = world.imap.lock().logged("UID SEARCH");
     let or_searches: Vec<_> = searches.iter().filter(|l| l.contains(" OR ")).collect();
@@ -2775,45 +2787,57 @@ async fn transient_uid_search_failure_still_retries_without_disabling_search() {
     let world = World::new(CONDSTORE).await;
     {
         let mut s = world.imap.lock();
-        let uid = s.append(
+        s.append(
             "INBOX",
             &message("one@example.com", "one"),
             "01-Nov-2026 10:00:00 +0000",
             &[],
         );
-        s.copy("INBOX", uid, "Archive");
-        s.append(
-            "INBOX",
-            &message("two@example.com", "two"),
-            "02-Nov-2026 10:00:00 +0000",
-            &[],
-        );
     }
     let source = world.source();
-    let first = source.sync(None, 2).await.unwrap();
-    // Inject a transient [UNAVAILABLE] failure on UID SEARCH during the second sync.
+    let (_, cursor) = sync_all(&source, None, 10).await;
+    world.imap.lock().copy("INBOX", 1, "Archive");
+    // The index joins the copy, so this sync does not UID SEARCH HEADER Message-ID.
+    let joined = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(joined.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
+    )));
+    // A move still searches. A transient [UNAVAILABLE] fails that search and does not
+    // turn the form off, so the same move searches again.
     world
         .imap
         .lock()
         .fail_next("UID SEARCH", "NO [UNAVAILABLE] busy");
+    let remove_archive = Action::Move {
+        remote_id: "INBOX/101:1".into(),
+        add: vec![],
+        remove: vec!["Archive".into()],
+    };
     assert!(matches!(
-        source.sync(Some(&first.cursor), 2).await,
+        source.apply(&remove_archive).await,
         Err(Error::Server { .. })
     ));
-    // Next sync retries normally and still joins copies via UID SEARCH.
-    let second = source.sync(Some(&first.cursor), 2).await.unwrap();
-    assert!(second.changes.iter().any(|c| matches!(
-        c,
-        Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
-    )));
+    let before = world.imap.lock().log.len();
+    assert_eq!(
+        source.apply(&remove_archive).await.unwrap(),
+        Applied::Unchanged
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.contains("HEADER Message-ID")),
+        "HEADER search stayed enabled after a transient failure"
+    );
 }
 
 #[tokio::test]
 async fn plain_no_on_uid_search_never_disables_search_forms() {
     use hyperbox_core::contract::source::DraftMirror;
 
-    // 1. copies_selected: a plain NO (Exchange's passing session error) fails the sync as a
-    //    server error instead of turning copy search off and splitting copies into new messages.
+    // 1. copies_selected: a plain NO (Exchange's passing session error) fails the move as a
+    //    rejected command instead of turning copy search off. Sync joins the new copy from
+    //    the Message-ID index and does not search.
     let world = World::new(PLAIN).await;
     {
         let mut s = world.imap.lock();
@@ -2833,31 +2857,47 @@ async fn plain_no_on_uid_search_never_disables_search_forms() {
     let source = world.source();
     let (_, cursor) = sync_all(&source, None, 10).await;
 
-    {
-        let mut s = world.imap.lock();
-        s.copy("INBOX", 1, "Archive");
-        s.fail_next("UID SEARCH", "NO User is authenticated but not connected.");
-    }
-    assert!(matches!(
-        source.sync(Some(&cursor), 10).await,
-        Err(Error::Server { .. })
-    ));
-
-    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    world.imap.lock().copy("INBOX", 1, "Archive");
+    let joined = source.sync(Some(&cursor), 10).await.unwrap();
     assert!(
-        new_messages(&retry.changes).is_empty(),
+        new_messages(&joined.changes).is_empty(),
         "copy must join instead of creating a duplicate: {:?}",
-        retry.changes
+        joined.changes
     );
-    assert!(retry.changes.iter().any(|c| matches!(
+    assert!(joined.changes.iter().any(|c| matches!(
         c,
         Change::Folders { remote_id, folders }
             if remote_id == "INBOX/101:1" && folders == &["INBOX", "Archive"]
     )));
 
+    world
+        .imap
+        .lock()
+        .fail_next("UID SEARCH", "NO User is authenticated but not connected.");
+    let remove_archive = Action::Move {
+        remote_id: "INBOX/101:1".into(),
+        add: vec![],
+        remove: vec!["Archive".into()],
+    };
+    assert!(matches!(
+        source.apply(&remove_archive).await,
+        Err(Error::Rejected(_))
+    ));
+    let before = world.imap.lock().log.len();
+    assert_eq!(
+        source.apply(&remove_archive).await.unwrap(),
+        Applied::Unchanged
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.contains("HEADER Message-ID")),
+        "HEADER search stayed enabled after a plain NO"
+    );
+
     // Message 2 copied later still joins too.
     world.imap.lock().copy("INBOX", 2, "Archive");
-    let later = source.sync(Some(&retry.cursor), 10).await.unwrap();
+    let later = source.sync(Some(&joined.cursor), 10).await.unwrap();
     assert!(new_messages(&later.changes).is_empty());
     assert!(later.changes.iter().any(|c| matches!(
         c,
@@ -3021,7 +3061,8 @@ async fn temporary_bad_on_uid_search_never_disables_search_forms() {
     const EXCHANGE_BAD: &str = "BAD User is authenticated but not connected.";
 
     // 1. copies_selected: Exchange's passing session BAD fails both the HEADER search and the
-    //    UID SEARCH UNSEEN probe, so sync retries instead of disabling copy search.
+    //    UID SEARCH UNSEEN probe, so the move retries instead of disabling copy search.
+    //    Sync joins the new copy from the Message-ID index and does not search.
     let world = World::new(PLAIN).await;
     {
         let mut s = world.imap.lock();
@@ -3041,31 +3082,47 @@ async fn temporary_bad_on_uid_search_never_disables_search_forms() {
     let source = world.source();
     let (_, cursor) = sync_all(&source, None, 10).await;
 
-    {
-        let mut s = world.imap.lock();
-        s.copy("INBOX", 1, "Archive");
-        s.fail_next("UID SEARCH HEADER", EXCHANGE_BAD);
-        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
-    }
-    assert!(matches!(
-        source.sync(Some(&cursor), 10).await,
-        Err(Error::Server { .. })
-    ));
-
-    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    world.imap.lock().copy("INBOX", 1, "Archive");
+    let joined = source.sync(Some(&cursor), 10).await.unwrap();
     assert!(
-        new_messages(&retry.changes).is_empty(),
+        new_messages(&joined.changes).is_empty(),
         "copy must join instead of creating a duplicate: {:?}",
-        retry.changes
+        joined.changes
     );
-    assert!(retry.changes.iter().any(|c| matches!(
+    assert!(joined.changes.iter().any(|c| matches!(
         c,
         Change::Folders { remote_id, folders }
             if remote_id == "INBOX/101:1" && folders == &["INBOX", "Archive"]
     )));
 
+    {
+        let mut s = world.imap.lock();
+        s.fail_next("UID SEARCH HEADER", EXCHANGE_BAD);
+        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
+    }
+    let remove_archive = Action::Move {
+        remote_id: "INBOX/101:1".into(),
+        add: vec![],
+        remove: vec!["Archive".into()],
+    };
+    assert!(matches!(
+        source.apply(&remove_archive).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    assert_eq!(
+        source.apply(&remove_archive).await.unwrap(),
+        Applied::Unchanged
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.contains("HEADER Message-ID")),
+        "HEADER search stayed enabled after a temporary BAD"
+    );
+
     world.imap.lock().copy("INBOX", 2, "Archive");
-    let later = source.sync(Some(&retry.cursor), 10).await.unwrap();
+    let later = source.sync(Some(&joined.cursor), 10).await.unwrap();
     assert!(new_messages(&later.changes).is_empty());
     assert!(later.changes.iter().any(|c| matches!(
         c,
@@ -3196,6 +3253,9 @@ const YANDEX_REFUSAL: &str = "NO [UNAVAILABLE] UID SEARCH Backend error.";
 
 #[tokio::test]
 async fn new_mail_arrives_when_message_id_search_is_always_unavailable() {
+    use hyperbox_core::contract::query::parse;
+    use std::collections::HashSet;
+
     let world = World::new(PLAIN).await;
     {
         let mut s = world.imap.lock();
@@ -3211,7 +3271,8 @@ async fn new_mail_arrives_when_message_id_search_is_always_unavailable() {
     let source = world.source();
     let (_, cursor) = sync_all(&source, None, 10).await;
 
-    // Two messages at once: the compound OR search is refused too.
+    // Two messages at once still arrive. Sync uses the Message-ID index and does not
+    // UID SEARCH HEADER Message-ID.
     for id in ["one", "two"] {
         world.imap.lock().append(
             "INBOX",
@@ -3220,16 +3281,35 @@ async fn new_mail_arrives_when_message_id_search_is_always_unavailable() {
             &[],
         );
     }
+    let arrived = source.sync(Some(&cursor), 10).await.unwrap();
+    assert_eq!(new_messages(&arrived.changes).len(), 2);
+
+    // Excluding a folder still searches every Message-ID at once. The compound OR search
+    // is refused too. Two busy answers, each with a basic search that works, stay errors.
+    // The third counts as a refusal and the exclusion is rejected instead of retrying.
+    let excluded = parse("-in:Archive").unwrap();
+    let stored = HashSet::<String>::new();
     for _ in 0..2 {
+        let before = world.imap.lock().log.len();
         assert!(matches!(
-            source.sync(Some(&cursor), 10).await,
+            source.search(&excluded, 10, None, &stored).await,
             Err(Error::Server { .. })
         ));
+        let lines = world.imap.lock().log[before..].to_vec();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains(" OR ") && l.contains("HEADER Message-ID")),
+            "compound OR search is refused too: {lines:?}"
+        );
     }
-    let third = source.sync(Some(&cursor), 10).await.unwrap();
-    assert_eq!(new_messages(&third.changes).len(), 2);
+    let third = source.search(&excluded, 10, None, &stored).await;
+    assert!(
+        matches!(third, Err(Error::Rejected(_))),
+        "third busy answer counts as a refusal: {third:?}"
+    );
 
-    // The refused search is not sent again.
+    // The refused search is not sent again. A later message still arrives.
     world.imap.lock().append(
         "INBOX",
         &message("three@example.com", "three"),
@@ -3237,8 +3317,13 @@ async fn new_mail_arrives_when_message_id_search_is_always_unavailable() {
         &[],
     );
     let before = world.imap.lock().log.len();
-    let later = source.sync(Some(&third.cursor), 10).await.unwrap();
+    let later = source.sync(Some(&arrived.cursor), 10).await.unwrap();
     assert_eq!(new_messages(&later.changes).len(), 1);
+    let again = source.search(&excluded, 10, None, &stored).await;
+    assert!(
+        matches!(again, Err(Error::Rejected(_))),
+        "exclusion stays refused: {again:?}"
+    );
     assert!(
         !world.imap.lock().log[before..]
             .iter()
@@ -3291,26 +3376,50 @@ async fn passing_unavailable_never_disables_message_id_search() {
     let source = world.source();
     let (_, mut cursor) = sync_all(&source, None, 10).await;
 
-    // Two refusals before each success never add up to three in a row.
+    // Two refusals before each success never add up to three in a row. Sync joins the
+    // copy from the Message-ID index and does not search. A move still searches.
     for uid in [1, 2] {
-        world.imap.lock().copy("INBOX", uid, "Archive");
+        let archive_uid = world.imap.lock().copy("INBOX", uid, "Archive");
+        let joined = source.sync(Some(&cursor), 10).await.unwrap();
+        assert!(new_messages(&joined.changes).is_empty());
+        let remote_id = format!("INBOX/101:{uid}");
+        assert!(joined.changes.iter().any(|c| matches!(
+            c,
+            Change::Folders { remote_id: id, folders }
+                if id == &remote_id && folders == &["INBOX", "Archive"]
+        )));
+        cursor = joined.cursor;
+
+        let remove_archive = Action::Move {
+            remote_id,
+            add: vec![],
+            remove: vec!["Archive".into()],
+        };
         for _ in 0..2 {
             world
                 .imap
                 .lock()
                 .fail_next("UID SEARCH HEADER", YANDEX_REFUSAL);
             assert!(matches!(
-                source.sync(Some(&cursor), 10).await,
+                source.apply(&remove_archive).await,
                 Err(Error::Server { .. })
             ));
         }
-        let retry = source.sync(Some(&cursor), 10).await.unwrap();
-        assert!(new_messages(&retry.changes).is_empty());
-        assert!(retry.changes.iter().any(|c| matches!(
-            c,
-            Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
-        )));
-        cursor = retry.cursor;
+        // The busy answers changed nothing. The next move still searches, finds the copy,
+        // and removes it.
+        assert_eq!(world.imap.lock().uids("Archive"), vec![archive_uid]);
+        let before = world.imap.lock().log.len();
+        assert_eq!(
+            source.apply(&remove_archive).await.unwrap(),
+            Applied::Unchanged
+        );
+        assert!(
+            world.imap.lock().log[before..]
+                .iter()
+                .any(|l| l.contains("HEADER Message-ID")),
+            "HEADER search stayed enabled after two passing refusals"
+        );
+        assert!(world.imap.lock().uids("Archive").is_empty());
     }
 
     // A server that is busy for every search does not count, however long it lasts.
@@ -3320,7 +3429,12 @@ async fn passing_unavailable_never_disables_message_id_search() {
         "02-Nov-2026 10:00:00 +0000",
         &[],
     );
-    world.imap.lock().copy("INBOX", 3, "Archive");
+    let archive_uid = world.imap.lock().copy("INBOX", 3, "Archive");
+    let remove_three = Action::Move {
+        remote_id: "INBOX/101:3".into(),
+        add: vec![],
+        remove: vec!["Archive".into()],
+    };
     for _ in 0..4 {
         {
             let mut s = world.imap.lock();
@@ -3328,18 +3442,23 @@ async fn passing_unavailable_never_disables_message_id_search() {
             s.fail_next("UID SEARCH UNSEEN", "NO [UNAVAILABLE] busy");
         }
         assert!(matches!(
-            source.sync(Some(&cursor), 10).await,
+            source.apply(&remove_three).await,
             Err(Error::Server { .. })
         ));
         world.imap.lock().failures.clear();
     }
+    assert_eq!(world.imap.lock().uids("Archive"), vec![archive_uid]);
     let before = world.imap.lock().log.len();
-    source.sync(Some(&cursor), 10).await.unwrap();
+    assert_eq!(
+        source.apply(&remove_three).await.unwrap(),
+        Applied::Unchanged
+    );
     assert!(
         world.imap.lock().log[before..]
             .iter()
             .any(|l| l.contains("HEADER Message-ID"))
     );
+    assert!(world.imap.lock().uids("Archive").is_empty());
 }
 
 #[tokio::test]

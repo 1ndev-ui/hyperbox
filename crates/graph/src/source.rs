@@ -28,9 +28,10 @@
 //! - A single event is a `Single` item keyed by its own immutable id, with that id as
 //!   `instance`: `@removed` carries only the id, so a removal names the same key and the store
 //!   deletes only a SYNCED row of it.
-//! - Series: Graph sends occurrences and exceptions, never masters. For each series an
-//!   occurrence or an exception names, the source GETs the master once per page set and
-//!   converts its pattern (`recurrence.rs`). A converted series is a `Master` item keyed by the
+//! - Series: Graph sends occurrences and exceptions; a master it also sends only names its
+//!   series. An occurrence can come without its `originalStart`: its start is the same. For
+//!   each series an occurrence or an exception names, the source GETs the master once per page
+//!   set and converts its pattern (`recurrence.rs`). A converted series is a `Master` item keyed by the
 //!   master's id (the store expands it); its exceptions, and occurrences Outlook marks
 //!   cancelled, are `Exception` items keyed by the series and their RECURRENCE-ID (the original
 //!   start), with their own id as `instance`; its plain occurrences are not sent. A series that
@@ -532,6 +533,9 @@ impl Graph {
                 raw.said
                     .iter()
                     .filter_map(|(id, said)| match said {
+                        Said::Live(event) if event.kind == EventType::SeriesMaster => {
+                            Some(id.clone())
+                        }
                         Said::Live(event) => member_of(event).map(str::to_owned),
                         Said::Removed => memo.members.get(id).map(|(series, _)| series.clone()),
                     })
@@ -831,11 +835,18 @@ fn member_of(event: &Event) -> Option<&str> {
 /// `Exception` item when it is not a plain occurrence (an exception, or one Outlook marks
 /// cancelled).
 pub(crate) fn member(event: Event, mapped: &Mapped) -> Option<(String, Option<CalendarItem>)> {
-    let rid = recurrence::recurrence_id(
-        event.original_start.as_deref()?,
-        mapped.all_day,
-        mapped.zone.as_deref(),
-    )?;
+    let original = match (&event.original_start, &event.kind) {
+        (Some(original), _) => original.clone(),
+        // A delta can give an occurrence with little more than its times. One that is no
+        // exception did not move: its start is its original start.
+        (None, EventType::Occurrence) => match (&event.start, mapped.all_day) {
+            (Some(start), true) => format!("{}T00:00:00Z", start.date_time.get(..10)?),
+            (Some(start), false) => start.utc()?.to_string(),
+            (None, _) => return None,
+        },
+        (None, _) => return None,
+    };
+    let rid = recurrence::recurrence_id(&original, mapped.all_day, mapped.zone.as_deref())?;
     if event.kind == EventType::Occurrence && !event.is_cancelled {
         return Some((rid, None));
     }
@@ -995,6 +1006,11 @@ fn assemble(raw: Raw, memo: &mut Memo, fetched: &[(String, Master)]) -> Read {
             }
             Said::Live(event) => *event,
         };
+        // Some mailboxes list a series' master beside its occurrences. The master is read by
+        // itself (`series_master`), so this one only names the series and is not unreadable.
+        if event.kind == EventType::SeriesMaster {
+            continue;
+        }
         let series = member_of(&event).map(str::to_owned);
         let master = series.as_ref().and_then(|s| memo.masters.get(s)).cloned();
         match (series, master) {
@@ -1632,7 +1648,7 @@ mod tests {
             "@odata.deltaLink": DELTA
         }))
         .unwrap();
-        assert_eq!(page.skipped, 6);
+        assert_eq!(page.skipped, 5, "a series' master is not unreadable");
         assert!(page.removed.is_empty());
         assert_eq!(page.items.len(), 1);
     }
@@ -1832,6 +1848,30 @@ mod tests {
             ["s1", "e1"]
         );
         assert_eq!(memo.members.len(), 3);
+    }
+
+    /// A delta gives an occurrence with its times only: it is keyed by its start.
+    #[test]
+    fn an_occurrence_without_its_original_start_is_keyed_by_its_start() {
+        let short = json!({
+            "id": "s1-o1", "type": "occurrence", "seriesMasterId": "s1",
+            "start": { "dateTime": "2026-11-27T09:00:00.0000000", "timeZone": "UTC" },
+            "end": { "dateTime": "2026-11-27T09:30:00.0000000", "timeZone": "UTC" },
+        });
+        let mut moved = short.clone();
+        moved["id"] = "s1-o2".into();
+        moved["type"] = "exception".into();
+        let body = json!({ "value": [short, moved], "@odata.deltaLink": DELTA });
+        let mut memo = Memo::default();
+
+        let page = assembled(body, &mut memo, &fetched(weekly_master("s1")));
+
+        assert_eq!(
+            memo.members.get("s1-o1"),
+            Some(&("s1".to_owned(), "20261127T090000Z".to_owned()))
+        );
+        assert_eq!(page.items.len(), 1, "only the series");
+        assert_eq!(page.skipped, 1, "where the exception moved from is unknown");
     }
 
     #[test]

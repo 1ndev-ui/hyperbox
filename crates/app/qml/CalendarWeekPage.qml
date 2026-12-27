@@ -690,7 +690,10 @@ FocusScope {
         request("calendars")
     }
     function toggleCalendar(key) {
-        hiddenCalendars = hiddenCalendars.includes(key) ? hiddenCalendars.filter(k => k !== key) : [...hiddenCalendars, key]
+        const hide = !hiddenCalendars.includes(key)
+        hiddenCalendars = hide ? [...hiddenCalendars, key] : hiddenCalendars.filter(k => k !== key)
+        // A calendar chosen by name shows even when hidden. Return to the rail's scope.
+        if (hide && scope === key) scope = accountScope < 0 ? "" : "a:" + accountScope
         request("calendars")
     }
     function clockText(minute, axis) {

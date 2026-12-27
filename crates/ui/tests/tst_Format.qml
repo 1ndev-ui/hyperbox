@@ -71,6 +71,8 @@ Item {
         check(Format.displayTime(at(2026, 11, 10, 23, 57)).includes("5 min"), "across midnight")
         const exact = Format.exactTime(at(2026, 11, 10, 23, 57))
         check(exact.includes("2026") && exact.includes("23:57:00") && exact.includes("+00:00"), "exact local time and offset: " + exact)
+        check(Format.displayTime(0) === "" && Format.mailTime(0) === "" && Format.exactTime(0) === "",
+              "a mail with no date shows no time, got " + [Format.displayTime(0), Format.mailTime(0), Format.exactTime(0)].join(" | "))
         Format.locale = Qt.locale("fr_FR")
         check(Format.displayTime(at(2026, 11, 10, 23, 57)).includes("il y a"), "localized relative time")
         Format.locale = Qt.locale("en_GB")

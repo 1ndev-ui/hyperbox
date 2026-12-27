@@ -360,12 +360,9 @@ void LayoutWorker::run(LayoutJobPtr job)
                                                           : qRound(job->defaultFont.pointSizeF() * 96 / 72);
     c.remoteImages = job->remoteImages;
     c.screen = job->screen;
-    // The images written in the mail (`data:`) are the container's own: a document that lays out again
-    // does not load them again.
-    QHash<QString, QByteArray> sources = job->sources;
-    for (auto own = c.sources.cbegin(); own != c.sources.cend(); ++own)
-        if (own.key().startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) sources.insert(own.key(), own.value());
-    c.sources = std::move(sources);
+    // Merged: the bytes of the `data:` images came from the parse, and a layout of the same document
+    // decodes them again.
+    c.sources.insert(job->sources);
     c.measures = 0;
     c.measureNs = 0;
     c.fetchImage = [&result](const QUrl& url) { result->wanted.append(url); };

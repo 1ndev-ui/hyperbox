@@ -29,6 +29,30 @@ pub struct Policy {
     /// When set, only these image addresses are allowed (each also on the image host): an AI
     /// design may use only the images Hyperbox gave it.
     pub only_images: Option<BTreeSet<String>>,
+    /// The images outside the image host.
+    pub remote_images: RemoteImages,
+}
+
+/// Which images outside the image host stay (docs/adr/0025).
+#[derive(Debug, Clone, Default)]
+pub enum RemoteImages {
+    /// None: a design made by Hyperbox or AI.
+    #[default]
+    Drop,
+    /// Only these addresses: an agent keeps the ones the person set, and adds none.
+    Only(BTreeSet<String>),
+    /// Every `https:` address: the person's own HTML.
+    Https,
+}
+
+impl RemoteImages {
+    fn keep(&self, url: &str) -> bool {
+        match self {
+            RemoteImages::Drop => false,
+            RemoteImages::Only(listed) => listed.contains(url) && is_remote_image(url),
+            RemoteImages::Https => is_remote_image(url),
+        }
+    }
 }
 
 /// Sanitized HTML.
@@ -80,6 +104,37 @@ pub fn is_hosted_image(url: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && matches!(ext, "png" | "jpg" | "gif")
+}
+
+/// True for an `https:` address with a host, no user name and no spaces or control characters.
+pub fn is_remote_image(url: &str) -> bool {
+    const SCHEME: &str = "https://";
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some((scheme, rest)) = url.split_at_checked(SCHEME.len()) else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case(SCHEME) {
+        return false;
+    }
+    let host = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
+    !host.is_empty() && !host.contains('@')
+}
+
+/// Every distinct `<img src="...">` address in `html` that passes [`is_remote_image`].
+pub fn remote_images(html: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    html::walk(&html::parse(html), &mut |e| {
+        if e.name == "img"
+            && let Some(src) = e.attr("src").map(str::trim)
+            && is_remote_image(src)
+            && !urls.iter().any(|u: &String| u == src)
+        {
+            urls.push(src.to_owned());
+        }
+    });
+    urls
 }
 
 fn allowed_element(name: &str) -> bool {
@@ -277,11 +332,10 @@ fn clean_src(value: &str, policy: &Policy) -> Option<String> {
     if let Some(cid) = v.strip_prefix("cid:") {
         return policy.cids.contains(cid).then(|| v.to_owned());
     }
-    let allowed = is_hosted_image(v)
-        && policy
-            .only_images
-            .as_ref()
-            .is_none_or(|only| only.contains(v));
+    if let Some(only) = &policy.only_images {
+        return (is_hosted_image(v) && only.contains(v)).then(|| v.to_owned());
+    }
+    let allowed = is_hosted_image(v) || policy.remote_images.keep(v);
     allowed.then(|| v.to_owned())
 }
 
@@ -357,6 +411,7 @@ mod tests {
         let policy = Policy {
             cids: ["logo@x".to_owned()].into(),
             only_images: Some([img('a')].into()),
+            ..Policy::default()
         };
         let html = format!(
             "<img src=\"cid:logo@x\"><img src=\"{}\"><img src=\"{}\"><img src=\"cid:other\">",
@@ -383,6 +438,62 @@ mod tests {
         assert_eq!(
             sanitize(&grows, &Policy::default()),
             Err(SanitizeError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn remote_images_only_when_policy_allows() {
+        let policy = Policy {
+            remote_images: RemoteImages::Https,
+            ..Policy::default()
+        };
+        let html = "<img src=\"https://example.com/logo.png\" alt=\"Acme\">\
+                    <img src=\"http://example.com/plain.png\">\
+                    <img src=\"https://user:pass@example.com/a.png\">\
+                    <img src=\"data:image/png;base64,AAAA\">";
+        let out = sanitize(html, &policy).unwrap();
+        assert_eq!(
+            out.html,
+            "<img src=\"https://example.com/logo.png\" alt=\"Acme\">"
+        );
+        assert_eq!(
+            remote_images(html),
+            vec!["https://example.com/logo.png".to_owned()]
+        );
+        let listed = Policy {
+            remote_images: RemoteImages::Only(["https://example.com/a.svg?x=1&y=2".into()].into()),
+            ..Policy::default()
+        };
+        assert_eq!(
+            sanitize(
+                "<img src=\"HTTPS://example.com/b.png\"><img src=\"https://example.com/a.svg?x=1&amp;y=2\">",
+                &listed
+            )
+            .unwrap()
+            .html,
+            "<img src=\"https://example.com/a.svg?x=1&amp;y=2\">"
+        );
+        assert!(is_remote_image("HTTPS://example.com/b.png"));
+        for bad in [
+            "https://",
+            "https:///a.png",
+            "https://a b/c.png",
+            "//example.com/a.png",
+            "é",
+        ] {
+            assert!(!is_remote_image(bad), "{bad}");
+        }
+        // `only_images` still restricts AI designs, whatever `remote_images` says.
+        let strict = Policy {
+            only_images: Some([img('a')].into()),
+            remote_images: RemoteImages::Https,
+            ..Policy::default()
+        };
+        assert_eq!(
+            sanitize("<img src=\"https://example.com/logo.png\">", &strict)
+                .unwrap()
+                .html,
+            ""
         );
     }
 

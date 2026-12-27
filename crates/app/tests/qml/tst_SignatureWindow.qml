@@ -10,7 +10,7 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // starts from the sent mail (a fixture, never the store) with the AI tip; a click on a line opens
 // it and typing changes the preview; Esc goes back to the list with the focus on that row; links
 // are added (the site's icon and type from the address), shown as words and removed; a preset and
-// a custom colour; HTML makes it own HTML and "Use a design again" asks first; Undo; Cancel asks
+// a custom colour; HTML makes it own HTML, which keeps an image from any https address, and "Use a design again" asks first; Undo; Cancel asks
 // before it drops changes; Ctrl Enter saves (the composer's reader gets the mail HTML) and the
 // window opens again as "Signature" with no search; "Turn on AI" opens Settings › AI; the tip
 // closes for good. Uploads never reach the network (`uploadMode`).
@@ -150,9 +150,10 @@ Item {
                   const code = test.named("signatureCode")
                   test.click(code)
                   code.cursorPosition = code.length
-                  test.type(" ")
+                  test.type('<img src="https://example.com/mark.svg">')
               } },
-            { what: "an edit makes it own HTML", until: () => test.model().design === "custom",
+            { what: "an edit makes it own HTML", until: () => test.model().design === "custom" },
+            { what: "an image from any https address stays", until: () => test.win.editor.previewLight.indexOf("https://example.com/mark.svg") >= 0,
               then: () => test.click(test.named("signatureHtml")) },
             { what: "the inspector says so", until: () => !!test.named("signatureDesignAgain"),
               then: () => test.click(test.named("signatureDesignAgain")) },

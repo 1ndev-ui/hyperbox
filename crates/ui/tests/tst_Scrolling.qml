@@ -7,8 +7,8 @@ import "support"
 
 // Run by crates/app/tests/qml.rs. Native scrolling (WheelScroller, docs/adr/0008): a real wheel
 // notch moves one step (Qt's own Flickable moved 72 px with a long kinetic tail); notches add
-// up; a touchpad moves 2.5 px per finger pixel (GTK 4). On macOS the system supplies momentum.
-// Elsewhere the view glides on after a fast lift, not after
+// up; a touchpad moves 1 px per input pixel on macOS, 2.5 elsewhere (GTK 4). On macOS the system
+// supplies momentum. Elsewhere the view glides on after a fast lift, not after
 // fingers that stopped; a new swipe during a glide adds to its speed; a
 // press stops a glide; the scroll bar shows while the view scrolls; past an end, a view with
 // overscroll stretches only on an elastic platform (macOS), by AppKit's numbers, never for a mouse,
@@ -62,7 +62,7 @@ Item {
         function onYChanged() { root.peak = Math.max(root.peak, root.stretched()) }
     }
 
-    // A touchpad event as Wayland sends it.
+    // A touchpad event with a pixel delta.
     function finger(dy, phase, to = scroller) {
         to.handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, dy), phase: phase,
                           modifiers: Qt.NoModifier, accepted: true }, true)
@@ -92,7 +92,8 @@ Item {
                 view.contentY = 0
                 finger(0, Qt.ScrollBegin)
                 finger(-20, Qt.ScrollUpdate)
-                check(view.contentY === 50, `a touchpad moves 2.5 px per finger pixel at once, got ${view.contentY}`)
+                const expected = Qt.platform.os === "osx" ? 20 : 50
+                check(view.contentY === expected, `20 px of input move the view ${expected} px at once, got ${view.contentY}`)
                 for (let i = 0; i < 4; i++) finger(-40, Qt.ScrollUpdate)
                 root.mark = view.contentY
                 finger(0, Qt.ScrollEnd)
@@ -149,7 +150,7 @@ Item {
                 peakWatch.target = elastic.contentItem.transform[0]
                 root.peak = 0
                 finger(0, Qt.ScrollBegin, elasticScroller)
-                for (let i = 0; i < 3; i++) finger(15, Qt.ScrollUpdate, elasticScroller)
+                for (let i = 0; i < 3; i++) finger(40, Qt.ScrollUpdate, elasticScroller)
                 finger(0, Qt.ScrollEnd, elasticScroller)
             } },
             { what: "the bounce at the top", until: () => mac || (root.peak > 0 && root.stretched() === 0), then: () => {

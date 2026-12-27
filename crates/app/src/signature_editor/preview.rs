@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use base64::Engine;
 use hyperbox_signature::{
-    Design, IMAGE_HOST, Icons, LinkKind, LinkStyle, Paper, Policy, Rgb, Signature, icon_png,
-    kind_of, render, sanitize,
+    Design, IMAGE_HOST, Icons, LinkKind, LinkStyle, Paper, Policy, RemoteImages, Rgb, Signature,
+    escape_html, icon_png, kind_of, render, sanitize,
 };
 use sha2::{Digest, Sha256};
 
@@ -103,10 +103,27 @@ fn page(body: &str) -> String {
     format!("<html><body style=\"margin:0\">{body}</body></html>")
 }
 
-/// The mail HTML: the images on the image host, through the sanitizer.
+/// The person's own HTML keeps the images of any `https:` address; a design made by Hyperbox or
+/// AI has its images on the image host.
+pub fn policy(design: Design) -> Policy {
+    Policy {
+        remote_images: match design {
+            Design::Custom => RemoteImages::Https,
+            Design::Builtin(_) | Design::Ai => RemoteImages::Drop,
+        },
+        ..Policy::default()
+    }
+}
+
+/// An image's bytes as a `data:` URL; the page finds the format from the bytes.
+pub fn image_data_url(bytes: &[u8]) -> String {
+    data_url(bytes, "image/*")
+}
+
+/// The mail HTML, with the images at their addresses, through the sanitizer.
 pub fn mail_html(sig: &Signature, set: &IconSet) -> Option<String> {
     let html = render(sig, &set.hosted, Paper::Light);
-    sanitize(&html, &Policy::default()).ok().map(|c| c.html)
+    sanitize(&html, &policy(sig.design)).ok().map(|c| c.html)
 }
 
 pub fn render_all(sig: &Signature, cache: &mut IconCache, images: &[LocalLogo]) -> Rendered {
@@ -114,7 +131,7 @@ pub fn render_all(sig: &Signature, cache: &mut IconCache, images: &[LocalLogo]) 
     // The preview: the same HTML with the images as data, so nothing is fetched.
     let mut shown = sig.clone();
     if shown.design == Design::Custom
-        && let Ok(clean) = sanitize(&shown.html, &Policy::default())
+        && let Ok(clean) = sanitize(&shown.html, &policy(shown.design))
     {
         shown.html = clean.html;
     }
@@ -131,7 +148,12 @@ pub fn render_all(sig: &Signature, cache: &mut IconCache, images: &[LocalLogo]) 
             }
         }
         for image in images {
-            html = html.replace(image.url.as_str(), &image.data);
+            // The whole attribute, as the HTML writes it: an address can hold `&`, start another
+            // address, or be a link too.
+            html = html.replace(
+                &format!("src=\"{}\"", escape_html(&image.url)),
+                &format!("src=\"{}\"", image.data),
+            );
         }
         html
     };
@@ -228,6 +250,39 @@ mod tests {
     fn hosted_urls_are_the_hosts_names() {
         let url = hosted_url(b"abc", "png");
         assert!(hyperbox_signature::is_hosted_image(&url), "{url}");
+    }
+
+    #[test]
+    fn custom_html_keeps_https_images_in_preview_and_mail() {
+        let url = "https://example.com/logo?w=44&h=44";
+        let written = "https://example.com/logo?w=44&amp;h=44";
+        let longer = "https://example.com/logo?w=44&amp;h=440";
+        let mut s = sig();
+        s.design = Design::Custom;
+        s.html = format!(
+            "<a href=\"{url}\"><img src=\"{url}\" alt=\"Acme\"></a><img src=\"{longer}\"><div>Lina</div>"
+        );
+        let mut cache = IconCache::default();
+        let r = render_all(&s, &mut cache, &[]);
+        for html in [&r.light, &r.dark] {
+            assert!(html.contains(&format!("src=\"{written}\"")), "{html}");
+        }
+        let local = LocalLogo {
+            url: url.to_owned(),
+            data: image_data_url(b"logo"),
+        };
+        let r_loaded = render_all(&s, &mut cache, &[local]);
+        for html in [&r_loaded.light, &r_loaded.dark] {
+            assert!(html.contains("<img src=\"data:image/*;base64,"), "{html}");
+            assert!(!html.contains(&format!("src=\"{written}\"")), "{html}");
+            assert!(html.contains(&format!("href=\"{written}\"")), "{html}");
+            assert!(html.contains(&format!("src=\"{longer}\"")), "{html}");
+        }
+        let mail = mail_html(&s, &icons(&s, &mut cache)).unwrap();
+        assert!(mail.contains(&format!("src=\"{written}\"")), "{mail}");
+        s.design = Design::Ai;
+        let mail = mail_html(&s, &icons(&s, &mut cache)).unwrap();
+        assert!(!mail.contains("<img"), "an AI design: {mail}");
     }
 
     #[test]

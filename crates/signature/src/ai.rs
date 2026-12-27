@@ -70,7 +70,7 @@ Beyond the logo, a design may use up to 12 images of its own, whatever suits the
 - "file": a file you saved in your working folder (only when you have tools, see Tools): a plain name such as "yahoo.png".
 - "svg": a drawing you write: one <svg> with a viewBox, shapes and paths only. Text in an SVG is not drawn (there are no fonts): draw letters as paths. No <image>, no links, no scripts, no CSS. Hyperbox draws it as a PNG.
 - "url": a public https: address of an image that exists for sure. PNG, JPEG, GIF or SVG, at most 1 MB. Do not guess addresses: a wrong one is a missing image.
-Hyperbox makes each image, puts it on its own image host, and removes an image it could not make. Set the size in the HTML at the size it shows (a height is enough for most), and save files at about twice that size, so they stay sharp. Never put an address outside Hyperbox's image host in the HTML: images go through "images". An "images" list may be empty.
+Hyperbox makes each image, puts it on its own image host, and removes an image it could not make. Set the size in the HTML at the size it shows (a height is enough for most), and save files at about twice that size, so they stay sharp. Never put a new address outside Hyperbox's image host in the HTML: new images go through "images". An "images" list may be empty.
 
 # Field parts
 Mark the parts that hold a field, so Hyperbox can fill in the person's later edits of that field and keep your design (unmarked content stays exactly as you wrote it):

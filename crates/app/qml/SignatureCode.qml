@@ -113,7 +113,7 @@ Rectangle {
                 style: Theme.text.caption
                 color: Theme.fgMuted
                 wrapMode: Text.WordWrap
-                text: qsTr("When you send, Hyperbox removes scripts, forms and remote fonts.")
+                text: qsTr("When you send, Hyperbox removes scripts, forms and remote fonts. Images need an https address. Gmail and Outlook do not show SVG images.")
             }
         }
     }

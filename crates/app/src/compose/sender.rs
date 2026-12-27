@@ -7,7 +7,7 @@ use hyperbox_core::contract::model::{Account, Address, Identity, MessageMeta};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use hyperbox_signature::{Policy, Signature, sanitize};
+use hyperbox_signature::{Design, Policy, Signature, sanitize};
 
 use super::rich::Rich;
 use super::valid_address;
@@ -158,22 +158,25 @@ pub fn sending(stored: &Value) -> Option<Sending> {
         }
     } else {
         let mail = stored.get(MAIL_HTML).and_then(Value::as_str);
-        let (html, text) = match Signature::from_stored(stored) {
+        let (html, text, policy) = match Signature::from_stored(stored) {
             Ok(sig) => {
                 let html = match mail {
-                    Some(mail) => mail.to_owned(),
-                    None => crate::signature_editor::mail_html(&sig)?,
+                    // The person's own HTML is its mail HTML: the stored copy can come from a
+                    // Hyperbox that dropped images it now keeps.
+                    Some(mail) if sig.design != Design::Custom => mail.to_owned(),
+                    _ => crate::signature_editor::mail_html(&sig)?,
                 };
-                (html, hyperbox_signature::text_part(&sig))
+                let policy = crate::signature_editor::preview::policy(sig.design);
+                (html, hyperbox_signature::text_part(&sig), policy)
             }
             // A newer Hyperbox wrote it: its mail HTML still goes out as it is.
             Err(_) => {
                 let html = mail?.to_owned();
                 let text = Rich::parse(&html).text();
-                (html, text)
+                (html, text, Policy::default())
             }
         };
-        let clean = sanitize(&html, &Policy::default()).ok()?.html;
+        let clean = sanitize(&html, &policy).ok()?.html;
         Sending {
             html: clean,
             text: text.trim().to_owned(),
@@ -576,6 +579,21 @@ mod tests {
         assert_eq!(sends.html, rich.mail_html());
         assert_eq!(sends.text, rich.text().trim());
         assert!(sending(&json!({ "html": "<p><br></p>" })).is_none());
+    }
+
+    #[test]
+    fn own_html_sends_the_images_of_any_https_address() {
+        let img = "<img src=\"https://example.com/logo.svg?a=1&amp;b=2\">";
+        // The mail HTML an older Hyperbox stored, without the image.
+        let mut stored = json!({
+            "v": 2, "design": "custom", "fields": {}, "mail": "<b>Lina</b>",
+            "html": format!("<b>Lina</b>{img}<img src=\"http://example.com/p.gif\"><script>x()</script>"),
+        });
+        assert_eq!(sending(&stored).unwrap().html, format!("<b>Lina</b>{img}"));
+        // An AI design's images are on the image host only.
+        stored["design"] = json!("ai");
+        stored["mail"] = json!(format!("<b>Lina</b>{img}"));
+        assert_eq!(sending(&stored).unwrap().html, "<b>Lina</b>");
     }
 
     #[test]

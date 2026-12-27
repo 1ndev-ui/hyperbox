@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A large picture on the clipboard (a screenshot) goes into the text
 // with real keys. The window does not stand still while the file of the picture is written, the words
-// typed right after it stay behind it, and the draft has the picture.
+// typed right after it stay behind it, and the draft has the picture. The decoded picture then leaves
+// the memory.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -63,6 +64,9 @@ Item {
                   check(test.longest < 100, "the window stood still for " + test.longest + " ms")
                   const html = test.body.format.html()
                   check(html.indexOf("Look: <img") >= 0 && html.indexOf("nice") > html.indexOf("<img"), "the words stay around it: " + html)
+                  check(WheelInput.copyNoise(0, 0), "an empty clipboard")
+              } },
+            { what: "nothing holds the decoded picture", until: () => WheelInput.noisePictures() === 0, then: () => {
                   sheet.discardClicked()
               } },
             { what: "the sheet goes", until: () => !sheet.visible, then: () => compose.toast.close() },

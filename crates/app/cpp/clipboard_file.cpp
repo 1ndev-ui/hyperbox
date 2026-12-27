@@ -1,12 +1,10 @@
 #include "clipboard_file.h"
 
-#include <future>
 #include <optional>
 #include <thread>
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
-#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaObject>
@@ -14,9 +12,12 @@
 #include <QtCore/QMimeDatabase>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QThreadPool>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
+#include <QtCore/QWaitCondition>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
@@ -52,13 +53,16 @@ void hyperbox_app_copy_file(const QString &path, bool image)
 
 namespace {
 
-// The pasted pictures: their folder, and by path the worker that writes the file. The process waits
-// for the workers when it ends, before the folder goes.
+// The pasted pictures: their folder, and the files that the workers still write. A worker drops its
+// picture when the file is there. The pool is last: when the process ends it waits for its workers,
+// before the rest goes.
 struct Pastes
 {
     std::optional<QTemporaryDir> folder;
     QMutex lock;
-    QHash<QString, std::shared_future<void>> writes;
+    QSet<QString> writing;
+    QWaitCondition written;
+    QThreadPool workers;
 };
 Pastes &pastes()
 {
@@ -70,13 +74,10 @@ Pastes &pastes()
 
 void hyperbox_app_finish_paste(const QString &path)
 {
-    std::shared_future<void> write;
-    {
-        const QMutexLocker lock(&pastes().lock);
-        write = pastes().writes.value(path);
-    }
-    if (write.valid())
-        write.wait();
+    Pastes &all = pastes();
+    const QMutexLocker lock(&all.lock);
+    while (all.writing.contains(path))
+        all.written.wait(&all.lock);
 }
 
 QString hyperbox_app_clipboard_attachments()
@@ -118,12 +119,19 @@ QString hyperbox_app_clipboard_attachments()
         const QString path = parent.filePath(subdir + QStringLiteral("/image.png"));
         // On a worker: a large picture takes most of a second. The file gets its name when it is
         // whole, so nothing reads half of it.
-        const QMutexLocker lock(&pastes().lock);
-        pastes().writes.insert(path, std::async(std::launch::async, [image, path] {
+        Pastes &all = pastes();
+        {
+            const QMutexLocker lock(&all.lock);
+            all.writing.insert(path);
+        }
+        all.workers.start([&all, image, path] {
             const QString part = path + QStringLiteral(".part");
             if (image.save(part, "PNG"))
                 QFile::rename(part, path);
-        }));
+            const QMutexLocker lock(&all.lock);
+            all.writing.remove(path);
+            all.written.wakeAll();
+        });
         localFiles.append(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
     }
     return localFiles.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(localFiles).toJson(QJsonDocument::Compact));

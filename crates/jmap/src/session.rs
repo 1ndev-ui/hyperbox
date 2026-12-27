@@ -43,7 +43,7 @@ pub struct Hosts(Allowed);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Allowed {
-    /// These hosts, each on the default port.
+    /// These hosts and the hosts below them, each on the default port.
     Pinned(Vec<String>),
     /// The session's own host, or a host of its site, on the session's port. `site` is `None`
     /// for an IP address or a public suffix: then only the host itself.
@@ -56,7 +56,9 @@ enum Allowed {
 
 impl Hosts {
     /// `pinned`: the provider profile's hosts (Fastmail: `api.fastmail.com` and
-    /// `www.fastmailusercontent.com`, the download host). With none, the session's own site.
+    /// `fastmailusercontent.com`, the download site), with the hosts below them: Fastmail's
+    /// session names a regional server (`phl.api.fastmail.com`). With none, the session's own
+    /// site.
     pub(crate) fn new(session: &Url, pinned: &[&str]) -> Self {
         if !pinned.is_empty() {
             return Self(Allowed::Pinned(
@@ -81,7 +83,7 @@ impl Hosts {
                 url.port().is_none()
                     && url
                         .host_str()
-                        .is_some_and(|h| hosts.iter().any(|ok| ok == h))
+                        .is_some_and(|h| hosts.iter().any(|ok| below(h, ok)))
             }
             Allowed::Origin {
                 host,
@@ -96,6 +98,12 @@ impl Hosts {
         };
         url.scheme() == "https" && host_ok && url.username().is_empty() && url.password().is_none()
     }
+}
+
+/// `host` is `pinned` or a name below it.
+fn below(host: &str, pinned: &str) -> bool {
+    host.strip_suffix(pinned)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
 /// The registrable domain of a host name (`api.example.co.uk` → `example.co.uk`); `None` for a

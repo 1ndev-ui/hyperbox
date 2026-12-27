@@ -35,6 +35,9 @@ use crate::xml::{Element, Ns};
 /// Redirects followed for one request (`.well-known` to the DAV root and so on).
 const MAX_REDIRECTS: usize = 5;
 
+/// The path that redirects to the server's DAV root (RFC 6764).
+const WELL_KNOWN: &str = "/.well-known/caldav";
+
 /// How a backend works around one server's known faults. The provider table sets it; the
 /// caller stores it with the home, as `{"quirks": {…}}` in the calendar service's
 /// `discovered` ([`Quirks::from_discovered`]).
@@ -79,6 +82,8 @@ struct Provider {
     /// Address domains that use it.
     domains: &'static [&'static str],
     host: &'static str,
+    /// Where discovery starts on `host`.
+    start: &'static str,
     /// Hosts in this domain may serve the principal and the home.
     site: &'static str,
     quirks: Quirks,
@@ -95,12 +100,15 @@ const PROVIDERS: &[Provider] = &[
     Provider {
         domains: &["fastmail.com", "fastmail.fm"],
         host: "caldav.fastmail.com",
+        // Its root answers 404 with and without a sign-in.
+        start: WELL_KNOWN,
         site: "fastmail.com",
         quirks: CYRUS,
     },
     Provider {
         domains: &["icloud.com", "me.com", "mac.com"],
         host: "caldav.icloud.com",
+        start: "/",
         site: "icloud.com",
         quirks: Quirks {
             one_get_at_a_time: true,
@@ -112,6 +120,7 @@ const PROVIDERS: &[Provider] = &[
     Provider {
         domains: &["yahoo.com", "ymail.com", "rocketmail.com"],
         host: "caldav.calendar.yahoo.com",
+        start: "/",
         site: "yahoo.com",
         quirks: CYRUS,
     },
@@ -158,11 +167,17 @@ impl Candidate {
 
     /// A calendar address the person typed (or said yes to): an `https` URL with a host name.
     /// Its redirects, principal and home stay on its host's site, as for an off-site candidate.
+    /// A known provider's bare host starts where that provider's discovery does.
     pub fn typed(url: &str) -> Option<Confirmed> {
-        let url = Url::parse(url.trim()).ok()?;
+        let mut url = Url::parse(url.trim()).ok()?;
         let host = url.host_str()?.to_ascii_lowercase();
         if url.scheme() != "https" || !is_host_name(&host) {
             return None;
+        }
+        if url.path() == "/"
+            && let Some(provider) = PROVIDERS.iter().find(|p| p.host == host)
+        {
+            url.set_path(provider.start);
         }
         Some(Confirmed(Self {
             url,
@@ -255,14 +270,14 @@ impl Discovery {
             .find(|p| p.domains.contains(&&*domain))
             .and_then(|p| {
                 Some(Candidate {
-                    url: Url::parse(&format!("https://{}/", p.host)).ok()?,
+                    url: Url::parse(&format!("https://{}{}", p.host, p.start)).ok()?,
                     from: Step::Provider,
                     verified: true,
                     site: p.site.into(),
                 })
             });
         let srv = self.srv(&domain).await;
-        let well_known = Url::parse(&format!("https://{domain}/.well-known/caldav"))
+        let well_known = Url::parse(&format!("https://{domain}{WELL_KNOWN}"))
             .ok()
             .map(|url| Candidate {
                 url,
@@ -283,7 +298,8 @@ impl Discovery {
                 candidate,
                 &mut challenged,
             )
-            .await?
+            .await
+            .inspect_err(|e| log_failed("the start address", e))?
         {
             Reply::Answer(url, answer) => (url, answer),
             Reply::OffSite(next) => return Ok(Found::Unverified(next)),
@@ -302,7 +318,8 @@ impl Discovery {
                 candidate,
                 &mut challenged,
             )
-            .await?
+            .await
+            .inspect_err(|e| log_failed("the account's own address", e))?
         {
             Reply::Answer(url, answer) => (url, answer),
             Reply::OffSite(next) => return Ok(Found::Unverified(next)),
@@ -342,7 +359,7 @@ impl Discovery {
             .iter()
             .find_map(|t| t.strip_prefix("path=").map(str::to_owned))
             .filter(|p| p.starts_with('/'))
-            .unwrap_or_else(|| "/.well-known/caldav".into());
+            .unwrap_or_else(|| WELL_KNOWN.into());
         let url = Url::parse(&format!("https://{}:{}{path}", record.target, record.port)).ok()?;
         // The check runs on the host the request goes to, not on the record's text.
         let host = url.host_str()?.to_owned();
@@ -415,6 +432,12 @@ impl Discovery {
             };
         }
     }
+}
+
+/// Which request of discovery failed: the errors of all of them read the same. `error` names
+/// no URL or address. Not a warning: `find` goes on to the next start point.
+fn log_failed(step: &str, error: &Error) {
+    log::info!("finding the calendar server: {step} failed: {error}");
 }
 
 fn provider_of(host: &str) -> Option<&'static Provider> {

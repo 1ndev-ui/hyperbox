@@ -22,8 +22,9 @@ pub const JMAP_SESSION: &str = "https://api.fastmail.com/jmap/session";
 /// The JMAP host, as the account's pages name it.
 pub const JMAP_HOST: &str = "api.fastmail.com";
 
-/// The hosts that a Fastmail token may go to over JMAP: the API and the downloads.
-pub(crate) const JMAP_HOSTS: [&str; 2] = [JMAP_HOST, "www.fastmailusercontent.com"];
+/// The hosts that a Fastmail token may go to over JMAP, with the hosts below them: the API and
+/// the downloads. The session names the account's regional servers (`phl.api.fastmail.com`).
+pub(crate) const JMAP_HOSTS: [&str; 2] = [JMAP_HOST, "fastmailusercontent.com"];
 
 /// Where Fastmail sign-in is.
 #[derive(Clone)]

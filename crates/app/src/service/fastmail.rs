@@ -113,7 +113,8 @@ pub(super) async fn find_calendar(
     };
     let calendars = CalDav::new(net, credentials(), service.home.clone(), service.quirks)?
         .calendars()
-        .await?;
+        .await
+        .inspect_err(|e| log_failed("the list of calendars", e))?;
     let calendar = NewCalendar {
         home_set: service.home.to_string(),
         discovered: caldav_discovered(&service.quirks),

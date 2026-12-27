@@ -271,15 +271,15 @@ impl FakeJmap {
         self.state.lock().unwrap()
     }
 
-    /// Writes the session's URLs on Fastmail's hosts, as Fastmail does: the API on one and the
-    /// downloads on the other.
+    /// Writes the session's URLs on Fastmail's hosts, as Fastmail does: the API on the account's
+    /// regional host and the downloads on another site.
     pub fn on_fastmail(&self) {
         let mut state = self.state();
         for (url, host) in [
-            ("apiUrl", "api.fastmail.com"),
-            ("downloadUrl", "www.fastmailusercontent.com"),
-            ("uploadUrl", "api.fastmail.com"),
-            ("eventSourceUrl", "api.fastmail.com"),
+            ("apiUrl", "phl.api.fastmail.com"),
+            ("downloadUrl", "phl.www.fastmailusercontent.com"),
+            ("uploadUrl", "phl.api.fastmail.com"),
+            ("eventSourceUrl", "phl.api.fastmail.com"),
         ] {
             let moved = state.session[url].as_str().unwrap().replace(HOST, host);
             state.session[url] = moved.into();

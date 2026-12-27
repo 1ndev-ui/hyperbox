@@ -2339,6 +2339,7 @@ dependencies = [
  "hyperbox-ical",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "quick-xml",
  "reqwest",
  "serde",

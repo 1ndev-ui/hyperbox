@@ -134,6 +134,10 @@ ColumnLayout {
             focusPolicy: Qt.NoFocus
             text: row.text
             checked: row.modelData.checkBusy
+            // The choice is the page's: the calendar for new bookings stays checked after a press.
+            checkable: false
+            Accessible.checkable: true
+            Accessible.checked: checked
             onClicked: root.setChecked(row.modelData, !row.modelData.checkBusy)
             background: Rectangle {
                 implicitWidth: 14; implicitHeight: 14; radius: Theme.radiusXs

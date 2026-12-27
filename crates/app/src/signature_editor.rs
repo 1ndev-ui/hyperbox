@@ -1248,7 +1248,7 @@ impl qobject::SignatureEditor {
             Design::Builtin(_) | Design::Ai => Vec::new(),
         };
         let model = Some(self.ai_model().to_string()).filter(|m| !m.is_empty());
-        // Every signature run has the agent's tools: its own folder, the web, images.
+        // Every signature run has web search and web fetch.
         let spec = Spec {
             backend,
             env,
@@ -1262,9 +1262,9 @@ impl qobject::SignatureEditor {
             }),
             tools: true,
             answer_steps: ANSWER_STEPS,
-            // The answer's own images are made before it shows: drawn, fetched or read from the
-            // run's folder, with their image host addresses.
-            finish: Box::new(move |mut answer, folder, tell| {
+            // The answer's own images are made before it shows: drawn or fetched by Hyperbox,
+            // with their image host addresses.
+            finish: Box::new(move |mut answer, tell| {
                 Box::pin(async move {
                     let asks = answer
                         .value
@@ -1274,8 +1274,7 @@ impl qobject::SignatureEditor {
                     if asks {
                         tell.step(MAKING_IMAGES);
                     }
-                    let report =
-                        images::resolve(&mut answer.value, folder.as_deref(), &remote).await;
+                    let report = images::resolve(&mut answer.value, &remote).await;
                     for note in report.notes {
                         tell.line(note);
                     }

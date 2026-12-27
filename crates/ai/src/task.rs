@@ -23,9 +23,8 @@ pub struct Task {
     pub model: Option<String>,
     pub limits: Limits,
     /// `None`: the tool runs with no tools at all (no files, no commands, no web). A folder: the
-    /// tool runs as it normally does, with its own tools (the shell, the web, files), in this
-    /// folder, and it may leave files there for the caller. The caller makes the folder and
-    /// removes it after the run.
+    /// tool runs there with web search and web fetch, and no other tool. The caller makes the
+    /// folder and removes it after the run.
     pub workspace: Option<std::path::PathBuf>,
 }
 
@@ -45,7 +44,7 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// For a run with tools: downloads and image work take minutes, and a tool call can be
+    /// For a run with tools: searches and pages take minutes, and a tool call can be
     /// quiet for a while.
     pub fn with_tools() -> Limits {
         Limits {

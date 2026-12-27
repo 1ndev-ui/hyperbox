@@ -18,7 +18,7 @@
 //!     task: Box::new(move |_| task),
 //!     tools: false,
 //!     answer_steps: &[("body", "writing")],
-//!     finish: Box::new(|answer, _, _| Box::pin(async move { Ok(answer) })),
+//!     finish: Box::new(|answer, _| Box::pin(async move { Ok(answer) })),
 //! };
 //! let started = self.as_mut().rust_mut().ai.start(qt, spec, Self::ai_update, Self::ai_done);
 //! ```
@@ -52,15 +52,10 @@ pub enum Update {
 pub type OnUpdate<T> = fn(Pin<&mut T>, u64, Update);
 pub type OnDone<T, R> = fn(Pin<&mut T>, u64, Option<Result<R, AiError>>);
 
-/// The feature's work on the answer, in the run's thread: the answer, the run's folder (a run
-/// with tools) and the way to report.
+/// The feature's work on the answer, in the run's thread: the answer and the way to
+/// report.
 pub type Finish<T, R> = Box<
-    dyn FnOnce(
-            Answer,
-            Option<PathBuf>,
-            Tell<T>,
-        ) -> Pin<Box<dyn Future<Output = Result<R, AiError>> + Send>>
-        + Send,
+    dyn FnOnce(Answer, Tell<T>) -> Pin<Box<dyn Future<Output = Result<R, AiError>> + Send>> + Send,
 >;
 
 /// One run's request.
@@ -70,7 +65,7 @@ pub struct Spec<T: Threading, R> {
     /// The task; for a run with tools it gets the run's new folder (see
     /// `hyperbox_signature::ai::with_tools` for a brief that says so).
     pub task: Box<dyn FnOnce(Option<PathBuf>) -> Task + Send>,
-    /// The agent's tools on: the run gets a folder of its own.
+    /// Web search and web fetch on: the run gets a folder of its own.
     pub tools: bool,
     /// The answer's keys that start a step: `("html", "layout")`.
     pub answer_steps: &'static [(&'static str, &'static str)],
@@ -209,8 +204,7 @@ async fn run<T: Threading + 'static, R>(spec: Spec<T, R>, tell: &Tell<T>) -> Res
     } else {
         None
     };
-    let path = folder.as_ref().map(|f| f.path().to_owned());
-    let task = (spec.task)(path.clone());
+    let task = (spec.task)(folder.as_ref().map(|f| f.path().to_owned()));
     let mut events = hyperbox_ai::driver(spec.backend, spec.env).run(task);
     let mut steps = Steps::new(spec.answer_steps);
     let mut stream = String::new();
@@ -258,7 +252,7 @@ async fn run<T: Threading + 'static, R>(spec: Spec<T, R>, tell: &Tell<T>) -> Res
         "{name} answered ({} characters).",
         answer.value.to_string().len()
     ));
-    let result = (spec.finish)(answer, path, tell.clone()).await;
+    let result = (spec.finish)(answer, tell.clone()).await;
     drop(folder);
     result
 }

@@ -2181,6 +2181,7 @@ dependencies = [
  "hyperbox-mcp",
  "hyperbox-migrate",
  "hyperbox-mime",
+ "hyperbox-net",
  "hyperbox-providers",
  "hyperbox-render",
  "hyperbox-signature",
@@ -2218,6 +2219,7 @@ version = "0.0.0-dev"
 dependencies = [
  "agent-client-protocol",
  "futures",
+ "hyperbox-net",
  "libc",
  "log",
  "serde_json",
@@ -2586,6 +2588,7 @@ dependencies = [
  "hyperbox-core",
  "reqwest",
  "tokio",
+ "url",
  "wiremock",
 ]
 

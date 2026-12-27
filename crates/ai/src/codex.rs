@@ -120,16 +120,9 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
     .into_iter()
     .map(OsString::from)
     .collect();
-    // No tools: read-only, no web. A workspace: Codex may write there and reach the network.
+    // No writes, and no network for a command. The command tools are off too (FEATURES_OFF).
     args.push("--sandbox".into());
-    args.push(
-        if task.workspace.is_some() {
-            "workspace-write"
-        } else {
-            "read-only"
-        }
-        .into(),
-    );
+    args.push("read-only".into());
     let mut config = |value: String| {
         args.push("-c".into());
         args.push(value.into());
@@ -139,12 +132,13 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
     // No AGENTS.md from a folder above. The one in CODEX_HOME still loads: Codex has no switch
     // for it, and a CODEX_HOME of Hyperbox's own would lose the sign-in.
     config("project_doc_max_bytes=0".into());
-    if task.workspace.is_some() {
-        config("sandbox_workspace_write.network_access=true".into());
-        config(r#"web_search="live""#.into());
+    // A workspace gives web search, which also opens pages: OpenAI's servers do both.
+    let search = if task.workspace.is_some() {
+        "live"
     } else {
-        config(r#"web_search="disabled""#.into());
-    }
+        "disabled"
+    };
+    config(format!(r#"web_search="{search}""#));
     for feature in FEATURES_OFF {
         config(format!("features.{feature}=false"));
     }
@@ -452,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_lets_codex_write_and_reach_the_web() {
+    fn a_workspace_gives_web_search_only() {
         let task = Task {
             system_prompt: String::new(),
             prompt: "PRIVATE".into(),
@@ -466,12 +460,10 @@ mod tests {
             .map(|a| a.into_string().unwrap())
             .collect();
         let sandbox = args.iter().position(|a| a == "--sandbox").unwrap();
-        assert_eq!(args[sandbox + 1], "workspace-write");
+        assert_eq!(args[sandbox + 1], "read-only");
+        assert!(!args.iter().any(|a| a.contains("network_access")));
+        assert!(args.iter().any(|a| a == "features.shell_tool=false"));
         assert!(args.iter().any(|a| a == "project_doc_max_bytes=0"));
-        assert!(
-            args.iter()
-                .any(|a| a == "sandbox_workspace_write.network_access=true")
-        );
         assert!(args.iter().any(|a| a == r#"web_search="live""#));
     }
 

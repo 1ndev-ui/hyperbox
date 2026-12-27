@@ -1142,7 +1142,7 @@ void MailDocument::mousePressEvent(QMouseEvent* event)
     forceActiveFocus(Qt::MouseFocusReason);
     m_pressPoint = event->position();
     m_pressed = hitText(p);
-    m_dragging = false;
+    m_dragging = m_fingerMoved = false;
     const bool triple = m_sinceDoubleClick.isValid()
         && m_sinceDoubleClick.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval()
         && (event->position() - m_doubleClickPoint).manhattanLength() < QGuiApplication::styleHints()->mouseDoubleClickDistance();
@@ -1183,7 +1183,7 @@ void MailDocument::mouseDoubleClickEvent(QMouseEvent* event)
     m_doubleClickPoint = event->position();
     m_pressPoint = event->position();
     m_pressed = hitText(toPage(event->position()));
-    m_dragging = false;
+    m_dragging = m_fingerMoved = false;
     if (m_pressed.run >= 0) {
         m_unit = Unit::Word;
         std::tie(m_anchorFrom, m_anchorTo) = unitAround(m_pressed, m_unit);
@@ -1195,6 +1195,12 @@ void MailDocument::mouseDoubleClickEvent(QMouseEvent* event)
 void MailDocument::mouseMoveEvent(QMouseEvent* event)
 {
     if (!m_document || !(event->buttons() & Qt::LeftButton)) return;
+    // A finger scrolls what the page is in, which takes it over only after some pixels: it selects
+    // nothing, and once it moved it is no tap.
+    if (event->device()->type() == QInputDevice::DeviceType::TouchScreen) {
+        if ((event->position() - m_pressPoint).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance()) m_fingerMoved = true;
+        return;
+    }
     if (!m_dragging && (event->position() - m_pressPoint).manhattanLength() < 4) return;
     setDragging(true);
     emit selectionDragged(event->position().x(), event->position().y());
@@ -1207,7 +1213,7 @@ void MailDocument::mouseReleaseEvent(QMouseEvent* event)
     if (!m_document || event->button() != Qt::LeftButton) return;
     // A drag selects; it is not a click on what is under the pointer at the end. Neither is a
     // double or a triple click, nor Shift and a click.
-    if (!m_dragging && m_unit == Unit::Letter && !hasSelection()) {
+    if (!m_dragging && !m_fingerMoved && m_unit == Unit::Letter && !hasSelection()) {
         const QPointF p = toPage(event->position());
         litehtml::position::vector boxes;
         m_document->on_lbutton_up(float(p.x()), float(p.y()), float(p.x()), float(p.y()), boxes);

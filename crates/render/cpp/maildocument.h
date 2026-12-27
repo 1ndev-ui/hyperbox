@@ -450,6 +450,8 @@ private:
     Hit m_pressed;
     QPointF m_pressPoint;
     bool m_dragging = false;
+    // The finger that is down moved too far for a tap.
+    bool m_fingerMoved = false;
     // The unit a drag selects in, and the unit (or the point) it started from: the selection always
     // holds it, as in a browser.
     Unit m_unit = Unit::Letter;

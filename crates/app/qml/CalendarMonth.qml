@@ -790,9 +790,12 @@ Item {
                             }
                         }
                         Accessible.onPressAction: dayList.selectEvent(modelData)
-                        TapHandler {
+                        // Takes the press: the event under the list would ask for its menu too. No
+                        // TapHandler: on Linux the button takes the press from its own handler.
+                        MouseArea {
+                            anchors.fill: parent
                             acceptedButtons: Qt.RightButton
-                            onTapped: eventPoint => dayList.selectEvent(listRow.modelData, listRow.mapToItem(dayList.anchorCell, eventPoint.position.x, eventPoint.position.y), "menu")
+                            onClicked: mouse => dayList.selectEvent(listRow.modelData, listRow.mapToItem(dayList.anchorCell, mouse.x, mouse.y), "menu")
                         }
                         onClicked: dayList.selectEvent(modelData, listRow.mapToItem(dayList.anchorCell, pressX, pressY))
                     }

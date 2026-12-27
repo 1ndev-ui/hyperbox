@@ -8,7 +8,8 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. Swipe actions on the thread rows (RowSwipe), through Qt's
 // platform input path (WheelInput): a short swipe to the left opens Delete and Archive and a click
 // on Archive archives, on Delete deletes; a full swipe archives; a flick only opens; a full swipe to the right
-// toggles read; a vertical scroll closes open actions and the list still scrolls.
+// toggles read; a row aside keeps its place in a list that changes its width; a vertical scroll
+// closes open actions and the list still scrolls.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -50,6 +51,7 @@ Item {
     property real thread: -1
     property int before: 0
     property bool wasUnread: false
+    property real wide: 0
 
     Item {
         width: 1280
@@ -74,6 +76,18 @@ Item {
                         "a short swipe to the left opens Delete and Archive: offset " + test.swipe.offset)
                   check(test.rowItem(3).lifted, "the row aside draws its fill")
                   check(test.count === test.before, "opening runs no action")
+                  test.wide = test.rowItem(3).width
+                  shell.listPane.paneWidth = shell.listPane.width - 60
+              } },
+            { what: "the list gets narrower with a row aside", until: () => test.rowItem(3).width < test.wide - 10,
+              then: () => {
+                  const row = test.rowItem(3), other = test.rowItem(5)
+                  const aside = -2 * Theme.rowActionWidth
+                  check(test.swipe.open && row.background.x === other.background.x + aside
+                        && row.contentItem.x === other.contentItem.x + aside,
+                        `the row stays aside with its text, got ${row.background.x} and ${row.contentItem.x}`)
+                  check(row.background.width === other.background.width && test.swipe.width === other.background.width,
+                        `it has the new width, got ${row.background.width} and ${test.swipe.width} for ${other.background.width}`)
                   // Archive is the cell at the row's right edge.
                   const r = test.rowItem(3)
                   const p = r.mapToItem(null, test.swipe.backgroundX + r.background.width - Theme.rowActionWidth / 2, r.height / 2)

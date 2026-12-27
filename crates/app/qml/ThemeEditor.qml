@@ -202,13 +202,17 @@ Item {
         }
         Label {
             visible: root.copy && !root.singleColors
+            Layout.fillWidth: true
             Layout.leftMargin: 18
+            Layout.rightMargin: 18
             style: Theme.text.caption
             color: Theme.fgMuted
+            elide: Text.ElideRight
             text: qsTr("Starts from %1").arg(root.entry?.name ?? "Hyperbox")
         }
 
-        // The guided page.
+        // The guided page. A text that is too wide for a row makes the whole form wider than the panel,
+        // so each long text here fills its row and wraps.
         Flickable {
             id: guided
             visible: !root.singleColors && root.draft !== null
@@ -255,9 +259,10 @@ Item {
                     Layout.fillWidth: true
                     spacing: 10
                     ColumnLayout {
+                        Layout.fillWidth: true
                         spacing: 2
                         Label { style: Theme.text.label; color: Theme.fg; text: qsTr("Accent") }
-                        Label { style: Theme.text.caption; color: Theme.fgMuted; text: qsTr("Unread marks, focus, links and today in the calendar.") }
+                        Label { Layout.fillWidth: true; style: Theme.text.caption; color: Theme.fgMuted; wrapMode: Text.WordWrap; text: qsTr("Unread marks, focus, links and today in the calendar.") }
                     }
                     Row {
                         Layout.leftMargin: -4
@@ -314,10 +319,14 @@ Item {
                         }
                     }
                     RowLayout {
+                        Layout.fillWidth: true
                         spacing: 8
                         Rectangle { width: 8; height: 8; radius: 2; color: Theme.accent }
                         Label { style: Theme.text.caption; color: Theme.fgMuted; text: root.version === "light" ? qsTr("In use in Light") : qsTr("In use in Dark") }
                         Label {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
+                            wrapMode: Text.WordWrap
                             style: Theme.text.monoQuery
                             color: Theme.fg
                             text: root.madeVersion?.colors?.accent?.replace(/(\.\d\d)\d+/g, "$1") ?? ""
@@ -350,7 +359,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 2
                             Label { style: Theme.text.label; color: Theme.fg; text: qsTr("Surfaces") }
-                            Label { style: Theme.text.caption; color: Theme.fgMuted; text: qsTr("The tint of backgrounds, lines and text.") }
+                            Label { Layout.fillWidth: true; style: Theme.text.caption; color: Theme.fgMuted; wrapMode: Text.WordWrap; text: qsTr("The tint of backgrounds, lines and text.") }
                         }
                         Label { style: Theme.text.caption; color: Theme.fgMuted; text: qsTr("Same hue") }
                         Switch {

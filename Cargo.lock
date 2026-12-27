@@ -2524,6 +2524,7 @@ dependencies = [
  "hyperbox-mime",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "psl",
  "reqwest",
  "serde",

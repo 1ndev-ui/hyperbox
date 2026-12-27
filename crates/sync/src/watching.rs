@@ -162,11 +162,15 @@ impl Worker {
                         Ok(()) => return, // This provider uses normal account polling.
                         Err(e) if e.is_transient() => {
                             if stream {
+                                log::info!("account {}: the push stream ended: {e}", self.account.0);
                                 self.stream_ended();
                             }
                             break;
                         }
-                        Err(_) => return,
+                        Err(e) => {
+                            log::warn!("account {}: no push: {e}", self.account.0);
+                            return;
+                        }
                     },
                     () = updated.notified() => {
                         // EXISTS, EXPUNGE and FETCH can describe a single server operation.

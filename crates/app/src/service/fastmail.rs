@@ -191,7 +191,15 @@ impl Service {
         }
         let (name, tone) = self.new_account_look(&address, hyperbox_providers::FASTMAIL.name);
         let account = fastmail_account(address, name, tone, client, calendar.as_ref());
-        self.add_signed_in(account, &secrets, oauth, grant).await
+        let added = self.add_signed_in(account, &secrets, oauth, grant).await;
+        match &added {
+            Ok(account) => log::info!("Fastmail sign-in: added account {}", account.id.0),
+            Err(SignInError::Keyring(e) | SignInError::Failed(e)) => {
+                log::warn!("Fastmail sign-in: Hyperbox could not save the account: {e}")
+            }
+            Err(_) => {}
+        }
+        added
     }
 
     /// "Use another account", or Cancel, on "Add this account?": the sign-in is dropped and
@@ -246,11 +254,15 @@ impl Service {
         browser: impl FnOnce(&str) + Send,
     ) -> std::result::Result<(OAuth, Grant, String, Value), SignInError> {
         let registered = self.backends.fastmail().registered(&mut client).await;
+        let registered = registered.inspect_err(|e| log_failed("a client", e));
         let oauth = registered.map_err(|e| match e {
             Error::Rejected(reason) => SignInError::BadClient(reason),
             e => SignInError::from(e),
         })?;
-        let mut sign_in = oauth.sign_in().await?;
+        let mut sign_in = oauth
+            .sign_in()
+            .await
+            .inspect_err(|e| log_failed("a sign-in page", e))?;
         if let Some(address) = hint {
             sign_in = sign_in.hint(address);
         }
@@ -275,6 +287,7 @@ impl Service {
             .verified_email(&grant)
             .await
             .inspect_err(|e| log_failed("the address", e))?;
+        log::info!("Fastmail sign-in: got the address");
         Ok((oauth, grant, address, client))
     }
 
@@ -298,11 +311,22 @@ impl Service {
                 "the JMAP session has no submission".into(),
             ));
         }
-        jmap.folders()
+        let folders = jmap
+            .folders()
             .await
             .inspect_err(|e| log_failed("the folders", e))?;
+        log::info!(
+            "Fastmail sign-in: mail and sending work, {} folders",
+            folders.len()
+        );
         match find_calendar(self.backends.caldav_net(), address, tokens).await {
-            Ok(found) => Ok(Some(found)),
+            Ok(found) => {
+                log::info!(
+                    "Fastmail sign-in: the calendar works, {} calendars",
+                    found.1
+                );
+                Ok(Some(found))
+            }
             Err(e) => {
                 log::warn!("the new Fastmail account has no calendar: {e}");
                 Ok(None)

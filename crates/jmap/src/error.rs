@@ -18,8 +18,13 @@
 //!
 //! A busy answer holds every request of the account (`Http`'s busy hook). No text holds a URL,
 //! an id, a token or the server's `description` (it can name the account); only the HTTP
-//! status and the JMAP error type, when it is a plain name.
+//! status, our method name and the JMAP error type, when it is a plain name. The log also gets
+//! the plain words of the reason, the fields of an answer that cannot be read, and the place
+//! in this crate that did not take it.
 
+use std::panic::Location;
+
+use hyperbox_core::answer_log;
 use hyperbox_core::contract::Error;
 use hyperbox_net::Transport;
 use hyperbox_net::http::retry_after;
@@ -63,6 +68,10 @@ pub(crate) fn from_status(status: StatusCode, busy: Option<u64>, body: &[u8]) ->
             .and_then(plain)
             .map(str::to_owned)
     });
+    log::warn!(
+        "the JMAP server answered {status}: {}",
+        answer_log::reason(body).as_deref().unwrap_or("no reason")
+    );
     let message = match kind {
         Some(kind) => format!("the JMAP server answered {status} ({kind})"),
         None => format!("the JMAP server answered {status}"),
@@ -82,12 +91,12 @@ pub(crate) fn from_status(status: StatusCode, busy: Option<u64>, body: &[u8]) ->
     }
 }
 
-/// The error for a method response `["error", {"type": …}, id]` (RFC 8620 §3.6.2, RFC 8621).
-pub(crate) fn from_method(args: &Value) -> Error {
+/// The error for the response to `method`, `["error", {"type": …}, id]` (RFC 8620 §3.6.2, RFC 8621).
+pub(crate) fn from_method(method: &str, args: &Value) -> Error {
     let kind = args.get("type").and_then(Value::as_str).unwrap_or("");
     let message = match plain(kind) {
-        Some(kind) => format!("the JMAP server refused a request ({kind})"),
-        None => "the JMAP server refused a request".to_owned(),
+        Some(kind) => format!("the JMAP server refused {method} ({kind})"),
+        None => format!("the JMAP server refused {method}"),
     };
     match kind {
         "cannotCalculateChanges" | "anchorNotFound" => Error::CursorExpired(message),
@@ -129,8 +138,20 @@ fn server(message: &str) -> Error {
 }
 
 /// A success answer whose body is not the JSON JMAP documents.
+#[track_caller]
 pub(crate) fn unreadable() -> Error {
+    log::warn!(
+        "JMAP: an answer Hyperbox cannot read, at {}",
+        Location::caller()
+    );
     server("the JMAP server sent an answer this app cannot read")
+}
+
+/// [`unreadable`], and the log names the fields of `answer`.
+#[track_caller]
+pub(crate) fn unreadable_json(answer: &Value) -> Error {
+    log::warn!("the JMAP answer: {}", answer_log::shape_of(answer));
+    unreadable()
 }
 
 /// An answer longer than this crate reads.
@@ -165,7 +186,7 @@ mod tests {
 
     #[test]
     fn method_errors_map_to_what_the_app_does() {
-        let kind = |t: &str| from_method(&json!({ "type": t }));
+        let kind = |t: &str| from_method("Email/get", &json!({ "type": t }));
         for t in ["cannotCalculateChanges", "anchorNotFound"] {
             assert!(matches!(kind(t), Error::CursorExpired(_)), "{t}");
         }
@@ -190,7 +211,10 @@ mod tests {
         ] {
             assert!(matches!(kind(t), Error::Rejected(_)), "{t}");
         }
-        assert!(matches!(from_method(&json!([])), Error::Rejected(_)));
+        assert!(matches!(
+            from_method("Email/get", &json!([])),
+            Error::Rejected(_)
+        ));
     }
 
     /// Stalwart's answer past `maxConcurrentRequests` (a real one): the account waits a second
@@ -270,7 +294,7 @@ mod tests {
             "type": "urn:ietf:params:jmap:error:lina@example.com https://evil.example/",
             "description": "account lina@example.com"
         });
-        let text = from_method(&free).to_string();
+        let text = from_method("Email/get", &free).to_string();
         assert!(!text.contains("lina") && !text.contains("evil"), "{text}");
         let body = free.to_string();
         let text = from_status(StatusCode::BAD_REQUEST, None, body.as_bytes()).to_string();

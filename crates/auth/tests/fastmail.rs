@@ -161,6 +161,23 @@ async fn a_refused_registration_is_rejected_and_saves_nothing() {
     }
 }
 
+/// A report must say what to correct: the fields that came, and none of their values.
+#[tokio::test]
+async fn an_answer_that_cannot_be_read_names_its_fields_only() {
+    let server = MockServer::start().await;
+    registers(
+        &server,
+        ResponseTemplate::new(201).set_body_json(json!({ "id": CLIENT_ID, "expires": null })),
+    )
+    .await;
+    let failed = OAuthClient::registered(&FASTMAIL, &registration(&server), &mut json!({}))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(failed.contains("expires (null), id (text)"), "{failed}");
+    assert!(!failed.contains(CLIENT_ID), "{failed}");
+}
+
 #[tokio::test]
 async fn fastmail_signs_in_with_the_registered_client() {
     let server = MockServer::start().await;

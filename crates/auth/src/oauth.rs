@@ -290,12 +290,10 @@ impl OAuth {
                 .bytes()
                 .await
                 .map_err(|e| error::from_reqwest(name, e))?;
+            error::log_refusal(self.profile(), "the address", status, &body);
             return Err(error::from_status(name, status, &headers, &body));
         }
-        let info: UserInfo = response
-            .json()
-            .await
-            .map_err(|e| error::from_reqwest(name, e))?;
+        let info: UserInfo = error::read_json(name, response).await?;
         if !info.email_verified || info.email.trim().is_empty() {
             return Err(Error::Rejected(format!(
                 "{name} did not return a verified email address."
@@ -369,6 +367,7 @@ impl OAuth {
                 .bytes()
                 .await
                 .map_err(|e| error::from_reqwest(name, e))?;
+            error::log_refusal(self.profile(), "a token", status, &body);
             return Err(match error::from_status(name, status, &headers, &body) {
                 Error::Auth(m) if error::refuses_client(status, &body) => {
                     SignInFailure::BadClient(m)
@@ -376,10 +375,7 @@ impl OAuth {
                 e => SignInFailure::Other(self.with_help(e)),
             });
         }
-        let answer: Answer = response
-            .json()
-            .await
-            .map_err(|e| error::from_reqwest(name, e))?;
+        let answer: Answer = error::read_json(name, response).await?;
         Ok(TokenAnswer {
             access: AccessToken::new(answer.access_token, asked, answer.expires_in),
             refresh_token: answer.refresh_token.map(Zeroizing::new),
@@ -465,6 +461,16 @@ impl SignIn {
     }
 }
 
+/// The scopes an issuer granted, for the log: the last part of each, because the log hides the
+/// path of a URL (`…/auth/calendar` is `calendar`).
+fn scope_names(scope: &str) -> String {
+    let names: Vec<&str> = scope
+        .split_whitespace()
+        .map(|s| s.rsplit(['/', ':']).next().unwrap_or(s))
+        .collect();
+    names.join(" ")
+}
+
 /// Trades `code` for a [`Grant`] and checks what it holds: the permission and, when `expected`
 /// is set, the verified address.
 async fn exchange(
@@ -488,6 +494,19 @@ async fn exchange(
         params.push(("scope", scope));
     }
     let tokens = oauth.token(&params).await?;
+    log::info!(
+        "{} sign-in: got a token, {} refresh token, scopes: {}",
+        profile.name,
+        if tokens.refresh_token.is_some() {
+            "with a"
+        } else {
+            "no"
+        },
+        tokens
+            .scope
+            .as_deref()
+            .map_or("not named".into(), scope_names)
+    );
     if let Some(scope) = &tokens.scope {
         if !permission.granted_by(profile, scope) {
             let message = match permission {

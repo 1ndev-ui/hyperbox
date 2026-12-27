@@ -445,11 +445,10 @@ impl Request {
         match (self.kind, original) {
             _ if self.quote_in_text => {}
             (kind, Some((meta, body))) if kind.is_reply() => {
-                let date = format_date(meta.date, offset);
-                let from = mailbox(&meta.from);
+                let line = attribution(meta, offset);
                 let quote = original_text(body).filter(|t| !t.trim().is_empty());
                 if let Some(quote) = &quote {
-                    text = format!("{text}\n\nOn {date}, {from} wrote:\n{}", quoted(quote));
+                    text = format!("{text}\n\n{line}\n{}", quoted(quote));
                 }
                 // The quote comes after the person's text, never around it: the original's
                 // styles stay inside the quote.
@@ -458,10 +457,9 @@ impl Request {
                     .or_else(|| quote.map(|q| Rich::from_text(&q).mail_html()));
                 if let (Some((typed, gap)), Some(cited)) = (&typed_html, cited) {
                     html = Some(format!(
-                        "{typed}{gap}<div dir=\"auto\">On {}, {} wrote:</div>\
+                        "{typed}{gap}<div dir=\"auto\">{}</div>\
                          <blockquote type=\"cite\" style=\"{QUOTE_STYLE}\">{cited}</blockquote>",
-                        escape(&date),
-                        escape(&from)
+                        escape(&line)
                     ));
                 }
             }
@@ -623,13 +621,14 @@ pub(crate) fn selection_quote(meta: &MessageMeta, selected: &str, offset: i32) -
     })
 }
 
-/// "On Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:"
+/// "On Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:", or without the date when
+/// the Message has none.
 fn attribution(meta: &MessageMeta, offset: i32) -> String {
-    format!(
-        "On {}, {} wrote:",
-        format_date(meta.date, offset),
-        mailbox(&meta.from)
-    )
+    let from = mailbox(&meta.from);
+    match format_date(meta.date, offset) {
+        Some(date) => format!("On {date}, {from} wrote:"),
+        None => format!("{from} wrote:"),
+    }
 }
 
 /// A composition's body parts (`Request::body`).
@@ -768,15 +767,15 @@ fn quoted(text: &str) -> String {
         .join("\n")
 }
 
-/// The forward header: a rule, then From, Date, Subject, To and Cc.
+/// The forward header: a rule, then From, Date (when the Message has one), Subject, To and Cc.
 fn forward_header(meta: &MessageMeta, offset: i32) -> Vec<String> {
     let list = |a: &[Address]| a.iter().map(mailbox).collect::<Vec<_>>().join(", ");
     let mut out = vec![
         "---------- Forwarded message ----------".to_string(),
         format!("From: {}", mailbox(&meta.from)),
-        format!("Date: {}", format_date(meta.date, offset)),
-        format!("Subject: {}", meta.subject),
     ];
+    out.extend(format_date(meta.date, offset).map(|date| format!("Date: {date}")));
+    out.push(format!("Subject: {}", meta.subject));
     if !meta.to.is_empty() {
         out.push(format!("To: {}", list(&meta.to)));
     }
@@ -807,8 +806,12 @@ fn mailbox(address: &Address) -> String {
     }
 }
 
-/// `Tue, 10 Nov 2026 at 09:41` in the time zone `offset` seconds from UTC.
-fn format_date(secs: Timestamp, offset: i32) -> String {
+/// `Tue, 10 Nov 2026 at 09:41` in the time zone `offset` seconds from UTC. A Message without a
+/// usable date has 0: `None`.
+fn format_date(secs: Timestamp, offset: i32) -> Option<String> {
+    if secs <= 0 {
+        return None;
+    }
     const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -817,13 +820,13 @@ fn format_date(secs: Timestamp, offset: i32) -> String {
     let days = local.div_euclid(86_400);
     let minutes = local.rem_euclid(86_400) / 60;
     let (y, m, d) = civil_from_days(days);
-    format!(
+    Some(format!(
         "{}, {d} {} {y} at {:02}:{:02}",
         DAYS[days.rem_euclid(7) as usize],
         MONTHS[(m - 1) as usize],
         minutes / 60,
         minutes % 60
-    )
+    ))
 }
 
 /// Year, month (1 … 12) and day of the days since 1970-01-01 (H. Hinnant's algorithm).
@@ -2005,12 +2008,46 @@ mod tests {
 
     #[test]
     fn dates_read_in_the_local_time_zone() {
-        assert_eq!(format_date(0, 0), "Thu, 1 Jan 1970 at 00:00");
-        assert_eq!(
-            format_date(1_794_303_660, -10 * 3600),
-            "Mon, 9 Nov 2026 at 23:41"
+        for (secs, offset, date) in [
+            (0, 0, None),
+            (0, 3600, None),
+            (60, 0, Some("Thu, 1 Jan 1970 at 00:01")),
+            (1_794_303_660, -10 * 3600, Some("Mon, 9 Nov 2026 at 23:41")),
+            (951_782_400, 0, Some("Tue, 29 Feb 2000 at 00:00")),
+        ] {
+            assert_eq!(format_date(secs, offset).as_deref(), date);
+        }
+    }
+
+    /// The quote said "Thu, 1 Jan 1970", and that went to the recipient.
+    #[test]
+    fn the_quote_of_a_message_without_a_date_names_no_date() {
+        let mut m = meta(lina(), vec![person(None, "me@example.com")], vec![]);
+        m.date = 0;
+        let body = MessageBody {
+            text: Some("Hi!".into()),
+            ..MessageBody::default()
+        };
+        let reply = request(Kind::Reply, "Yes").body(Some((&m, &body)), 3600);
+        assert!(
+            !reply.text.contains("1970") && !reply.html.unwrap_or_default().contains("1970"),
+            "{}",
+            reply.text
         );
-        assert_eq!(format_date(951_782_400, 0), "Tue, 29 Feb 2000 at 00:00");
+        assert!(
+            reply
+                .text
+                .contains("\n\nLina Haddad <lina@example.com> wrote:\n> Hi!"),
+            "{}",
+            reply.text
+        );
+        let forward = request(Kind::Forward, "FYI").body(Some((&m, &body)), 3600);
+        assert!(!forward.text.contains("Date:"), "{}", forward.text);
+        assert!(!forward.html.unwrap_or_default().contains("Date:"));
+        let quoted = quote(Kind::Forward, &m, &body, 3600).unwrap();
+        assert!(!quoted.text().contains("Date:"), "{}", quoted.text());
+        let selected = selection_quote(&m, "Hi!", 3600).unwrap();
+        assert!(!selected.text().contains("1970"), "{}", selected.text());
     }
 
     #[test]

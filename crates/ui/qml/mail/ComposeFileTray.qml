@@ -125,10 +125,11 @@ Item {
                         }
                     }
                 }
-                TapHandler {
-                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                // No TapHandler: on Linux the chip takes the press from its own handler.
+                MouseArea {
+                    anchors.fill: parent
                     acceptedButtons: Qt.RightButton
-                    onTapped: point => chip.menu().popup(chip, point.position.x, point.position.y)
+                    onClicked: mouse => chip.menu().popup(chip, mouse.x, mouse.y)
                 }
                 // Open in app and Delete are the chip's while it has the focus, before any shortcut:
                 // Delete is also the thread's Delete key.

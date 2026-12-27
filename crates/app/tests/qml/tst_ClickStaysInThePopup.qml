@@ -59,6 +59,17 @@ Item {
             done: () => test.chosen > 0
         },
         Case {
+            name: "a file of a message with the right button"
+            part: Component { ComposeFileTray { files: [{ id: "1", name: "plan.pdf", size: 2100 }] } }
+            press: item => click(item.chipAt(0), 18, item.chipAt(0).height / 2, Qt.RightButton)
+            done: item => {
+                const menu = item.chipAt(0).contextMenu
+                if (!menu?.opened) return false
+                menu.close()
+                return true
+            }
+        },
+        Case {
             name: "a picture"
             part: Component { PreviewImage { width: 400; height: 300; source: Qt.resolvedUrl("../../../ui/tests/fixtures/wide-image.png") } }
             press: item => click(item, 200, 150)

@@ -23,7 +23,7 @@ FEED = re.compile(r"(releases|assets)\..+\.json")
 NOTES = """\
 The newest build of `main`: new features and fixes first, and new bugs too. It passed the automatic tests; nobody tested it by hand.
 
-- **Install:** in Hyperbox, open Settings › General › Updates and set Version to Nightly. In 0.1.84 or older, download the file for your system below. It replaces your normal Hyperbox and uses the same mail and settings.
+- **Install:** in Hyperbox, open Settings › General › Updates and set Version to Nightly. In 0.1.85 or older, download the file for your system below. It replaces your normal Hyperbox and uses the same mail and settings.
 - **Updates:** a nightly build updates itself to the next nightly build.
 - **Go back:** set Version to Stable. Hyperbox installs the stable version when you quit. If your mail data is already too new for it, Hyperbox waits for the next stable version.
 - **Found a bug?** [Open an issue](https://github.com/{repo}/issues/new/choose) and write the version, {version}.

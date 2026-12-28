@@ -64,15 +64,17 @@ fn needed(package: u64) -> u64 {
     package + package / 4
 }
 
+/// `None` when the file system does not say: some of the network ones answer with zeros.
 fn free(folder: &Path) -> Option<u64> {
     let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: a NUL-terminated string and room for the answer, read only after a success.
     unsafe {
-        (libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) == 0).then(|| {
-            let stats = stats.assume_init();
-            stats.f_bavail as u64 * stats.f_frsize as u64
-        })
+        if libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) != 0 {
+            return None;
+        }
+        let stats = stats.assume_init();
+        (stats.f_blocks > 0).then(|| stats.f_bavail * stats.f_frsize)
     }
 }
 

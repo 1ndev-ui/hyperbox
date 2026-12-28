@@ -12,8 +12,8 @@ pub const PACK_ID: &str = "Hyperbox";
 
 /// The data this build writes. The pack scripts put the same file in the release notes.
 const DATA: &str = include_str!("../../../../packaging/data-format");
-/// The one release that people can go back to and that does not say its data in its notes.
-const UNMARKED: (&str, Format) = ("0.1.84", Format([27, 16, 0]));
+/// The releases that people can go back to and that do not say their data in their notes.
+const UNMARKED: ([&str; 2], Format) = (["0.1.84", "0.1.85"], Format([27, 16, 0]));
 
 /// The versions of the data on disk: the mail store, the queue of changes, and everything else
 /// (raise the last one when an older version cannot read a file that this one writes).
@@ -45,7 +45,12 @@ impl Format {
             .split_once("<!-- data:")
             .and_then(|(_, rest)| rest.split_once("-->"))
             .and_then(|(format, _)| Self::parse(format));
-        marked.or_else(|| (asset.Version == UNMARKED.0).then_some(UNMARKED.1))
+        marked.or_else(|| {
+            UNMARKED
+                .0
+                .contains(&asset.Version.as_str())
+                .then_some(UNMARKED.1)
+        })
     }
 
     /// A release with this format can open data that `writer` wrote.
@@ -296,15 +301,15 @@ mod tests {
         let back = |version, data| {
             told(running("0.1.86-nightly.3").stable(&stable(&[full(version, data)])))
         };
-        assert_eq!(back("0.1.85", "27.16.0"), "0.1.85 stable back");
-        assert_eq!(back("0.1.85", "28.17.0"), "0.1.85 stable back");
+        assert_eq!(back("0.1.83", "27.16.0"), "0.1.83 stable back");
+        assert_eq!(back("0.1.83", "28.17.0"), "0.1.83 stable back");
         // Older data in any part, or a release that does not say it.
         assert_eq!(back("0.1.85", "26.16.0"), "waits");
         assert_eq!(back("0.1.85", "27.15.9"), "waits");
-        assert_eq!(back("0.1.85", ""), "waits");
-        // The release before the marker.
-        assert_eq!(back("0.1.84", ""), "0.1.84 stable back");
         assert_eq!(back("0.1.83", ""), "waits");
+        // The releases before the marker.
+        assert_eq!(back("0.1.84", ""), "0.1.84 stable back");
+        assert_eq!(back("0.1.85", ""), "0.1.85 stable back");
         // The next stable release is a normal update.
         assert_eq!(back("0.1.86", ""), "0.1.86 stable");
     }
@@ -313,10 +318,9 @@ mod tests {
     fn the_exception_ends_with_newer_data() {
         let mut nightly = running("0.1.86-nightly.3");
         (nightly.data, nightly.disk) = (Format([28, 16, 0]), Format([28, 16, 0]));
-        assert_eq!(
-            told(nightly.stable(&stable(&[full("0.1.84", "")]))),
-            "waits"
-        );
+        for version in UNMARKED.0 {
+            assert_eq!(told(nightly.stable(&stable(&[full(version, "")]))), "waits");
+        }
     }
 
     #[test]

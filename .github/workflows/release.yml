@@ -3,7 +3,8 @@
 #   tag, tags the commit and makes a draft release; `build` compiles once for each Linux
 #   architecture on a native runner, makes the AppImage, its Velopack update files and the AUR
 #   tarball from that one build, and uploads them to the draft; `build-macos` makes the DMG and
-#   the app's update files on a Mac runner; `publish` adds SHA256SUMS and install.sh and
+#   the app's update files on a Mac runner; `update-check` updates a real app to these files and on
+#   from them (update-check.yml); `publish` adds SHA256SUMS and install.sh and
 #   publishes the release; `aur` updates the AUR package hyperbox-bin; `manifests` updates the
 #   Homebrew tap and the Scoop bucket; `winget` opens a pull request to microsoft/winget-pkgs.
 #   The version is the tag, not a line in Cargo.toml (which keeps a placeholder): the build gets it
@@ -709,11 +710,22 @@ jobs:
           # A nightly's files are in its release a few minutes later. 0 is the repo's default.
           retention-days: ${{ needs.prepare.outputs.channel == 'nightly' && 1 || 0 }}
 
+  # The builds update from the published versions, and on to a next one, on each platform. A build
+  # that cannot update is not published: no later release could reach the people who have it.
+  update-check:
+    needs: [prepare, build, build-macos, build-windows]
+    uses: ./.github/workflows/update-check.yml
+    permissions:
+      contents: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      draft: ${{ needs.prepare.outputs.draft }}
+
   # Linux, macOS and Windows must build: a release is public only with the files of every platform.
   # And the checks passed, in this run or in the nightly that it releases.
   publish:
-    needs: [prepare, checks, build, build-macos, build-windows]
-    if: ${{ needs.prepare.outputs.draft == 'true' && !cancelled() && (needs.checks.result == 'success' || needs.prepare.outputs.tested == 'true') && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows.result == 'success' }}
+    needs: [prepare, checks, build, build-macos, build-windows, update-check]
+    if: ${{ needs.prepare.outputs.draft == 'true' && !cancelled() && (needs.checks.result == 'success' || needs.prepare.outputs.tested == 'true') && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows.result == 'success' && needs.update-check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -747,7 +759,7 @@ jobs:
 
   # The nightly build: the same condition, and its files go in the pre-release `nightly`.
   publish-nightly:
-    needs: [prepare, checks, build, build-macos, build-windows]
+    needs: [prepare, checks, build, build-macos, build-windows, update-check]
     if: ${{ needs.prepare.outputs.channel == 'nightly' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

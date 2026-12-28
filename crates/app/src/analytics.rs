@@ -357,9 +357,9 @@ fn common() -> Common {
 
 /// The team's own install: `HYPERBOX_ANALYTICS_INTERNAL=1`, or a test build. A release version is
 /// plain `x.y.z`; a build with a pre-release part (`0.0.4-windows.1`, `0.0.1-dev`) is one the team
-/// made by hand to test, which no person installs.
+/// made by hand to test, which no person installs. People do install the nightly builds.
 fn internal(version: &str, marked: bool) -> bool {
-    marked || version.contains('-')
+    marked || (version.contains('-') && !hyperbox_core::is_nightly(version))
 }
 
 /// Reads the desktop and the GPU (files): it runs on the analytics thread.
@@ -804,6 +804,8 @@ mod tests {
         assert!(internal("0.1.61", true));
         assert!(internal("0.0.4-windows.1", false));
         assert!(internal("0.0.1-dev", false));
+        assert!(!internal("0.1.86-nightly.3", false));
+        assert!(internal("0.1.86-nightly.3", true));
     }
 
     #[test]

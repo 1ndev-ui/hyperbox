@@ -46,6 +46,8 @@ curl -fsSL https://hyperbox.email/install.sh | sh
 
 <sub>Linux x86_64 and aarch64 (beta) · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: below</sub>
 
+Want new features and fixes first? Try the [nightly build](docs/install.md#nightly-builds).
+
 <details>
 <summary><b>Arch Linux</b></summary>
 <br>

@@ -2,6 +2,10 @@
 
 Hyperbox runs on Linux (x86_64; aarch64 in beta), on macOS (Apple silicon and Intel, macOS 15 and later) and on Windows (x64, Windows 10 version 1903 and later; ARM64 in beta). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
+## Nightly builds
+
+A nightly build has the newest features and fixes first, and new bugs too: it passed the automatic tests, but nobody tested it by hand. Download the file for your system from the [nightly release](https://github.com/daedlock/hyperbox/releases/tag/nightly) and install it over your normal Hyperbox, in the same place. It uses the same mail and settings, and updates itself to each new nightly build. To go back, install the next stable version, when its number is higher than your nightly's (`0.1.86` after `0.1.86-nightly.3`).
+
 ## One line (Linux and macOS)
 
 ```sh

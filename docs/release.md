@@ -56,13 +56,13 @@ Velopack does not use any of this, and the two do not meet: each puts a whole Ap
 HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-0.1.20-linux-x86_64.AppImage
 ```
 
-Velopack keeps the packages it downloads in one folder per app, `/var/tmp/velopack/Hyperbox/packages`, not one per AppImage file. A test copy therefore downloads the test version into the folder that the installed Hyperbox reads, and the installed Hyperbox applies it at its next quit. Run the test with a private `/var/tmp`, for example in a mount namespace:
+The app keeps the packages it downloads in `.hyperbox-updates` next to the AppImage, so put the test copy in a folder of its own, never in the folder of the installed Hyperbox: that one would apply the test version at its next quit. The versions up to 0.1.84 use one folder for all copies, `/var/tmp/velopack/Hyperbox/packages`, and a newer version empties it. Run the test with a private `/var/tmp`, for example in a mount namespace:
 
 ```sh
 unshare -Urm sh -c 'mount -t tmpfs tmpfs /var/tmp && HYPERBOX_HOME=/tmp/hb-test HYPERBOX_UPDATE_FEED=/path/to/feed APPIMAGE_EXTRACT_AND_RUN=1 ./Hyperbox-0.1.20-linux-x86_64.AppImage --demo'
 ```
 
-After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell, and check that `/var/tmp/velopack/Hyperbox/packages` holds no test package.
+After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell.
 
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
 

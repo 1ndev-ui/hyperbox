@@ -112,7 +112,7 @@ The AppImage brings its own Qt. It has no browser engine: Hyperbox draws HTML ma
 
 ### Updates
 
-The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in `/var/tmp/velopack/Hyperbox`.
+The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in the hidden folder `.hyperbox-updates` next to the AppImage, so the new version replaces the old one in one step: a full disk or a power cut leaves the old version whole. When you cannot write to that folder, or its path has one of the characters `[ ] * ?`, they wait in `~/.hyperbox/updates`. When you move the AppImage, you can delete the old `.hyperbox-updates`.
 
 An AppImage manager (AppManager, AppImageUpdate) can update the file too: the AppImage names its version and its update source. You need no manager for updates.
 
@@ -120,7 +120,7 @@ An AppImage manager (AppManager, AppImageUpdate) can update the file too: the Ap
 
 ```sh
 rm ~/Applications/Hyperbox.AppImage
-rm -rf /var/tmp/velopack/Hyperbox
+rm -rf ~/Applications/.hyperbox-updates ~/.hyperbox/updates /var/tmp/velopack/Hyperbox
 rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
 ```
 

@@ -3,12 +3,15 @@
 
 use std::path::Path;
 
-use super::Platform;
+use hyperbox_core::profile;
+
+use super::{Platform, UpdatePlace};
 use crate::tray::TrayBackend;
 
 pub mod appimage;
 pub mod dev_launcher;
 pub mod tray;
+mod update_folder;
 // The bridge file sits in `src/`: the cxx-qt build wants every bridge file in one folder.
 #[path = "../linux_ffi.rs"]
 mod linux_ffi;
@@ -84,6 +87,20 @@ impl Platform for Linux {
 
     fn install_label(&self) -> &'static str {
         "AppImage"
+    }
+
+    fn update_place(&self) -> Option<UpdatePlace> {
+        let app = AppImage::from_env()?.path;
+        let packages = update_folder::choose(&app, &profile::home())?;
+        Some(UpdatePlace { app, packages })
+    }
+
+    fn update_fits(&self, package: &Path) -> bool {
+        AppImage::from_env().is_none_or(|app| update_folder::fits(&app.path, package))
+    }
+
+    fn clean_shared_updates(&self, folder: &Path) {
+        update_folder::clean_shared(folder);
     }
 
     fn analytics_os(&self) -> hyperbox_analytics::Os {

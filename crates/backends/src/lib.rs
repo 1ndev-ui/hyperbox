@@ -47,7 +47,9 @@ use url::Url;
 use alias_relay::AliasRelaySubmission;
 use consent::{Consent, GraphSubmission};
 use fallback::FallbackSubmission;
-pub use fastmail::{Fastmail, fastmail_settings};
+pub use fastmail::{
+    CALDAV_HOST, Fastmail, JMAP_HOST, JMAP_SESSION, fastmail_settings, signs_in_with_fastmail,
+};
 use google::{AccountTokens, ResourceTokens};
 pub use google::{ClientUnavailable, Google, signs_in_with_google};
 pub use google_calendar::{GoogleCalendars, ReadSession, Readers, Writers};
@@ -83,6 +85,9 @@ pub struct Backends {
     /// Where Graph requests go instead of Graph: a test fake's origin.
     #[cfg(any(test, feature = "fake"))]
     graph_origin: Option<String>,
+    /// Where Fastmail's JMAP requests go instead of Fastmail: a test fake's origin.
+    #[cfg(any(test, feature = "fake"))]
+    jmap_origin: Option<String>,
     calendars: Arc<GoogleCalendars>,
     /// What CalDAV requests go through: the system, or a fake in tests. Made on first use,
     /// because the system resolver reads its configuration from disk.
@@ -103,6 +108,8 @@ impl Backends {
             graph_limits: Mutex::default(),
             #[cfg(any(test, feature = "fake"))]
             graph_origin: None,
+            #[cfg(any(test, feature = "fake"))]
+            jmap_origin: None,
             caldav_net: OnceLock::new(),
         }
     }
@@ -111,6 +118,13 @@ impl Backends {
     #[cfg(any(test, feature = "fake"))]
     pub fn with_graph_origin(mut self, origin: &str) -> Self {
         self.graph_origin = Some(origin.to_owned());
+        self
+    }
+
+    /// Fastmail's JMAP requests go to `origin` (a `FakeJmap`), also over plain HTTP.
+    #[cfg(any(test, feature = "fake"))]
+    pub fn with_jmap_origin(mut self, origin: &str) -> Self {
+        self.jmap_origin = Some(origin.to_owned());
         self
     }
 
@@ -126,7 +140,7 @@ impl Backends {
         self
     }
 
-    /// Fastmail refresh goes to `fastmail` (a fake authorization server).
+    /// Fastmail sign-in and refresh go to `fastmail` (a fake authorization server).
     pub fn with_fastmail(mut self, fastmail: Fastmail) -> Self {
         self.fastmail = fastmail;
         self
@@ -148,6 +162,22 @@ impl Backends {
     /// Microsoft, for sign-in: the fixed one, else the client from the configuration.
     pub fn microsoft(&self) -> std::result::Result<Microsoft, ClientUnavailable> {
         Microsoft::resolve(&self.microsoft)
+    }
+
+    /// Fastmail, for sign-in.
+    pub fn fastmail(&self) -> &Fastmail {
+        &self.fastmail
+    }
+
+    /// Fastmail's JMAP server with an access token of `tokens`: the Account's mail and sending,
+    /// and setup's check of a new sign-in. The token goes only to Fastmail's JMAP hosts.
+    pub fn fastmail_jmap(&self, tokens: Arc<dyn TokenSource>) -> Result<Jmap> {
+        let sign_in = hyperbox_jmap::SignIn::Bearer(tokens);
+        #[cfg(any(test, feature = "fake"))]
+        if let Some(origin) = &self.jmap_origin {
+            return Jmap::routed(sign_in, JMAP_SESSION, &fastmail::JMAP_HOSTS, origin);
+        }
+        Jmap::new(sign_in, JMAP_SESSION, &fastmail::JMAP_HOSTS)
     }
 
     /// The Google Calendar sessions, for the app's calendar sign-in and week refresh.
@@ -233,27 +263,34 @@ impl Backends {
                 };
                 (source, submission)
             }
-            Mail::Jmap { session, window } => {
-                let password = Arc::new(KeyringPassword {
-                    secrets: Arc::clone(&secrets),
-                    account: account.id,
-                    kind: SecretKind::Password,
-                });
-                let sign_in = hyperbox_jmap::SignIn::Password {
-                    user: account.address.clone(),
-                    password,
+            Mail::Jmap { sign_in, window } => {
+                let mut jmap = match &sign_in {
+                    JmapSignIn::Fastmail => self.fastmail_jmap(tokens())?,
+                    JmapSignIn::Password { session } => {
+                        let password = Arc::new(KeyringPassword {
+                            secrets: Arc::clone(&secrets),
+                            account: account.id,
+                            kind: SecretKind::Password,
+                        });
+                        let sign_in = hyperbox_jmap::SignIn::Password {
+                            user: account.address.clone(),
+                            password,
+                        };
+                        // No pinned hosts: a password goes only to the session's own site and
+                        // port.
+                        Jmap::new(sign_in, session, &[])?
+                    }
                 };
-                // No pinned hosts: a password goes only to the session's own site and port.
-                let mut jmap = Jmap::new(sign_in, &session, &[])?;
                 if let SyncWindow::Days(days) = window {
                     jmap = jmap.with_window(days);
                 }
                 // A CalDAV calendar on the JMAP server: its push stream says the calendar's
-                // changes too, and the calendar needs no timed refresh.
-                let session_host = Url::parse(&session).ok();
-                let session_host = session_host.as_ref().and_then(Url::host_str);
-                if let Some(Calendar::CalDav { home, .. }) = &plan.calendar
-                    && home.host_str() == session_host
+                // changes too, and the calendar needs no timed refresh. Fastmail's is on another
+                // host, and its JMAP names no calendar changes.
+                if let JmapSignIn::Password { session } = &sign_in
+                    && let Some(Calendar::CalDav { home, .. }) = &plan.calendar
+                    && let Ok(session) = Url::parse(session)
+                    && home.host_str() == session.host_str()
                 {
                     jmap = jmap.with_calendar_push();
                 }
@@ -445,8 +482,8 @@ impl Backends {
         }
     }
 
-    /// A sign-in (Google or Microsoft) of the Account ended with these tokens: its running loop
-    /// takes them at once. `false` when no loop of the Account runs; a later
+    /// A sign-in (Google, Microsoft or Fastmail) of the Account ended with these tokens: its
+    /// running loop takes them at once. `false` when no loop of the Account runs; a later
     /// [`Backends::build`] starts without them, so call this again after it.
     pub fn signed_in(&self, id: AccountId, tokens: Arc<Tokens>) -> bool {
         let running = lock(&self.tokens).get(&id).cloned();
@@ -544,6 +581,11 @@ impl Backends {
         self.calendars.forget(id).await;
     }
 
+    /// The Account's access tokens, for a check outside its loop. `None` in the demo.
+    pub fn access_tokens(&self, account: &Account) -> Option<Arc<dyn TokenSource>> {
+        Some(self.running_tokens(account)?)
+    }
+
     /// The token source of the Account's running loop, else a new one that the next loop
     /// replaces. `None` in the demo.
     fn running_tokens(&self, account: &Account) -> Option<Arc<AccountTokens>> {
@@ -622,9 +664,19 @@ enum Mail {
     /// reads and sends, and Exchange keeps the Sent copy. Its first sync takes each folder
     /// newest first, inside the window.
     Graph { window: SyncWindow },
-    /// JMAP reads and sends with the Account's password, the session at `session`; the
-    /// server keeps the Sent copy.
-    Jmap { session: String, window: SyncWindow },
+    /// JMAP reads and sends; the server keeps the Sent copy.
+    Jmap {
+        sign_in: JmapSignIn,
+        window: SyncWindow,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum JmapSignIn {
+    /// The Account's password, at the session its setup found.
+    Password { session: String },
+    /// The Account's Fastmail token, at Fastmail's own session ([`JMAP_SESSION`]).
+    Fastmail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -637,8 +689,8 @@ enum SignIn {
     /// `outlook.office.com` (IMAP and SMTP), and a second one for `graph.microsoft.com` sends
     /// when the tenant turned SMTP AUTH off (`fallback.rs`).
     Microsoft,
-    /// The Account's Fastmail refresh token from the keyring; one access token opens IMAP,
-    /// SMTP (OAUTHBEARER) and CalDAV.
+    /// The Account's Fastmail refresh token from the keyring; one access token opens
+    /// JMAP, IMAP, SMTP (OAUTHBEARER) and CalDAV.
     Fastmail,
 }
 
@@ -715,7 +767,16 @@ impl Plan {
             // on JMAP: the server sends what it stores (contract v17).
             (MailBackend::Jmap { session }, SubmitBackend::Jmap) if sign_in == SignIn::Password => {
                 Mail::Jmap {
-                    session: session.clone(),
+                    sign_in: JmapSignIn::Password {
+                        session: session.clone(),
+                    },
+                    window,
+                }
+            }
+            // A Fastmail token goes only to Fastmail, whatever session the record names.
+            (MailBackend::Jmap { .. }, SubmitBackend::Jmap) if sign_in == SignIn::Fastmail => {
+                Mail::Jmap {
+                    sign_in: JmapSignIn::Fastmail,
                     window,
                 }
             }

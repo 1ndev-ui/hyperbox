@@ -38,7 +38,9 @@
 //!   with a `DELETE` at its revision. Gone at the first read: `NotFound`; gone after a lost
 //!   answer: done.
 //! - `respond`: `accept`, `tentativelyAccept` or `decline` on the item's own Graph id, with
-//!   `sendResponse` = `notify`, then a GET for its new etag.
+//!   `sendResponse` = `notify`, then a GET for its new etag. An item that has this answer already
+//!   gets none: it is this write's own earlier send (its reply was lost), and the organizer
+//!   would get a second mail.
 //! - Time zones: a timed event is sent in its IANA zone. ASSUMPTION (Microsoft lists IANA names
 //!   among the zones `dateTimeTimeZone` takes; not checked on a real account).
 
@@ -982,7 +984,7 @@ impl Graph {
         answer: Answer,
         notify: bool,
     ) -> Result<WriteResult> {
-        let answer = match answer {
+        let action = match answer {
             Answer::Yes => Rsvp::Accept,
             Answer::Maybe => Rsvp::Tentative,
             Answer::No => Rsvp::Decline,
@@ -994,8 +996,8 @@ impl Graph {
             .graph_id(&calendar.id, &key.uid)
             .await?
             .ok_or_else(gone)?;
-        let target = match &key.recurrence_id {
-            None => id.clone(),
+        let current = match &key.recurrence_id {
+            None => self.event(&calendar.id, &id).await?,
             Some(rid) => {
                 let master = self.event(&calendar.id, &id).await?.ok_or_else(gone)?;
                 let (Some(item), _) = master_item(master) else {
@@ -1006,15 +1008,16 @@ impl Graph {
                     when: &item.event.when,
                     baseline: None,
                 };
-                self.instance(&calendar.id, &series, rid)
-                    .await?
-                    .ok_or_else(gone)?
-                    .id
+                self.instance(&calendar.id, &series, rid).await?
             }
         };
-        self.respond(&calendar.id, &target, answer, None, notify)
-            .await?;
-        let event = self.event(&calendar.id, &target).await?.ok_or_else(gone)?;
+        let mut event = current.ok_or_else(gone)?;
+        if source::own_answer(&event) != answer {
+            let target = event.id;
+            self.respond(&calendar.id, &target, action, None, notify)
+                .await?;
+            event = self.event(&calendar.id, &target).await?.ok_or_else(gone)?;
+        }
         let tag = event.etag.clone().ok_or_else(error::unreadable)?;
         let whole = key.recurrence_id.is_none();
         Ok(WriteResult::Applied(Written {

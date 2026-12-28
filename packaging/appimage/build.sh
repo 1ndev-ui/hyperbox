@@ -89,19 +89,19 @@ X-AppImage-Arch=$arch\\
 X-AppImage-Homepage=https://github.com/$repo\\
 X-AppImage-UpdateURL=https://github.com/$repo" \
   "$appdir/usr/share/applications/email.hyperbox.Hyperbox.desktop"
-# The same for AppImageUpdate: the newest release's .zsync file, which the release workflow makes.
+# The same for AppImageUpdate: the .zsync file, which the release workflow makes, of the newest
+# release, or of the pre-release `nightly` for a nightly build.
 # These tools and Velopack do not meet: both put a whole AppImage at the same path, and Velopack
 # installs only a version newer than the one that runs.
+release=latest
+[[ $version != *-nightly.* ]] || release=nightly
 packaging/appimage/update-info.py \
-  "gh-releases-zsync|${repo/\//|}|latest|Hyperbox-*-linux-$arch.AppImage.zsync" \
+  "gh-releases-zsync|${repo/\//|}|$release|Hyperbox-*-linux-$arch.AppImage.zsync" \
   /opt/vpk/.store/vpk/*/vpk/*/vendor/appimagekit-runtime-"$arch"
 releases="$out/appimage"
 channel="linux-$arch"
 mkdir -p "$releases"
-if [ -n "${PREVIOUS_RELEASES:-}" ]; then
-  vpk download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" --outputDir "$releases" \
-    || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
-fi
+packaging/previous-package.sh "$version" "$channel" "$releases"
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
   --channel "$channel" --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
 # Every file people download names its version (owner, 2026-12-05). vpk names the AppImage

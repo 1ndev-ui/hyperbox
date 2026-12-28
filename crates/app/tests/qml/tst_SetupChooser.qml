@@ -148,6 +148,8 @@ Item {
                   check(flow.result === "" && flow.primaryButton.text === "Continue", "a new address: Continue")
                   click(flow.primaryButton)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => flow.settled && flow.result === "fastmail" && flow.view === "found",
+              then: () => click(flow.fastmailPasswordButton) },
             { what: "Fastmail found: Sign in to Fastmail, the app password", until: () => flow.settled && flow.view === "password" && flow.passwordField.input.activeFocus,
               then: () => {
                   check(test.foundAnswers === 2 && flow.result === "provider", "a second lookup")

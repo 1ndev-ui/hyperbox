@@ -229,6 +229,13 @@ mod tests {
         );
     }
 
+    /// The names in `hyperbox_core::answer_log` lines survive: they are what a report is for.
+    #[test]
+    fn the_fields_of_an_answer_stay() {
+        let line = "an answer that cannot be read: access_token (text), expires_in (null)";
+        assert_eq!(redact(line), line);
+    }
+
     #[test]
     fn urls_keep_only_the_scheme_and_host() {
         assert_eq!(

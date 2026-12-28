@@ -9,10 +9,9 @@
 //! - Limits (8 connections): docs/adr/0016 D2, docs/providers/fastmail-caldav.md
 //! - OAuth (checked 2026-11-20): https://api.fastmail.com/.well-known/oauth-authorization-server
 //!   and https://www.fastmail.com/dev/. A native client registers itself (`hyperbox_auth::FASTMAIL`)
-//!   and signs in to IMAP and SMTP with OAUTHBEARER. The app password stays the credential here
-//!   until the app offers the browser sign-in for Fastmail.
+//!   and signs in to JMAP with it. An app password opens IMAP and SMTP, not JMAP.
 
-use hyperbox_core::contract::model::{CredentialRef, MailSemantics, ProfileId, Security};
+use hyperbox_core::contract::model::{CredentialRef, GrantId, MailSemantics, ProfileId, Security};
 
 use crate::{Calendar, CalendarService, FOLDERS, Help, Login, NO_LIMITS, Profile, Server};
 
@@ -51,7 +50,13 @@ pub const FASTMAIL: Profile = Profile {
     smtp_saves_sent: false,
     // 70 MB per message: https://www.fastmail.help/hc/en-us/articles/360060591253
     send_limit_mb: Some(70),
-    credentials: &[CredentialRef::Password],
+    // A Fastmail sign-in; an app password still opens IMAP and SMTP.
+    credentials: &[
+        CredentialRef::OAuth {
+            grant: GrantId::Mail,
+        },
+        CredentialRef::Password,
+    ],
     semantics: MailSemantics {
         max_connections: 8,
         ..FOLDERS

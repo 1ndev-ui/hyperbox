@@ -13,20 +13,35 @@
 #   artifacts, and the aur job stops before its push. A tag vX.Y.Z pushed by hand also starts a
 #   release (its version is the tag's).
 # A tag pushed with the workflow's token starts no other workflow, so all of it stays in this one.
-# A release run is the one exception to "checks only when the owner asks" (ADR 0017).
+# A nightly run (each night, or channel = nightly) does the same for the newest commit on main, with
+#   the full checks (ci.yml) beside the builds. `publish-nightly` puts its files in the one
+#   pre-release `nightly`, the feed of the installed nightly builds; stable users see nothing of it.
+#   A stable release then builds the commit of the newest nightly, which passed those checks.
+#   Which commit and version a run builds: packaging/release_plan.py.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
+  schedule:
+    - cron: "30 2 * * *"
   workflow_dispatch:
     inputs:
+      channel:
+        description: stable for everyone, or nightly
+        type: choice
+        options: [stable, nightly]
+        default: stable
+      from:
+        description: "Stable: the nightly to release (for example 0.1.86-nightly.3), or main. Empty: the newest nightly"
+        type: string
+        required: false
       bump:
-        description: Which part of the version goes up
+        description: "Stable: which part of the version goes up"
         type: choice
         options: [patch, minor, major]
         default: patch
       version:
-        description: The exact version (for example 0.2.0); it wins over bump
+        description: "Stable: the exact version (for example 0.2.0); it wins over bump"
         type: string
         required: false
       dry_run:
@@ -48,16 +63,33 @@ jobs:
     permissions:
       contents: write
     outputs:
+      channel: ${{ steps.v.outputs.channel }}
       version: ${{ steps.v.outputs.version }}
       sha: ${{ steps.v.outputs.sha }}
+      # The last stable version.
+      previous: ${{ steps.v.outputs.previous }}
+      # The commit is a published nightly: it passed the full checks.
+      tested: ${{ steps.v.outputs.tested }}
+      # A nightly run with nothing new on main.
+      skip: ${{ steps.v.outputs.skip }}
+      # The build jobs upload to the draft release; without one, their files are artifacts.
+      draft: ${{ steps.v.outputs.draft }}
       # Gets the sign-in clients: a tag, or a release from main (the "release" environment allows
       # only these two).
       secrets: ${{ steps.v.outputs.secrets }}
     steps:
+      # Every tag, for the version, and no old file contents.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: The release scripts' tests
+        run: python3 packaging/test_release.py
       - id: v
         name: Version
         env:
+          CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel }}
+          FROM: ${{ inputs.from }}
           BUMP: ${{ inputs.bump }}
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -66,7 +98,7 @@ jobs:
         # public once every file is there. Until then installed AppImages see nothing new.
         run: |
           draft() {
-            gh release create "v$1" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            gh release create "v$1" "${@:2}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
               --title "Hyperbox $1" --generate-notes \
               --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh on Linux and macOS, irm https://hyperbox.email/install.ps1 | iex in Windows PowerShell (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage (x86_64; aarch64 is a beta); macOS: the DMG (arm64 for Apple silicon, x86_64 for Intel); Windows: Setup.exe or the portable zip (x86_64; arm64 is a beta). Check the files against SHA256SUMS. An installed app updates itself."
           }
@@ -74,45 +106,47 @@ jobs:
             version=${GITHUB_REF_NAME#v}
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
             gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || draft "$version"
-            { echo "version=$version"; echo "sha=$GITHUB_SHA"; echo "secrets=true"; } >> "$GITHUB_OUTPUT"
+            { echo "channel=stable"; echo "version=$version"; echo "sha=$GITHUB_SHA"; echo "draft=true"; echo "secrets=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::a release runs on main; this run is on $GITHUB_REF_NAME (a dry run may run anywhere)"; exit 1
           fi
-          # The last release: the highest vX.Y.Z tag.
-          current=$(git ls-remote --tags origin 'v*' | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V | tail -n1)
-          current=${current:-0.0.0}
-          if [ -n "$VERSION" ]; then
-            next=$VERSION
-          else
-            IFS=. read -r major minor patch <<<"$current"
-            case "$BUMP" in
-              major) next=$((major + 1)).0.0 ;;
-              minor) next=$major.$((minor + 1)).0 ;;
-              *) next=$major.$minor.$((patch + 1)) ;;
-            esac
+          args=(--channel "$CHANNEL")
+          if [ "$CHANNEL" = stable ]; then
+            args+=(--from "$FROM" --bump "$BUMP" --version "$VERSION")
           fi
-          [[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $next is not X.Y.Z"; exit 1; }
-          if git ls-remote --exit-code --tags origin "refs/tags/v$next" >/dev/null; then
-            echo "::error::tag v$next exists already"; exit 1
-          fi
-          echo "the last release is $current; this one is $next"
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          plan=$(python3 packaging/release_plan.py "${args[@]}") || { echo "$plan"; exit 1; }
+          echo "$plan"
+          value() { sed -n "s/^$1=//p" <<<"$plan"; }
+          version=$(value version) sha=$(value sha) draft=false secrets=true
           if [ "$DRY_RUN" = true ]; then
             echo "dry run: no tag, no release"
             secrets=false
-          else
+          elif [ "$(value skip)" = true ]; then
+            echo "::notice::nothing new on main since the last nightly: no build"
+          elif [ "$CHANNEL" = stable ]; then
+            echo "::notice::Hyperbox $version builds $sha (tested nightly: $(value tested))"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "v$next" -m "Hyperbox $next"
-            git push origin "v$next"
-            draft "$next"
-            secrets=true
+            git tag -a "v$version" -m "Hyperbox $version" "$sha"
+            git push origin "v$version"
+            draft "$version" --notes-start-tag "v$(value previous)"
+            draft=true
           fi
-          { echo "version=$next"; echo "sha=$GITHUB_SHA"; echo "secrets=$secrets"; } >> "$GITHUB_OUTPUT"
+          { echo "$plan"; echo "channel=$CHANNEL"; echo "draft=$draft"; echo "secrets=$secrets"; } >> "$GITHUB_OUTPUT"
+
+  # The full checks of docs/ci.md, beside the builds: for a nightly, and for a stable release of a
+  # commit that no nightly tested.
+  checks:
+    needs: prepare
+    if: ${{ !inputs.dry_run && needs.prepare.outputs.skip != 'true' && needs.prepare.outputs.tested != 'true' }}
+    uses: ./.github/workflows/ci.yml
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +187,8 @@ jobs:
             [ -n "${!name}" ] || echo "::warning::secret $name is not set: this build has no built-in sign-in client"
           done
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       # The build image (Ubuntu 22.04, Qt, linuxdeploy, vpk) from GHCR. Its tag names the Qt
       # version, the architecture and the Dockerfile's hash: a changed Dockerfile builds and pushes
       # a new image once; every other run only pulls it.
@@ -223,7 +259,7 @@ jobs:
           (cd files && zsyncmake -u "$appimage" "$appimage")
           (cd files && sha256sum -- * | tee "../dist/SHA256SUMS-${{ matrix.arch }}")
       - name: Upload to the draft release
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.draft == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
@@ -231,7 +267,7 @@ jobs:
       # and hang stacks it sends (docs/adr/0026). posthog-cli matches them by the build ID (ELF) or
       # the UUID (dSYM). Without the key, stacks of this release show addresses only.
       - name: Symbols to PostHog
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.secrets == 'true'
         env:
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_HOST: https://eu.posthog.com
@@ -249,13 +285,16 @@ jobs:
           name: sums-${{ matrix.arch }}
           path: dist/SHA256SUMS-${{ matrix.arch }}
           if-no-files-found: error
-      # A dry run has no release: its files are artifacts, to test an AppImage or the AUR package.
-      - if: ${{ inputs.dry_run }}
+      # No draft release: a dry run's files are artifacts, to test an AppImage or the AUR package,
+      # and publish-nightly collects a nightly's.
+      - if: needs.prepare.outputs.draft != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
           path: files/
           if-no-files-found: error
+          # A nightly's files are in its release a few minutes later. 0 is the repo's default.
+          retention-days: ${{ needs.prepare.outputs.channel == 'nightly' && 1 || 0 }}
 
   # The macOS build (docs/adr/0017, packaging/macos/build.sh): the DMG and the app's update
   # packages for Apple silicon. Qt comes from Qt's own builds (the same 6.12.0 as Linux). The app
@@ -265,6 +304,7 @@ jobs:
   # GitHub Mac, and its target folder, Qt and tools stay between runs.
   build-macos:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -295,6 +335,8 @@ jobs:
       QT_VERSION: 6.12.0
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       # The checkout cleans its folder, so the warm target folder lives outside it, one for each
       # Qt version: cargo does not compile cxx-qt's C++ again when Qt changes (docs/agents/build.md). The
       # warm target folder holds every unchanged crate; sccache's GitHub cache would only add
@@ -431,20 +473,20 @@ jobs:
           done
           (cd files && shasum -a 256 -- * | tee "../dist/SHA256SUMS-macos-${{ matrix.arch }}")
       - name: Upload to the draft release
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.draft == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
       # The Mac mini has no Node of its own (GitHub's Macs do) for posthog-cli.
       - uses: actions/setup-node@v4
-        if: ${{ !inputs.dry_run && runner.environment == 'self-hosted' }}
+        if: needs.prepare.outputs.secrets == 'true' && runner.environment == 'self-hosted'
         with:
           node-version: 24
       # The symbols of this build's binary (line tables), so PostHog names the frames of the crash
       # and hang stacks it sends (docs/adr/0026). posthog-cli matches them by the build ID (ELF) or
       # the UUID (dSYM). Without the key, stacks of this release show addresses only.
       - name: Symbols to PostHog
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.secrets == 'true'
         env:
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_HOST: https://eu.posthog.com
@@ -466,12 +508,14 @@ jobs:
           name: sums-macos-${{ matrix.arch }}
           path: dist/SHA256SUMS-macos-${{ matrix.arch }}
           if-no-files-found: error
-      - if: ${{ inputs.dry_run }}
+      - if: needs.prepare.outputs.draft != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
           path: files/
           if-no-files-found: error
+          # A nightly's files are in its release a few minutes later. 0 is the repo's default.
+          retention-days: ${{ needs.prepare.outputs.channel == 'nightly' && 1 || 0 }}
 
   # Windows, built on Linux (docs/adr/0028): the cross toolchain of packaging/windows/cross-setup.sh,
   # then packaging/windows/build.sh makes Setup.exe, the portable zip and the update packages,
@@ -481,6 +525,7 @@ jobs:
   # way, with Qt's arm64 build and Rust's aarch64-pc-windows-msvc.
   build-windows:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -508,6 +553,8 @@ jobs:
       RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       # The self-hosted runner keeps the target folder (outside the checkout, which the checkout
       # cleans) and sccache's local cache between runs, as the Mac mini does. Its sccache server
       # has a port of its own: on the default port, a server that another user (root) started
@@ -644,7 +691,7 @@ jobs:
           (cd files && sha256sum -- * | tee "../dist/SHA256SUMS-windows-${{ matrix.arch }}")
       # The files go up to the draft; publish adds their sums to SHA256SUMS.
       - name: Upload to the release
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.draft == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
@@ -653,17 +700,20 @@ jobs:
           name: sums-windows-${{ matrix.arch }}
           path: dist/SHA256SUMS-windows-${{ matrix.arch }}
           if-no-files-found: error
-      - if: ${{ inputs.dry_run }}
+      - if: needs.prepare.outputs.draft != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
           path: files/
           if-no-files-found: error
+          # A nightly's files are in its release a few minutes later. 0 is the repo's default.
+          retention-days: ${{ needs.prepare.outputs.channel == 'nightly' && 1 || 0 }}
 
   # Linux, macOS and Windows must build: a release is public only with the files of every platform.
+  # And the checks passed, in this run or in the nightly that it releases.
   publish:
-    needs: [prepare, build, build-macos, build-windows]
-    if: ${{ !inputs.dry_run && !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows.result == 'success' }}
+    needs: [prepare, checks, build, build-macos, build-windows]
+    if: ${{ needs.prepare.outputs.draft == 'true' && !cancelled() && (needs.checks.result == 'success' || needs.prepare.outputs.tested == 'true') && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -694,6 +744,36 @@ jobs:
           (cd files && sha256sum install.sh install.ps1 >> SHA256SUMS && cat SHA256SUMS)
           gh release upload "v$VERSION" files/SHA256SUMS files/install.sh files/install.ps1 --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  # The nightly build: the same condition, and its files go in the pre-release `nightly`.
+  publish-nightly:
+    needs: [prepare, checks, build, build-macos, build-windows]
+    if: ${{ needs.prepare.outputs.channel == 'nightly' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          sparse-checkout: packaging/publish_nightly.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{linux,macos,windows}-*"
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          # The AUR package follows the stable releases.
+          rm -f files/hyperbox-*.tar.gz
+          (cd files && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          python3 packaging/publish_nightly.py files --version "$VERSION" \
+            --sha "${{ needs.prepare.outputs.sha }}" --previous "${{ needs.prepare.outputs.previous }}"
 
   # The release in the Discord releases channel: version, changelog, install and download links.
   # It runs after publish, so the post links a public release; a failed post fails only this job.
@@ -727,7 +807,7 @@ jobs:
   aur:
     needs: [prepare, build, publish]
     # In a dry run, publish is skipped and this job stops before its push.
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.dry_run || needs.publish.result == 'success') }}
+    if: ${{ needs.prepare.outputs.channel == 'stable' && !cancelled() && needs.build.result == 'success' && (inputs.dry_run || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: archlinux:latest
@@ -739,6 +819,8 @@ jobs:
       - name: Tools
         run: pacman -Syu --noconfirm --needed base-devel git openssh
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           pattern: sums-*
@@ -796,6 +878,8 @@ jobs:
             key: SCOOP_BUCKET_DEPLOY_KEY
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Commit and push
         env:
           VERSION: ${{ needs.prepare.outputs.version }}

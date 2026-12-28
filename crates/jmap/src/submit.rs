@@ -125,7 +125,7 @@ impl Place {
                     .as_str()
                     .filter(|id| is_id(id))
                     .map(|id| Some(id.to_owned()))
-                    .ok_or_else(error::unreadable),
+                    .ok_or_else(|| error::unreadable()),
             }
         };
         let (drafts, sent) = (first(&answers[0])?, first(&answers[1])?);
@@ -186,5 +186,5 @@ fn refused(refusal: Option<&Value>) -> Error {
             retry_after: None,
         };
     }
-    error::from_method(&json!({ "type": kind }))
+    error::from_method("the message", &json!({ "type": kind }))
 }

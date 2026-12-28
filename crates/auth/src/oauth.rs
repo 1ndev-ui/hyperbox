@@ -72,16 +72,25 @@ pub(crate) fn http_client() -> Result<Client> {
 /// Revokes `token` (a refresh token) at the issuer's revocation endpoint (RFC 7009), so a
 /// removed account's grant ends at the provider too, not only in the keyring. Ok when
 /// `endpoints` has none. The token goes in the form body, so no error text can show it.
-pub async fn revoke_token(endpoints: &Endpoints, issuer: &str, token: &str) -> Result<()> {
+/// `client_id`: the public client that the token belongs to, for an issuer that asks for it
+/// (Fastmail; RFC 7009 2.1).
+pub async fn revoke_token(
+    endpoints: &Endpoints,
+    issuer: &str,
+    client_id: Option<&str>,
+    token: &str,
+) -> Result<()> {
     let Some(url) = &endpoints.revoke else {
         return Ok(());
     };
+    let mut form = vec![("token", token)];
+    form.extend(client_id.map(|id| ("client_id", id)));
     let response = http_client()?
         .post(url.clone())
         // A revoke runs in the background of a removal: a short limit ends it soon when the
         // network hangs.
         .timeout(REVOKE_TIMEOUT)
-        .form(&[("token", token)])
+        .form(&form)
         .send()
         .await
         .map_err(|e| error::from_reqwest(issuer, e))?;
@@ -224,6 +233,10 @@ impl OAuth {
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state)
             .extend_pairs(profile.authorize_params);
+        if profile.resource_indicators {
+            url.query_pairs_mut()
+                .extend_pairs(profile.resources.iter().map(|r| ("resource", r.audience)));
+        }
         match &permission {
             Permission::Calendar { .. } => {
                 url.query_pairs_mut().append_pair("prompt", "consent");
@@ -277,12 +290,10 @@ impl OAuth {
                 .bytes()
                 .await
                 .map_err(|e| error::from_reqwest(name, e))?;
+            error::log_refusal(self.profile(), "the address", status, &body);
             return Err(error::from_status(name, status, &headers, &body));
         }
-        let info: UserInfo = response
-            .json()
-            .await
-            .map_err(|e| error::from_reqwest(name, e))?;
+        let info: UserInfo = error::read_json(name, response).await?;
         if !info.email_verified || info.email.trim().is_empty() {
             return Err(Error::Rejected(format!(
                 "{name} did not return a verified email address."
@@ -356,6 +367,7 @@ impl OAuth {
                 .bytes()
                 .await
                 .map_err(|e| error::from_reqwest(name, e))?;
+            error::log_refusal(self.profile(), "a token", status, &body);
             return Err(match error::from_status(name, status, &headers, &body) {
                 Error::Auth(m) if error::refuses_client(status, &body) => {
                     SignInFailure::BadClient(m)
@@ -363,10 +375,7 @@ impl OAuth {
                 e => SignInFailure::Other(self.with_help(e)),
             });
         }
-        let answer: Answer = response
-            .json()
-            .await
-            .map_err(|e| error::from_reqwest(name, e))?;
+        let answer: Answer = error::read_json(name, response).await?;
         Ok(TokenAnswer {
             access: AccessToken::new(answer.access_token, asked, answer.expires_in),
             refresh_token: answer.refresh_token.map(Zeroizing::new),
@@ -452,6 +461,16 @@ impl SignIn {
     }
 }
 
+/// The scopes an issuer granted, for the log: the last part of each, because the log hides the
+/// path of a URL (`…/auth/calendar` is `calendar`).
+fn scope_names(scope: &str) -> String {
+    let names: Vec<&str> = scope
+        .split_whitespace()
+        .map(|s| s.rsplit(['/', ':']).next().unwrap_or(s))
+        .collect();
+    names.join(" ")
+}
+
 /// Trades `code` for a [`Grant`] and checks what it holds: the permission and, when `expected`
 /// is set, the verified address.
 async fn exchange(
@@ -475,6 +494,19 @@ async fn exchange(
         params.push(("scope", scope));
     }
     let tokens = oauth.token(&params).await?;
+    log::info!(
+        "{} sign-in: got a token, {} refresh token, scopes: {}",
+        profile.name,
+        if tokens.refresh_token.is_some() {
+            "with a"
+        } else {
+            "no"
+        },
+        tokens
+            .scope
+            .as_deref()
+            .map_or("not named".into(), scope_names)
+    );
     if let Some(scope) = &tokens.scope {
         if !permission.granted_by(profile, scope) {
             let message = match permission {
@@ -612,6 +644,12 @@ pub struct Grant {
 impl Grant {
     pub fn refresh_token(&self) -> &str {
         &self.refresh_token
+    }
+
+    /// The first access token, for the profile's first resource: setup checks the account with
+    /// it before anything is saved.
+    pub fn access_token(&self) -> &str {
+        &self.access.token
     }
 
     /// When the issuer ends this grant, when it said so (`refresh_token_expires_in`).

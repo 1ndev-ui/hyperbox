@@ -53,6 +53,8 @@ Item {
                   check(flow.primaryButton.enabled && flow.primaryButton.text === "Continue", "Continue is on")
                   key(Qt.Key_Return)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => flow.settled && flow.result === "fastmail" && flow.view === "found",
+              then: () => click(flow.fastmailPasswordButton) },
             { what: "Fastmail is found from its profile", until: () => flow.settled && flow.result === "provider" && flow.passwordField.input.activeFocus,
               then: () => {
                   check(flow.sceneTitle.text === "Sign in to Fastmail", "the words name Fastmail, got " + flow.sceneTitle.text)

@@ -57,10 +57,7 @@ mkdir -p "$out"
 # --aumid is the app ID that the app gives its process (crates/app/src/platform/windows.rs).
 # Without it, vpk writes velopack.Hyperbox to the shortcuts, also to a taskbar pin at each
 # update, and the taskbar shows the running app as a second icon beside its pin.
-if [ -n "${PREVIOUS_RELEASES:-}" ]; then
-  vpk "[win]" download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" \
-    --outputDir "$out" || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
-fi
+packaging/previous-package.sh "$version" "$channel" "$out" "[win]"
 sign_args=()
 if [ -n "${WINDOWS_SIGN_PFX:-}" ]; then
   export WINDOWS_SIGN_PFX WINDOWS_SIGN_PASSWORD_FILE

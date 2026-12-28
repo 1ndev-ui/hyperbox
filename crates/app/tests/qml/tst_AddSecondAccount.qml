@@ -72,6 +72,8 @@ Item {
                   for (const c of test.address) events.keyClickChar(c, Qt.NoModifier, -1)
                   click(flow.primaryButton)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => flow.settled && flow.result === "fastmail" && flow.view === "found",
+              then: () => click(flow.fastmailPasswordButton) },
             { what: "Fastmail discovery completes", until: () => flow.result === "provider",
               then: () => {
                   const s = flow.settings()

@@ -1,7 +1,7 @@
 # Checks and CI
 
 Every change passes the same checks before it reaches `main`, on a developer's machine and in CI.
-A pull request merges only when CI's `ci-ok` passes, and each night CI runs everything on `main`.
+A pull request merges only when CI's `ci-ok` passes, and the nightly build runs everything on `main`.
 
 ## The checks: `tools/ci.py`
 
@@ -71,7 +71,7 @@ QML tests take these marks in their first lines:
 | pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
 | the same, when the change needs no Qt (docs, packaging) | GitHub's `ubuntu-24.04` | the same as for a fork |
 | pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
-| each night (02:30 UTC), or by hand | ours | the whole gate (`--full`) on `main`: every QML test |
+| the nightly build (docs/release.md), or by hand | ours | the whole gate (`--full`) on `main`: every QML test. When it is red, no nightly comes out |
 
 The job `plan` picks the runner (`ci.py --plan`). There is one runner of ours, and a docs change
 waited up to 14 minutes in its line for 11 s of work. The gate itself stays on ours when it is

@@ -9,7 +9,9 @@ import Hyperbox.Ui
 // calendar. The states with no screen of their own: adding (another account), invalid, looking,
 // typed, icloud, gmail, google, microsoft, unverified, notFound, settings, failed, done, limits,
 // bridgeLooking, bridgeOff, trust, calendarNotFound, calendarChecking, calendarNotCalendar,
-// calendarPassword, waiting, blocked, browserError, syncing, finished. The demo service: no
+// calendarPassword, waiting, blocked, browserError, syncing, finished. Fastmail's sign-in
+// (artboard SetupFastmail): fastmail-found, fastmail-waiting, fastmail-checking, fastmail-done,
+// fastmail-done-no-calendar, fastmail-stopped, fastmail-offline, fastmail-refused. The demo service: no
 // network; lookup, check and calendar answers are sent as AccountSetup's signals.
 // Gmail (artboards GmailConnect, GmailConnectThemes), named as the board's states: google,
 // google-typed, google-workspace, another-ownapp, waiting-long, refused, refused-admin, denied,
@@ -53,8 +55,12 @@ Item {
         flow.pick("other")
         flow.address = address
     }
-    // Fastmail, a known provider (MailOnboard password).
+    // Fastmail with an app password (MailOnboard password).
     function fastmail() {
+        fastmailFound()
+        flow.useFastmailPassword()
+    }
+    function fastmailFound() {
         other("sam@example.net")
         AccountSetup.found(found("sam@example.net", {
             known: "fastmail", name: "Fastmail", source: "preset", from: "profile", verified: true, profile: "fastmail",
@@ -62,6 +68,17 @@ Item {
             help: { app_password: "https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords", settings: null, plans: null },
             settings: { imap: server("imap.fastmail.com", 993), smtp: server("smtp.fastmail.com", 465), user: "sam@example.net", sent_copy: true }
         }))
+    }
+    // Fastmail's browser sign-in at `state`, with no browser.
+    function fastmailAt(state, answer) {
+        fastmailFound()
+        flow.browserIssuer = "fastmail"
+        flow.googleFrom = "address"
+        flow.step = "fastmail"
+        MailService.fastmailSignIn(-1, state, JSON.stringify(Object.assign({ text: "", url: "", details: "" }, answer)))
+    }
+    function fastmailSignedIn(calendars) {
+        fastmailAt("signedIn", { address: "sam@example.net", mail: "api.fastmail.com", sending: "api.fastmail.com", calendars: calendars })
     }
     function proton() {
         other("lina@pm.me")
@@ -282,9 +299,17 @@ Item {
             break
         case "confirm":
             flow.profile = "microsoft"
-            flow.microsoftSignedIn = { address: "you@outlook.com", mail: "outlook.office365.com", sending: "smtp.office365.com" }
+            flow.browserSignedIn = { address: "you@outlook.com", mail: "outlook.office365.com", sending: "smtp.office365.com" }
             flow.step = "microsoftConfirm"
             break
+        case "fastmail-found": fastmailFound(); break
+        case "fastmail-waiting": fastmailAt("waiting", {}); break
+        case "fastmail-checking": fastmailAt("checking", { address: "sam@example.net" }); break
+        case "fastmail-done": fastmailSignedIn(3); break
+        case "fastmail-done-no-calendar": fastmailSignedIn(null); break
+        case "fastmail-stopped": fastmailAt("denied", {}); break
+        case "fastmail-offline": fastmailAt("offline", {}); break
+        case "fastmail-refused": fastmailAt("badClient", {}); break
         case "syncing":
             flow.syncWaitMax = 600000
             flow.holdFirstSync("you@gmail.com", "you@gmail.com")

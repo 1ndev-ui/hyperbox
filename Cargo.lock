@@ -2339,6 +2339,7 @@ dependencies = [
  "hyperbox-ical",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "quick-xml",
  "reqwest",
  "serde",
@@ -2524,6 +2525,7 @@ dependencies = [
  "hyperbox-mime",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "psl",
  "reqwest",
  "serde",
@@ -2583,8 +2585,10 @@ dependencies = [
 name = "hyperbox-net"
 version = "0.0.0-dev"
 dependencies = [
+ "bytes",
  "fastrand",
  "futures-util",
+ "http-body",
  "hyperbox-core",
  "reqwest",
  "tokio",

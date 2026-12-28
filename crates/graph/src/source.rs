@@ -1115,11 +1115,7 @@ fn build(
     let (role, response) = if event.is_organizer {
         (Role::Organizer, None)
     } else {
-        let answer = event
-            .response_status
-            .as_ref()
-            .and_then(|s| s.response.as_deref());
-        (Role::Guest, Some(rsvp(answer)))
+        (Role::Guest, Some(own_answer(&event)))
     };
     let title = match event.subject.as_deref().map(str::trim) {
         Some(subject) if !subject.is_empty() => subject.to_owned(),
@@ -1226,6 +1222,12 @@ fn when(event: &Event) -> Option<When> {
         end: end.as_millisecond().max(start + 1),
         timezone,
     })
+}
+
+/// The account's own answer to `event`.
+pub(crate) fn own_answer(event: &Event) -> Rsvp {
+    let status = event.response_status.as_ref();
+    rsvp(status.and_then(|s| s.response.as_deref()))
 }
 
 /// Graph's `responseType`.

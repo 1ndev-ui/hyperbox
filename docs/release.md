@@ -23,7 +23,7 @@ It adds `SHA256SUMS` and publishes the GitHub release with all the files and not
 | Commit | The newest nightly's | The newest on `main` |
 | Checks | The full checks (docs/ci.md), in that nightly's run | The full checks, in the same run |
 | Release | Its own, with notes | The one pre-release [`nightly`](https://github.com/daedlock/hyperbox/releases/tag/nightly): each build replaces its files |
-| Also in | AUR, Homebrew, Scoop, winget, Discord | Nowhere else |
+| Also in | AUR, Homebrew, Scoop, winget, Discord | Discord |
 
 A person chooses in Settings › General › Updates › Version. With no choice made, a build follows its own kind: a version with `-nightly.` reads the nightly feed, any other the stable one. Both have the same app ID, mail and settings. A new choice deletes a downloaded update that waits, and checks the other feed at once. A person who goes back to Stable gets the newest stable release at once, although it is an older version than the nightly.
 
@@ -308,7 +308,7 @@ The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit 
 
 ## Discord
 
-The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. It runs after `publish`, never in a dry run. A failed post fails only this job: the release stays published.
+The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. A nightly build gets a post too, from "Hyperbox Nightly" with the yellow icon (`packaging/discord-nightly.svg`, drawn to the `.png`): it lists the changes since the nightly before it. The job runs after `publish` or `publish-nightly`, never in a dry run. A failed post fails only this job: the release stays published.
 
 | Name | Kind | Value |
 | --- | --- | --- |
@@ -318,6 +318,7 @@ By hand (the same script), for example to post a release again:
 
 ```sh
 packaging/discord-release.py v0.1.41 --dry-run                          # prints the message
+packaging/discord-release.py v0.1.87-nightly.1 --dry-run                # prints a nightly's message
 DISCORD_RELEASES_WEBHOOK=<url> packaging/discord-release.py v0.1.41     # posts it
 ```
 

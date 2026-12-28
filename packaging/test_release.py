@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests of release_plan.py, publish_nightly.py, update_check.py and run_again.py: `python3 packaging/test_release.py`.
+"""Tests of release_plan.py, publish_nightly.py, update_check.py, run_again.py and discord-release.py: `python3 packaging/test_release.py`.
 
 The release workflow runs them before it makes a tag."""
+import importlib
 import json
 import os
 import subprocess
@@ -14,6 +15,8 @@ from publish_nightly import outdated
 from release_plan import plan
 from run_again import only_machines_missed
 from update_check import key, newest, next_version, reads
+
+discord = importlib.import_module("discord-release")
 
 HERE = Path(__file__).parent
 
@@ -136,6 +139,36 @@ class UpdateCheck(unittest.TestCase):
         # 0.1.85 has no marker.
         self.assertTrue(reads({}, data("27.16.0")))
         self.assertFalse(reads({"NotesMarkdown": None}, data("28.16.0")))
+
+
+class Discord(unittest.TestCase):
+    NOTES = "* Composer: Keep the text by @a in https://github.com/o/r/pull/7\n* @everyone **hi** by @b in https://github.com/o/r/pull/8"
+
+    def post(self, tag, notes=NOTES):
+        return discord.message({"tagName": tag, "body": notes, "url": "https://example.com/notes"})
+
+    def test_a_nightly_has_its_own_name_and_icon(self):
+        stable, nightly = self.post("v0.1.86"), self.post("v0.1.87-nightly.2")
+        self.assertEqual((stable["username"], stable["avatar_url"]), ("Hyperbox", discord.AVATAR))
+        self.assertEqual((nightly["username"], nightly["avatar_url"]), ("Hyperbox Nightly", discord.AVATAR_NIGHTLY))
+        self.assertTrue((HERE / Path(discord.AVATAR_NIGHTLY).name).exists())
+        for post in (stable, nightly):
+            self.assertIn(" Keep the text [#7](<https://github.com/o/r/pull/7>)", post["content"])
+            self.assertNotIn("@everyone", post["content"])
+        self.assertIn("install.sh", stable["content"])
+        self.assertNotIn("install.sh", nightly["content"])
+
+    def test_a_long_night_fits_in_one_post(self):
+        notes = "\n".join(f"* {'x' * 80} by @a in https://github.com/o/r/pull/{n}" for n in range(90))
+        content = self.post("v0.1.87-nightly.2", notes)["content"]
+        self.assertLessEqual(len(content), 2000)
+        self.assertRegex(content, r"…and \d+ more\n")
+
+    def test_the_changes_start_at_the_nightly_before(self):
+        tags = ["v0.1.85", "v0.1.85-nightly.2", "v0.1.87-nightly.9", "v0.1.87-nightly.10", "v0.1.87-nightly.11", "v0.1.86"]
+        self.assertEqual(discord.nightly_before("v0.1.87-nightly.11", tags), "v0.1.87-nightly.10")
+        self.assertEqual(discord.nightly_before("v0.1.87-nightly.9", tags), "v0.1.85-nightly.2")
+        self.assertIsNone(discord.nightly_before("v0.1.85-nightly.2", tags))
 
 
 class RunAgain(unittest.TestCase):

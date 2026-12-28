@@ -788,21 +788,25 @@ jobs:
             --sha "${{ needs.prepare.outputs.sha }}" --previous "${{ needs.prepare.outputs.previous }}"
 
   # The release in the Discord releases channel: version, changelog, install and download links.
-  # It runs after publish, so the post links a public release; a failed post fails only this job.
+  # A nightly build gets a post too, with the changes since the nightly before it.
+  # It runs after the publish job, so the post links a public release; a failed post fails only this job.
   discord:
-    needs: [prepare, publish]
-    if: ${{ !inputs.dry_run }}
+    needs: [prepare, publish, publish-nightly]
+    if: ${{ !inputs.dry_run && !cancelled() && (needs.publish.result == 'success' || needs.publish-nightly.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      # GitHub makes a nightly's list of changes only for a token that can write.
+      contents: write
     # The webhook: a secret of the "release" environment.
     environment: release
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-          sparse-checkout: packaging/discord-release.py
+          sparse-checkout: |
+            packaging/discord-release.py
+            packaging/publish_nightly.py
           sparse-checkout-cone-mode: false
       - name: Post to Discord
         env:

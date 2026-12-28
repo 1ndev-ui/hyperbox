@@ -2583,8 +2583,10 @@ dependencies = [
 name = "hyperbox-net"
 version = "0.0.0-dev"
 dependencies = [
+ "bytes",
  "fastrand",
  "futures-util",
+ "http-body",
  "hyperbox-core",
  "reqwest",
  "tokio",

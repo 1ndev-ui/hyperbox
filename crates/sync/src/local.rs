@@ -136,6 +136,27 @@ pub fn trash(s: &mut State, thread: ThreadId) -> Result<Changed> {
     apply(s, t.account.id, steps)
 }
 
+/// One server draft to the trash, and the Folders it was in, for [`restore`]. The other Messages
+/// of its Thread stay. `Invalid` when it is no draft any more: sent, moved or trashed elsewhere.
+pub fn trash_draft(s: &mut State, id: MessageId) -> Result<(AccountId, Vec<FolderId>)> {
+    let meta = message(s.store.as_ref(), id)?;
+    let folders = s.store.folders(meta.account)?;
+    let role = |role| folders.iter().find(|f| f.role == Some(role)).map(|f| f.id);
+    let is_in = |f: Option<FolderId>| f.is_some_and(|f| meta.folders.contains(&f));
+    let trash = role(FolderRole::Trash);
+    if !is_in(role(FolderRole::Drafts)) || is_in(trash) {
+        return Err(Error::Invalid(
+            "This draft is not in Drafts any more.".into(),
+        ));
+    }
+    let action = Action::Trash {
+        remote_id: meta.remote_id.clone(),
+    };
+    let steps = vec![(&meta, trash.into_iter().collect(), action)];
+    apply(s, meta.account, steps)?;
+    Ok((meta.account, meta.folders.clone()))
+}
+
 /// Undoes [`trash`]: each Message goes back to exactly its own Folders in `messages` (all of one
 /// Account). A Message that left the trash since stays where it is, and one that is gone is left
 /// out; when all are gone it is `NotFound`.

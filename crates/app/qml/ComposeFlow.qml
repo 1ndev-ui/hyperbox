@@ -270,6 +270,38 @@ Item {
         discard(state)
         replyLeft(state.message)
     }
+    // Discards many drafts (the checked rows of DraftListModel) with one toast and one Undo, and
+    // opens none of them. A draft on its way to the Outbox, or open in the sheet or a window,
+    // stays: its composer still holds it. One bulk discard runs at a time.
+    property var bulk: null
+    property int lastBulk: 0
+    function discardDrafts(rows) {
+        if (bulk || !rows.length) return
+        const sent = r => [replyState, sheetState].concat(windows.map(w => w.state)).some(s => String(s?.draftId) === r.draftId && sends.submitting(s.key))
+            || sends.records.some(s => String(s.draftId) === r.draftId)
+        const open = r => windowOf(r.draftId) !== null || String(sheetState?.draftId) === r.draftId
+        const going = rows.filter(r => r.draftId === "" || !(sent(r) || open(r)))
+        const kept = rows.length - going.length
+        const has = state => !!state?.draftId && going.some(r => r.draftId === String(state.draftId))
+        // The box's last words are saved first, so Undo has them.
+        if (has(replyState)) {
+            const state = replyFields()
+            replyState = null
+            submit(state, false)
+            replyLeft(state.message)
+        }
+        if (has(closedReply)) closedReply = null
+        if (!going.length) {
+            notify(openReason(kept))
+            return
+        }
+        bulk = { id: String(++lastBulk), kept }
+        Composer.discardDrafts(bulk.id, JSON.stringify(going.map(r => ({ draft: r.draftId, message: r.serverMessage }))))
+    }
+    function openReason(kept) {
+        return kept === 1 ? qsTr("The draft is open or on its way, so Hyperbox did not discard it")
+            : qsTr("%1 drafts are open or on their way, so Hyperbox did not discard them").arg(kept)
+    }
     // Discards the saved draft `id`, wherever it is: in the reply box, on the closed line or stored.
     function discardDraft(id) {
         if (replyState?.draftId === id) {
@@ -2216,6 +2248,22 @@ Item {
             flow.asking = flow.asking.filter(x => x !== asked)
             if (!flow.takeDiscarding(asked) && flow.awaits(asked)) flow.awaiting = null
             flow.notify(text)
+        }
+        function onDraftsDiscarded(batch, done, failed, reason) {
+            if (flow.bulk?.id !== batch) return
+            const kept = flow.bulk.kept, stayed = kept + failed
+            flow.bulk = null
+            if (!done) {
+                if (stayed) flow.notify(failed ? reason : flow.openReason(kept))
+                return
+            }
+            const said = done === 1 ? qsTr("Draft discarded") : qsTr("%1 drafts discarded").arg(done.toLocaleString(Format.locale, "f", 0))
+            flow.showToast({ message: stayed ? qsTr("%1, but Hyperbox could not discard %2").arg(said).arg(stayed.toLocaleString(Format.locale, "f", 0)) : said,
+                             icon: "trash", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => Composer.restoreDrafts(batch))
+        }
+        function onDraftsRestored(batch, failed, reason) {
+            if (failed) flow.showToast({ message: failed === 1 ? qsTr("Hyperbox could not restore 1 draft") : qsTr("Hyperbox could not restore %1 drafts").arg(failed),
+                                         tone: "error", action: qsTr("Retry") }, () => Composer.restoreDrafts(batch))
         }
         // A stored image of a composition, as a file the editor shows (showInline).
         function onDraftFilePrepared(draftId, fileId, path, error) {

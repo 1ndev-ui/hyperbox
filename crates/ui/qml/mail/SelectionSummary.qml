@@ -5,6 +5,7 @@ import Hyperbox.Ui
 // The reader while threads are checked (ActionBar README, "SelectionSummary"): a deck of up to
 // three cards, the count and one line that names the senders and accounts. It holds no actions.
 //     SelectionSummary { count: 3; items: [{ from: "Linear", subject: "…", tone: 2 }, …]; detail: "…" }
+// `drafts`: the checked rows are drafts, not threads.
 // `items` ({ id, from, subject, tone }): the last checked thread first; that card is on top.
 ColumnLayout {
     id: root
@@ -12,6 +13,7 @@ ColumnLayout {
     property int count
     property var items: []
     property string detail
+    property bool drafts: false
 
     // .hb-selsum: width 360px, gap 6px, centered.
     implicitWidth: 360
@@ -21,8 +23,8 @@ ColumnLayout {
 
     // A new check lays a new card on top: it fades in and drops 8 px over duration-base
     // (ease-enter); under reduced motion it only fades.
-    readonly property real topThread: items.length ? items[0].id ?? -1 : -1
-    onTopThreadChanged: if (topThread >= 0) animation.restart()
+    readonly property string topItem: String(items[0]?.id ?? "")
+    onTopItemChanged: if (topItem !== "") animation.restart()
 
     // .hb-selsum__deck: 340 × 84, margin-bottom 18px.
     Item {
@@ -96,7 +98,9 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         style: Theme.text.subtitle
         font.features: { "tnum": 1 }
-        text: root.count === 1 ? qsTr("1 thread selected")
+        text: root.drafts ? (root.count === 1 ? qsTr("1 draft selected")
+                : qsTr("%1 drafts selected").arg(root.count.toLocaleString(Format.locale, "f", 0)))
+            : root.count === 1 ? qsTr("1 thread selected")
             : qsTr("%1 threads selected").arg(root.count.toLocaleString(Format.locale, "f", 0))
     }
     // .hb-selsum__detail: 400 13px/18px, fg-muted. A sentence that does not fit starts a line.

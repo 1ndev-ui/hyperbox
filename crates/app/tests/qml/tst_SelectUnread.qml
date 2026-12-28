@@ -7,7 +7,7 @@ import "../../../ui/tests/support"
 // Select all and Select unread from the command palette and the selection menu, on the demo engine
 // with real keys and clicks. The palette holds the focus while they run, so they do not depend on
 // the list's focus; the list takes it after, so the next keys act on the selection. Neither shows
-// when it could select nothing, nor in Drafts and the Outbox, whose rows have no checks.
+// when it could select nothing. Drafts has only Select all: a draft is never unread.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -108,8 +108,8 @@ Item {
             } },
             { what: "to Drafts", until: () => !shell.compose.sheet.visible, then: () => shell.go(-1, "drafts", "") },
             { what: "Drafts has a row", until: () => shell.draftsView && view.count > 0, then: () => commands.open() },
-            { what: "Drafts has neither", until: () => box.opened, then: () => {
-                check(offered("search") === 1 && offered("selectAll") === 0 && offered("selectUnread") === 0, "no selection in Drafts")
+            { what: "Drafts has Select all", until: () => box.opened, then: () => {
+                check(offered("search") === 1 && offered("selectAll") === 1 && offered("selectUnread") === 0, "only Select all in Drafts")
                 key(Qt.Key_Escape)
             } },
             // The toast would stay open past the end of the test.

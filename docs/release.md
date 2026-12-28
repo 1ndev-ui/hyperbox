@@ -25,41 +25,44 @@ It adds `SHA256SUMS` and publishes the GitHub release with all the files and not
 | Release | Its own, with notes | The one pre-release [`nightly`](https://github.com/daedlock/hyperbox/releases/tag/nightly): each build replaces its files |
 | Also in | AUR, Homebrew, Scoop, winget, Discord | Nowhere else |
 
-A build follows its own kind: a version with `-nightly.` reads only the nightly feed, and a stable release never sees a nightly. There is no setting. To try the nightly builds, a person installs one over the normal app: the same app ID, mail and settings. To go back, they install the next stable release by hand, once it is newer than their nightly (an older app can fail to open a store that a newer one changed).
+A person chooses in Settings › General › Updates › Version. With no choice made, a build follows its own kind: a version with `-nightly.` reads the nightly feed, any other the stable one. Both have the same app ID, mail and settings. A new choice deletes a downloaded update that waits, and checks the other feed at once. A person who goes back to Stable gets the newest stable release at once, although it is an older version than the nightly.
+
+An older version refuses mail data that a newer one changed. So each build says which data it reads: `packaging/data-format` holds the version of the mail store, of the queue of changes, and of the other files, and the pack scripts put it in the release notes of the update package. The app goes back only to a release that reads the data of the running version; else it stays on the nightly and says that it waits (`crates/app/src/updater/choice.rs`). A test fails when `data-format` does not follow the store or the queue. Raise its last number when an older version cannot read another file that this one writes.
 
 `packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both.
 
 ## Updates (Velopack)
 
-The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's API for the latest releases and reads `releases.linux-<arch>.json` from them (`crates/app/src/updater.rs`). Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
+The feed is `releases.<channel>.json` in the newest GitHub release of `daedlock/hyperbox` (`releases/latest/download`, `crates/app/src/updater.rs`). When that release has no feed for the system, the app asks GitHub's API for the list of releases. Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
 
 - Before it packs, the build downloads the last published release's full package (`vpk download github`), so `vpk pack` also makes a delta package from it. The first release has no delta.
 - `prepare` makes the release as a draft; each build job uploads its architecture's AppImage, update packages, feed and AUR tarball to it; `publish` adds `SHA256SUMS` and `install.sh` and makes it public. Installed AppImages see the new version only then, with every file in place. The last release's full package (downloaded for the delta) stays out.
 - A nightly build reads its feed from the download folder of the release `nightly`, a plain HTTP feed. Its files go up in an order that is always safe to read: the packages, then the feeds. The update packages of the build before stay until the next nightly, for an app that read the old feed a moment ago.
 - A pre-release is not in the stable feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
+- The app counts how often an install failed (`update-attempt` in its data folder). After two tries it downloads the package again; after five, only "Restart to update" tries. A newer release starts from zero, and the app looks for one also while an update waits.
 - The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
 
 ### AppImage managers
 
 The AppImage also tells other tools where its updates are. Its runtime holds the update information `gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-<arch>.AppImage.zsync` (`packaging/appimage/update-info.py` writes it before `vpk pack`; a nightly has `nightly` in the place of `latest`), and its desktop file has the `X-AppImage-*` keys (`build.sh`). `smoke.sh` checks both. AppImageUpdate and managers such as AppManager read them.
 
-Velopack does not use any of this, and the two do not meet: each puts a whole AppImage at the same path, the update package holds the same bytes as the AppImage, and Velopack installs only a version newer than the one that runs. Installed tools look for the name pattern, so keep the AppImage's name.
+Velopack does not use any of this, and the two do not meet: each puts a whole AppImage at the same path, the update package holds the same bytes as the AppImage, and the app then runs the version that is there. Installed tools look for the name pattern, so keep the AppImage's name.
 
 ### Test an update before a release
 
-`HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
+`HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Its folder `nightly` is the feed of the nightly builds. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
 
 ```sh
 HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-0.1.20-linux-x86_64.AppImage
 ```
 
-Velopack keeps the packages it downloads in one folder per app, `/var/tmp/velopack/Hyperbox/packages`, not one per AppImage file. A test copy therefore downloads the test version into the folder that the installed Hyperbox reads, and the installed Hyperbox applies it at its next quit. Run the test with a private `/var/tmp`, for example in a mount namespace:
+The app keeps the packages it downloads in `.hyperbox-updates` next to the AppImage, so put the test copy in a folder of its own, never in the folder of the installed Hyperbox: that one would apply the test version at its next quit. The versions up to 0.1.84 use one folder for all copies, `/var/tmp/velopack/Hyperbox/packages`, and a newer version empties it. Run the test with a private `/var/tmp`, for example in a mount namespace:
 
 ```sh
 unshare -Urm sh -c 'mount -t tmpfs tmpfs /var/tmp && HYPERBOX_HOME=/tmp/hb-test HYPERBOX_UPDATE_FEED=/path/to/feed APPIMAGE_EXTRACT_AND_RUN=1 ./Hyperbox-0.1.20-linux-x86_64.AppImage --demo'
 ```
 
-After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell, and check that `/var/tmp/velopack/Hyperbox/packages` holds no test package.
+After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell.
 
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
 

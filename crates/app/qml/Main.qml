@@ -530,7 +530,7 @@ Window {
             settingsView.item?.nav.focusCurrent()
         })
     }
-    // Updates: the two switches of Settings › General, the last good
+    // Updates: the two switches and the channel of Settings › General, the last good
     // check, and the versions that decide the toast at start (U8, U11).
     Settings {
         id: updatePrefs
@@ -538,10 +538,14 @@ Window {
         category: "updates"
         property bool checkAutomatically: true
         property bool installAutomatically: true
+        // "stable" or "nightly"; empty until the person chooses.
+        property string channel: ""
         property real lastChecked: 0
         property string lastRunVersion: ""
         // "Restart to update" was pressed for this version; cleared once it runs.
         property string restartVersion: ""
+        // The version that was running then.
+        property string restartFrom: ""
         // The "didn't install" toast showed for this version.
         property string failToastFor: ""
         // The release notes the feed gave, by version (UpdateFlow.installedNotes).
@@ -587,7 +591,7 @@ Window {
         // Cancel in the quit dialog: no restart, and the version is not "tried".
         function onRestartingChanged() { if (!shell.item.compose.restarting && !updateFlow.restarting) updateFlow.cancelRestart() }
     }
-    // The toast at start (U8 "updated", U11 "didn't install"), once, when the window shows and
+    // The toast at start (U8 "updated", "back", U11 "didn't install"), once, when the window shows and
     // no compose sheet is open.
     Timer {
         interval: 1200
@@ -599,6 +603,8 @@ Window {
             if (updateFlow.startToast === "updated")
                 compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What is new") },
                                   () => updateFlow.aboutRequested("notes"))
+            else if (updateFlow.startToast === "back")
+                compose.showToast({ message: qsTr("Hyperbox is back to version %1").arg(updateFlow.version) }, () => {})
             else
                 compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
                                   () => updateFlow.aboutRequested("restart"))
@@ -620,9 +626,10 @@ Window {
                               () => updateFlow.takeOffer())
         }
     }
-    // The desktop notification: once for each version and step.
+    // The desktop notification: once for each version and step. It goes out after the change, when
+    // the title has the new version too.
     readonly property string updateOfferKey: updateFlow.offer === "" ? "" : updateFlow.newVersion + ":" + updateFlow.offer
-    onUpdateOfferKeyChanged: notifyUpdate()
+    onUpdateOfferKeyChanged: Qt.callLater(notifyUpdate)
     function notifyUpdate() {
         if (!desktopStarted || updateOfferKey === "" || updatePrefs.notifiedOffer === updateOfferKey) return
         updatePrefs.notifiedOffer = updateOfferKey

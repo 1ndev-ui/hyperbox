@@ -4,7 +4,7 @@ import Hyperbox
 // The update journey (artboard Updates) for every surface: the
 // More dot and menu item, the palette, Settings › General and the toasts at start. It reads the
 // `Updates` bridge (`source`; tests pass a fake) and keeps the two switches and the last check
-// between runs in `prefs` (QtCore Settings, category "updates").
+// between runs in `prefs` (QtCore Settings, category "updates"), with the update channel.
 QtObject {
     id: flow
 
@@ -25,14 +25,21 @@ QtObject {
     readonly property bool selfUpdating: kind === "selfUpdating"
     readonly property bool packaged: kind === "package"
     readonly property string newVersion: source.newVersion
+    // The person follows the nightly builds. With no choice made, a build follows its own kind.
+    readonly property bool nightlyBuild: isNightly(version)
+    readonly property bool nightly: prefs.channel === "" ? nightlyBuild : prefs.channel === "nightly"
+    // False until the start gave the choice of the last run: a later change is the person's.
+    property bool _started: false
+    onNightlyChanged: if (_started) source.followNightly(nightly)
     // "What's new" for the running version: the notes the feed gave when it was found, kept in
     // `prefs.notesJson` ({ version: [lines] }, the last three versions).
     readonly property var installedNotes: {
         try { return JSON.parse(prefs.notesJson)[version] ?? [] } catch (e) { return [] }
     }
     // The update this run tried to install with "Restart to update" did not install (U11).
+    // The version can also be an older one: a stable release after a nightly build.
     readonly property bool installFailed: prefs.restartVersion !== "" && prefs.restartVersion !== version
-        && !upToDateWith(prefs.restartVersion)
+        && (prefs.restartFrom !== "" ? prefs.restartFrom === version : !upToDateWith(prefs.restartVersion))
 
     // One name for the journey's state, as the spec's ids: "unsupported" (S1), "checking" (U3),
     // "downloading" (U4), "ready" (U5), "restarting" (U6), "checkOff" (U14/P3), "available" (U15/P2),
@@ -88,10 +95,12 @@ QtObject {
         }
     }
 
+    function isNightly(v) { return v.includes("-nightly.") }
     function upToDateWith(v) {
-        const parse = t => t.split(".").map(n => parseInt(n, 10) || 0)
+        // "0.2.0-nightly.3" comes before "0.2.0".
+        const parse = t => t.split(/[.-]/).filter(n => n !== "nightly").map(n => parseInt(n, 10) || 0).concat(isNightly(t) ? [] : [Infinity])
         const a = parse(version), b = parse(v)
-        for (let i = 0; i < 3; ++i) if (a[i] !== b[i]) return a[i] > b[i]
+        for (let i = 0; i < 4; ++i) if (a[i] !== b[i]) return a[i] > b[i]
         return true
     }
 
@@ -100,6 +109,7 @@ QtObject {
     // "Restart to update": the quit path runs; `prepare` applies only if the quit happens.
     function restart() {
         prefs.restartVersion = newVersion
+        prefs.restartFrom = version
         quitRequested()
     }
     function prepare() {
@@ -108,11 +118,20 @@ QtObject {
     }
     function cancelRestart() {
         prefs.restartVersion = ""
+        prefs.restartFrom = ""
     }
 
     // At start: the switches and the last check from the last run, and P4 when the window shows.
     Component.onCompleted: {
+        // A nightly build that nobody chose in Settings came from the download page: that is the
+        // choice, and it stays when a stable release takes its place. The other way round, a
+        // person who put an older stable release over a nightly build left the nightly builds.
+        if (nightlyBuild && prefs.channel === "") prefs.channel = "nightly"
+        else if (!nightlyBuild && prefs.channel === "nightly" && isNightly(prefs.lastRunVersion) && !upToDateWith(prefs.lastRunVersion))
+            prefs.channel = "stable"
         source.setSettings(prefs.checkAutomatically, prefs.installAutomatically)
+        source.followNightly(nightly)
+        _started = true
         source.restoreLastChecked(prefs.lastChecked)
     }
     readonly property Connections _sourceChanges: Connections {
@@ -135,16 +154,18 @@ QtObject {
         function onInstallAutomaticallyChanged() { flow.source.setSettings(flow.prefs.checkAutomatically, flow.prefs.installAutomatically) }
     }
 
-    // The toast at start, once: "updated" (U8) or "didn't install" (U11); "" for none. `Main`
+    // The toast at start, once: "updated" (U8), "back" (an older version took its place) or
+    // "didn't install" (U11); "" for none. `Main`
     // shows it when the window shows and no compose sheet is open, then calls `startToastShown`.
     readonly property string startToast: prefs.lastRunVersion !== "" && prefs.lastRunVersion !== version
-        && upToDateWith(prefs.lastRunVersion) && !installFailed ? "updated"
+        && !installFailed ? (upToDateWith(prefs.lastRunVersion) ? "updated" : "back")
         : installFailed && prefs.restartVersion !== prefs.failToastFor ? "installFailed" : ""
     function startToastShown() {
         if (startToast === "installFailed") prefs.failToastFor = prefs.restartVersion
         else {
             prefs.lastRunVersion = version
             prefs.restartVersion = ""
+            prefs.restartFrom = ""
         }
     }
     function firstRun() {

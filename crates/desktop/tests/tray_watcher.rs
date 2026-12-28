@@ -3,55 +3,17 @@
 //! private bus. Its own test binary: the item finds its bus through the environment.
 #![cfg(target_os = "linux")]
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, Command, Stdio};
+mod support;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hyperbox_desktop::linux::tray::{self, TrayIcon, TrayText};
+use support::Bus;
 use tokio::sync::mpsc;
 use zbus::connection::Builder;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
-
-/// A private bus with no service activation: the machine's own daemon is never asked.
-struct Bus {
-    daemon: Child,
-    address: String,
-    _config: tempfile::NamedTempFile,
-}
-
-impl Bus {
-    fn start() -> Self {
-        let mut config = tempfile::NamedTempFile::new().unwrap();
-        config.write_all(br#"<busconfig>
-          <type>session</type><listen>unix:tmpdir=/tmp</listen>
-          <policy context="default"><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy>
-        </busconfig>"#).unwrap();
-        let mut daemon = Command::new("dbus-daemon")
-            .arg(format!("--config-file={}", config.path().display()))
-            .args(["--nofork", "--print-address=1"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut address = String::new();
-        BufReader::new(daemon.stdout.take().unwrap())
-            .read_line(&mut address)
-            .unwrap();
-        Self {
-            daemon,
-            address: address.trim().to_owned(),
-            _config: config,
-        }
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
-    }
-}
 
 /// The items that registered with the watcher.
 struct Watcher(Arc<Mutex<Vec<String>>>);

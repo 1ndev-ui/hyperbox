@@ -33,6 +33,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 | `crates/auth/` | OAuth sign-in and the secrets in the system keyring. |
 | `crates/net/` | Shared HTTP transport, rate limits and backoff. rustls only. |
 | `crates/mime/`, `crates/ical/` | Mail parsing and iCalendar (recurrence, time zones, invitations). |
+| `crates/otp/` | Finds the sign-in code (one-time password) that a mail carries. |
 | `crates/avatars/` | Sender photos and their offline cache. |
 | `crates/booking/` | The client of the booking service, with a local copy and a queue of edits. |
 | `crates/mcp/` | Agent access over MCP: keys, the access table, Recent activity, the tools, and the `hyperbox mcp` relay (docs/adr/0023). No Qt. |

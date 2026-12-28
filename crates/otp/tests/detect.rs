@@ -1,7 +1,7 @@
 //! The sign-in code of a mail. Every mail here is made up, in the wording that such mail uses.
 
 use hyperbox_core::contract::model::MessageBody;
-use hyperbox_mime::verification_code;
+use hyperbox_otp::verification_code;
 
 fn text(subject: &str, text: &str) -> Option<String> {
     let body = MessageBody {

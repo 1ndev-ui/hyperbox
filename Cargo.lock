@@ -2597,6 +2597,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperbox-otp"
+version = "0.0.0-dev"
+dependencies = [
+ "hyperbox-core",
+ "mail-parser",
+]
+
+[[package]]
 name = "hyperbox-providers"
 version = "0.0.0-dev"
 dependencies = [

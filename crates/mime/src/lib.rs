@@ -8,7 +8,6 @@
 //! - [`build`]: a [`Draft`] into RFC 5322 bytes for the Outbox.
 //! - [`invitation`] and [`authentication`]: the iMIP part of a received mail and the sender
 //!   that the receiving server vouches for.
-//! - [`verification_code`]: the sign-in code that a mail carries, to copy it from a list.
 //! - [`Original`]: a message as its bytes are, for people: the lines of its source with what each
 //!   part of a line is, its MIME tree, the checks of the receiving server and the delivery path.
 //!
@@ -22,7 +21,6 @@
 
 mod automated;
 mod build;
-mod code;
 mod flowed;
 pub mod headers;
 mod imip;
@@ -32,7 +30,6 @@ mod snippet;
 
 pub use automated::{automated, automated_header, list_post};
 pub use build::{build, is_address};
-pub use code::verification_code;
 pub use imip::{Authentication, Invitation, authentication, invitation};
 pub use original::Original;
 pub use parse::{ContentPart, content_parts, parse, parse_draft, part};

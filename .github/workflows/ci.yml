@@ -7,8 +7,9 @@
 #                 with a warm cache. A change that needs no Qt (docs, packaging) runs on GitHub's
 #                 own runner, so it does not wait for ours. From a fork: always GitHub's runner,
 #                 formatting and the plain Rust crates (no Qt); fork code never runs on our machines.
-#   each night    The whole gate on main, every QML test too: it shows a break between two pull
-#                 requests that passed alone. A push to main runs nothing: its pull request ran
+#   each night    The nightly build (release.yml) calls this workflow: the whole gate on main, every
+#                 QML test too. It shows a break between two pull requests that passed alone, and
+#                 a red gate stops the nightly build. A push to main runs nothing: its pull request ran
 #                 the gate on the same merge.
 #
 # `ci-ok` is the one required check: a pull request merges only when it passes.
@@ -16,8 +17,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  schedule:
-    - cron: "30 2 * * *"
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

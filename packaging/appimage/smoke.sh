@@ -20,10 +20,14 @@ for f in UpdateNix sq.version; do
 done
 echo "updater: present"
 # What AppImage managers and AppImageUpdate read (docs/release.md).
+arch=$(uname -m)
+version=$(basename "$appimage" "-linux-$arch.AppImage")
+version=${version#Hyperbox-}
+release=latest
+[[ $version != *-nightly.* ]] || release=nightly
 info=$(readelf --string-dump=.upd_info "$appimage")
-[[ $info == *"gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-$(uname -m).AppImage.zsync"* ]] \
+[[ $info == *"gh-releases-zsync|daedlock|hyperbox|$release|Hyperbox-*-linux-$arch.AppImage.zsync"* ]] \
   || { echo "no update information in the AppImage's runtime"; exit 1; }
-version=$(basename "$appimage" | cut -d- -f2)
 grep -qx "X-AppImage-Version=$version" squashfs-root/*.desktop \
   || { echo "the desktop file does not name version $version"; exit 1; }
 echo "update information: present"

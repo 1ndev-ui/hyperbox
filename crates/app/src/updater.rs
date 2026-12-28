@@ -11,11 +11,13 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
-use velopack::sources::{AutoSource, GithubSource, UpdateSource};
+use velopack::sources::{AutoSource, GithubSource, HttpSource, UpdateSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
 /// The public repo whose GitHub releases hold the packages and the `releases.linux.json` feed.
 const FEED: &str = "https://github.com/daedlock/hyperbox";
+/// The feed of the nightly builds: the files of the one pre-release `nightly` (docs/release.md).
+const NIGHTLY_FEED: &str = "https://github.com/daedlock/hyperbox/releases/download/nightly";
 /// Another feed (a folder or a URL), to test an update before a release.
 const FEED_OVERRIDE: &str = "HYPERBOX_UPDATE_FEED";
 
@@ -60,6 +62,10 @@ pub fn metered() -> bool {
 pub fn startup() {
     let manager = match std::env::var(FEED_OVERRIDE) {
         Ok(feed) if !feed.is_empty() => new_manager(AutoSource::new(&feed)),
+        // A nightly build follows the nightly builds, and a stable release never sees them.
+        _ if hyperbox_core::is_nightly(hyperbox_core::version()) => {
+            new_manager(HttpSource::new(NIGHTLY_FEED))
+        }
         _ => new_manager(GithubSource::new(FEED, None, false)),
     };
     let Some(manager) = manager else {

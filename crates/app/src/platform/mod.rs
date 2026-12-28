@@ -163,6 +163,10 @@ pub trait Platform: Sync {
     /// Gives the notification activator a way to raise the window. Call once, after it loaded.
     fn watch_notification_activations(&self) {}
 
+    /// The system did not take a copy because another app has the keyboard focus: copies `text`
+    /// another way, if there is one. Returns at once.
+    fn copy_refused(&self, _text: &str) {}
+
     /// What About and a report call a release install that updates itself.
     fn install_label(&self) -> &'static str;
 

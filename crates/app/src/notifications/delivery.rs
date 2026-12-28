@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::original_message::qobject::hyperbox_app_copy_text as copy_text;
+use crate::original_message::qobject::{
+    hyperbox_app_copy_text as copy_text, hyperbox_app_owns_clipboard as owns_clipboard,
+};
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QString;
 use hyperbox_core::contract::model::{
@@ -132,6 +134,25 @@ const ANSWERS: [(&str, &str); 3] = [
     ("tentative", "Maybe"),
     ("declined", "No"),
 ];
+
+/// How long the compositor has to refuse a copy.
+const COPY_ANSWER: Duration = Duration::from_millis(300);
+
+/// Puts the code on the clipboard. The notification has the focus then, not Hyperbox, and GNOME
+/// refuses such a copy a moment later without an error: the copy goes another way then.
+fn copy_code(qt: &CxxQtThread<DesktopNotifications>, code: String) {
+    let text = QString::from(code.as_str());
+    let _ = qt.queue(move |_| copy_text(&text));
+    let qt = qt.clone();
+    service().spawn(async move {
+        tokio::time::sleep(COPY_ANSWER).await;
+        let _ = qt.queue(move |_| {
+            if !owns_clipboard() {
+                crate::platform::current().copy_refused(&code);
+            }
+        });
+    });
+}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -1160,8 +1181,7 @@ impl<N: Notifier> Delivery<N> {
         if let Some((token, action)) = activation {
             // Copy code: the window stays where it is.
             if let (Some(code), Some(COPY)) = (&code, action.as_deref()) {
-                let code = QString::from(code.as_str());
-                let _ = qt.queue(move |_| copy_text(&code));
+                copy_code(qt, code.clone());
                 return;
             }
             // Yes, Maybe, No: the answer goes to the queue like the event card's;

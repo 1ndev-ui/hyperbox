@@ -82,6 +82,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # (already in the tree through tempfile).
 rustix = { version = "1", features = ["fs"] }
 
+# A copy while another app has the keyboard focus, on GNOME (`platform/linux/x11_clipboard.rs`).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13.2"
+
 [dev-dependencies]
 # Graph on FakeGraph (`Backends::with_graph_origin`).
 hyperbox-backends = { path = "../backends", features = ["fake"] }

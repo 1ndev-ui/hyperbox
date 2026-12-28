@@ -111,7 +111,7 @@ Item {
             { what: "Use another account starts a new sign-in at the service",
               until: () => flow.settled && flow.step === "microsoft" && flow.googleError !== null,
               then: () => {
-                  check(flow.microsoftSignedIn === null, "the old sign-in is gone")
+                  check(flow.browserSignedIn === null, "the old sign-in is gone")
                   check(flow.googleFrom === "welcome", "Cancel still goes back to the chooser")
                   // A name in the address is text, never markup.
                   signal("signedIn", JSON.stringify({ address: "<b>x</b>@example.com", mail: "outlook.office365.com", sending: "smtp-mail.outlook.com" }))
@@ -124,7 +124,7 @@ Item {
               } },
             { what: "Escape on Add this account? goes back to the chooser", until: () => flow.settled && flow.step === "welcome",
               then: () => {
-                  check(flow.microsoftSignedIn === null, "the sign-in is dropped")
+                  check(flow.browserSignedIn === null, "the sign-in is dropped")
                   check(flow.busy === "" && flow.googleError === null && flow.googleUrl === "",
                         "no new sign-in starts, busy " + flow.busy)
                   click(flow.microsoftButton)
@@ -153,12 +153,12 @@ Item {
             { what: "an ended sign-in makes Sign in again the main action", until: () => flow.settled && accountPage.signInButton.variant === "primary",
               then: () => {
                   check(accountPage.signInButton.loading, "Signing in… while it runs")
-                  check(accountPage.microsoftSignInRow.description === "Microsoft ended the sign-in. Mail, sending and calendar are paused until you sign in again.",
-                        "one sign-in pauses the calendar too, got " + accountPage.microsoftSignInRow.description)
+                  check(accountPage.browserSignInRow.description === "Microsoft ended the sign-in. Mail, sending and calendar are paused until you sign in again.",
+                        "one sign-in pauses the calendar too, got " + accountPage.browserSignInRow.description)
                   accountPage.account = Object.assign({}, accountPage.account, { calendar: false })
               } },
             { what: "an account added before the Graph calendar pauses mail and sending",
-              until: () => flow.settled && accountPage.microsoftSignInRow.description.startsWith("Microsoft ended the sign-in. Mail and sending") },
+              until: () => flow.settled && accountPage.browserSignInRow.description.startsWith("Microsoft ended the sign-in. Mail and sending") },
         ]
     }
 }

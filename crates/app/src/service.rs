@@ -48,6 +48,7 @@ pub mod bridge;
 pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod changes;
+mod fastmail;
 mod file;
 mod gmail;
 mod graph_move;
@@ -58,6 +59,7 @@ mod senders;
 mod sign_in;
 pub mod staged;
 mod trashed;
+pub use fastmail::{FASTMAIL_BROWSER_TEXT, FASTMAIL_WAITING_TEXT, FastmailSummary};
 pub(crate) use file::Joined;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
@@ -362,21 +364,22 @@ impl Service {
 
     /// Opens the store and queue in `data` (made on first use) and starts every saved Account.
     async fn open_real(data: &Path, secrets: Arc<dyn Secrets>) -> Result<Parts> {
-        Self::open_real_with(data, secrets, None, None, true).await
+        let backends = Backends::new(Some(Arc::clone(&secrets)), None);
+        Self::open_real_with(data, secrets, backends, true).await
     }
 
     /// The saved Accounts in `data`, with no loop: nothing reaches a server.
     async fn open_offline(data: &Path, secrets: Arc<dyn Secrets>) -> Result<Parts> {
-        Self::open_real_with(data, secrets, None, None, false).await
+        let backends = Backends::new(Some(Arc::clone(&secrets)), None);
+        Self::open_real_with(data, secrets, backends, false).await
     }
 
-    /// [`Service::open_real`] with this Google and Microsoft (fake servers in tests; `None`:
-    /// from the configuration); `sync`: start the Accounts' loops.
+    /// [`Service::open_real`] with these backends (on fake servers in tests); `sync`: start the
+    /// Accounts' loops.
     async fn open_real_with(
         data: &Path,
         secrets: Arc<dyn Secrets>,
-        google: Option<hyperbox_backends::Google>,
-        microsoft: Option<hyperbox_backends::Microsoft>,
+        backends: Backends,
         sync: bool,
     ) -> Result<Parts> {
         let storage =
@@ -390,10 +393,6 @@ impl Service {
         let store = SqliteStore::open(&path)?;
         let engine = Engine::open(Box::new(store), queue, DEFAULT_UNDO_WINDOW).await?;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
-        if let Some(microsoft) = microsoft {
-            backends = backends.with_microsoft(microsoft);
-        }
         let mut accounts = HashMap::new();
         for account in saved {
             if adding::is_pending(&account) {
@@ -582,8 +581,8 @@ impl Service {
         Ok(())
     }
 
-    /// Removes an Account: its Google grants at Google (in the background), its sync loop, its
-    /// queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
+    /// Removes an Account: its grants at Google or Fastmail (in the background), its sync loop,
+    /// its queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
     /// does not answer leaves the secret (no Account uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
@@ -591,6 +590,7 @@ impl Service {
             return Err(Error::Invalid("This account is already removed.".into()));
         };
         self.revoke_google_grants(&account).await;
+        self.revoke_fastmail_grant(&account).await;
         self.engine.remove_account(id).await?;
         self.accounts.send_modify(|map| {
             map.remove(&id);
@@ -640,7 +640,9 @@ impl Service {
             };
             let endpoints = endpoints.clone();
             self.spawn(async move {
-                if let Err(e) = hyperbox_auth::revoke_token(&endpoints, "Google", &token).await {
+                if let Err(e) =
+                    hyperbox_auth::revoke_token(&endpoints, "Google", None, &token).await
+                {
                     log::warn!("Google did not revoke a removed account's grant: {e}");
                 }
             });
@@ -1206,6 +1208,23 @@ pub struct NewCalendar {
     pub password: Option<String>,
 }
 
+impl NewCalendar {
+    /// The Account's calendar service.
+    fn config(&self) -> ServiceConfig<CalendarBackend> {
+        ServiceConfig {
+            backend: CalendarBackend::CalDav {
+                home_set: self.home_set.clone(),
+            },
+            credential: if self.password.is_some() {
+                CredentialRef::CalendarPassword
+            } else {
+                CredentialRef::SameAsMail
+            },
+            discovered: self.discovered.clone(),
+        }
+    }
+}
+
 fn password_account(
     address: String,
     name: String,
@@ -1243,17 +1262,7 @@ fn new_account(
         identities: Vec::new(),
         mail,
         submit,
-        calendar: calendar.map(|c| ServiceConfig {
-            backend: CalendarBackend::CalDav {
-                home_set: c.home_set.clone(),
-            },
-            credential: if c.password.is_some() {
-                CredentialRef::CalendarPassword
-            } else {
-                CredentialRef::SameAsMail
-            },
-            discovered: c.discovered.clone(),
-        }),
+        calendar: calendar.map(NewCalendar::config),
         semantics: MailSemantics::folders(),
         settings: serde_json::json!({}),
     }

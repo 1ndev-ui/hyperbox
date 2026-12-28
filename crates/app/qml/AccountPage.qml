@@ -14,7 +14,8 @@ SettingsPage {
     id: root
 
     // { id, tone, name, address, provider: google | microsoft | fastmail | icloud | yahoo |
-    // proton | generic, providerName, signIn: google | microsoft | password, server, mailHost,
+    // proton | generic, providerName, signIn: google | microsoft | fastmail | password,
+    // server, jmap (the account reads and sends over JMAP), mailHost,
     // sendHost, mailPort, sendPort, calendar, help: { settings, plans } } (MailService.accountsJson).
     required property var account
     // Every account, for the marks in use.
@@ -63,7 +64,8 @@ SettingsPage {
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
     readonly property bool proton: account.provider === "proton"
-    readonly property bool imap: !google && !microsoft && !proton
+    readonly property bool fastmail: account.signIn === "fastmail"
+    readonly property bool imap: !google && !microsoft && !fastmail && !proton
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
         icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
@@ -87,8 +89,8 @@ SettingsPage {
     readonly property alias swatches: swatches
     readonly property alias iconPicker: iconPicker
     readonly property Item signInButton: root.fix !== "" ? root.card.actionButton(root.fix === "adminConsent" ? 1 : 0)
-        : root.microsoft ? microsoftSignIn : signIn
-    readonly property alias microsoftSignInRow: microsoftSignInRow
+        : root.microsoft || root.fastmail ? browserSignIn : signIn
+    readonly property alias browserSignInRow: browserSignInRow
     readonly property alias removeButton: remove
     readonly property alias fixCard: fixCard
     readonly property alias bridgeCard: bridgeCard
@@ -390,11 +392,12 @@ SettingsPage {
         title: qsTr("Sign-in")
         SettingCard {
             // IMAP. "Edit" (a new connection test) and "Change password" come with their flows;
-            // until then the rows say where the account connects and where its password is.
+            // until then the rows say where the account connects and where its password is. A JMAP
+            // account has one server for both, also with a sign-in in the browser.
             SettingRow {
-                visible: root.imap && root.fix === ""
+                visible: (root.imap || root.account.jmap === true) && root.fix === ""
                 title: qsTr("Server")
-                description: root.account.mailHost && root.account.sendHost
+                description: !root.account.jmap && root.account.mailHost && root.account.sendHost
                     ? qsTr("Incoming %1 · Outgoing %2").arg(root.account.mailHost).arg(root.account.sendHost)
                     : root.account.server ?? ""
             }
@@ -432,22 +435,26 @@ SettingsPage {
                 }
             }
 
-            // Microsoft. One sign-in opens mail, sending and the calendar, so all of them pause;
-            // an account added before the Graph calendar has none.
+            // Microsoft and Fastmail. One sign-in opens mail, sending and the calendar, so all of
+            // them pause; the account can have no calendar.
             SettingRow {
-                id: microsoftSignInRow
-                visible: root.microsoft && root.fix === ""
-                title: qsTr("Microsoft account")
+                id: browserSignInRow
+                visible: (root.microsoft || root.fastmail) && root.fix === ""
+                title: root.fastmail ? qsTr("Fastmail account") : qsTr("Microsoft account")
                 status: root.signInExpired ? "danger" : ""
-                description: !root.signInExpired ? qsTr("Signed in with Microsoft.")
+                description: root.fastmail
+                    ? (!root.signInExpired ? qsTr("Signed in with Fastmail.")
+                        : root.account.calendar ? qsTr("Fastmail ended the sign-in. Mail, sending and calendar are paused until you sign in again.")
+                        : qsTr("Fastmail ended the sign-in. Mail and sending are paused until you sign in again."))
+                    : !root.signInExpired ? qsTr("Signed in with Microsoft.")
                     : root.account.calendar ? qsTr("Microsoft ended the sign-in. Mail, sending and calendar are paused until you sign in again.")
                     : qsTr("Microsoft ended the sign-in. Mail and sending are paused until you sign in again.")
                 Button {
-                    id: microsoftSignIn
+                    id: browserSignIn
                     // A message or the list end can ask for a new sign-in while the account still
                     // syncs, so the button always shows.
                     variant: root.signInExpired ? "primary" : "secondary"
-                    icon.name: "microsoft"
+                    icon.name: root.fastmail ? "" : "microsoft"
                     text: qsTr("Sign in again")
                     loading: root.signingIn
                     loadingLabel: qsTr("Signing in…")

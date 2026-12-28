@@ -1296,6 +1296,10 @@ fn setup_names_come_from_the_qml_names() {
         SetupPage::of_step("microsoftConfirm"),
         Some(SetupPage::MicrosoftConfirm)
     );
+    assert_eq!(
+        SetupPage::of_step("fastmailConfirm"),
+        Some(SetupPage::FastmailConfirm)
+    );
     assert_eq!(SetupPage::of_step("address"), Some(SetupPage::Address));
     assert_eq!(SetupPage::of_step("somewhere"), None);
     assert_eq!(

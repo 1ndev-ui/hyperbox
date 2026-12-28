@@ -282,12 +282,17 @@ Item {
     onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
-    // The account's "Archive folder" choice: read when its page opens and after each change.
-    function requestArchive(fresh) {
-        if (fresh) accountPage.archiveFacts = null
-        if (account?.archivePicker) MailService.archiveFolders(account.id)
+    // The account's "Archive folder" choice: read when its page opens and after each change. It
+    // follows `account`, not `accountId`: a handler of `accountId` can run before `account` has
+    // its new value, and then nothing was read.
+    readonly property real archiveAccount: account?.archivePicker ? account.id : -1
+    function requestArchive() {
+        if (archiveAccount >= 0) MailService.archiveFolders(archiveAccount)
     }
-    onAccountIdChanged: requestArchive(true)
+    onArchiveAccountChanged: {
+        accountPage.archiveFacts = null
+        requestArchive()
+    }
 
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
@@ -299,9 +304,9 @@ Item {
         Qt.callLater(() => { if (accountPage.visible) accountPage.focusFix() })
     }
 
-    // "Sign in again" for an account that signs in in the browser (Google or Microsoft).
+    // "Sign in again" for an account that signs in in the browser (Google, Microsoft or Fastmail).
     function reconnect() {
-        if (!["google", "microsoft"].includes(account?.signIn) || signingIn >= 0) return
+        if (!["google", "microsoft", "fastmail"].includes(account?.signIn) || signingIn >= 0) return
         signingIn = account.id
         root.reconnectAccount(account.id)
     }
@@ -387,7 +392,7 @@ Item {
             if (account === root.accountId) accountPage.archiveFacts = JSON.parse(json)
         }
         function onAccountUpdated(account, error) {
-            if (account === root.accountId) root.requestArchive(false)
+            if (account === root.accountId) root.requestArchive()
             if (account === root.importingFor) {
                 root.importingFor = -1
                 if (error === "") {
@@ -425,6 +430,10 @@ Item {
             root.signInStep(account, state, text, url)
         }
         function onMicrosoftSignIn(account, state, json) {
+            const step = JSON.parse(json)
+            root.signInStep(account, state, step.text, step.url)
+        }
+        function onFastmailSignIn(account, state, json) {
             const step = JSON.parse(json)
             root.signInStep(account, state, step.text, step.url)
         }
@@ -1258,7 +1267,7 @@ Item {
                         readonly property string fix: state?.fix ?? ""
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
-                            : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                            : state?.state === "signIn" && ["google", "microsoft", "fastmail"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
                         readonly property bool isMovedRow: accountDrag.holding && accountDrag.fromIndex === index
                         readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
                         readonly property alias dragHandleItem: dragHandleControl

@@ -48,6 +48,7 @@ pub(crate) async fn watch(
         &[("types", types), ("closeafter", "no"), ("ping", &ping)],
     )?;
     let mut answer = api.open_stream(&url).await?;
+    log::info!("JMAP: the push stream is open");
     let tell = |what: Changed| {
         if what.mail {
             changed(inbox);

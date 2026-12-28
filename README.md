@@ -238,7 +238,7 @@ Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](
 | --- | --- | --- | --- |
 | Gmail and Google Workspace | Google sign-in or app password | IMAP, SMTP | Google Calendar |
 | Outlook.com and Microsoft 365 | Microsoft sign-in | IMAP, SMTP or Microsoft Graph | Microsoft Graph |
-| Fastmail | Fastmail sign-in or app password | IMAP, SMTP | CalDAV |
+| Fastmail | Fastmail sign-in, or app password | JMAP with push; IMAP and SMTP with an app password | CalDAV |
 | iCloud | App password | IMAP, SMTP | CalDAV |
 | Yahoo, AOL, Zoho, GMX, WEB.DE, Yandex | App password | IMAP, SMTP | CalDAV |
 | Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) password | IMAP, SMTP through Bridge | — |

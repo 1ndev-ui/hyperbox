@@ -1,6 +1,6 @@
-//! The account page's fixes: a new app password, "Try again" on a blocked
-//! service, and a Microsoft sign-in again. Each one waits for the Account's next answer, so the
-//! card can say whether the fix worked.
+//! The account page's fixes: a new app password, "Try again" on a blocked service, and a
+//! Microsoft or Fastmail sign-in again. Each one waits for the Account's next answer, so the card
+//! can say whether the fix worked.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -114,8 +114,8 @@ impl qobject::MailService {
         match service().account(id).as_ref().and_then(browser_issuer) {
             Some(Issuer::Google) => self.run_google_sign_in(Some(id), None),
             Some(Issuer::Microsoft) => self.run_microsoft_sign_in(Some(id), None),
-            // Its browser sign-in waits for its artboard.
-            Some(Issuer::Fastmail) | None => {}
+            Some(Issuer::Fastmail) => self.run_fastmail_sign_in(Some(id), None),
+            None => {}
         }
     }
 

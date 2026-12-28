@@ -7,7 +7,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt, CreateWindowAux, EventMask, PropMode, SELECTION_NOTIFY_EVENT,
-    SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
+    SelectionNotifyEvent, SelectionRequestEvent, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -26,7 +26,6 @@ pub fn copy(text: String) {
 
 struct Owner {
     x: RustConnection,
-    window: Window,
     text: String,
     clipboard: Atom,
     targets: Atom,
@@ -68,7 +67,6 @@ impl Owner {
         }
         Ok(Self {
             x,
-            window,
             text,
             clipboard,
             targets,
@@ -141,6 +139,7 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
+    use x11rb::protocol::xproto::Window;
 
     struct Server(Child);
 

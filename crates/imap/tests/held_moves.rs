@@ -58,6 +58,8 @@ async fn folder(engine: &Engine, account: AccountId, remote_id: &str) -> FolderI
 }
 
 /// Waits for `done`, and wakes the Account so a back-off after a cut-off does not slow the test.
+/// Before a shutdown, `done` also asks for no `sync_phase`: the last mail is stored a moment
+/// before a full sync ends, and one that is cut off there goes on from its own cursor.
 async fn until<F: Future<Output = bool>>(
     what: &str,
     engine: &Engine,
@@ -140,7 +142,7 @@ async fn held_until_rematch(offline: Offline, gone: Gone) {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session.clone(), DEFAULT_POLL).unwrap();
     until("first sync", &engine, id, || async {
-        stored(&engine, id).await.len() == 1
+        engine.sync_phase(id).is_none() && stored(&engine, id).await.len() == 1
     })
     .await;
     engine.shutdown().await;
@@ -268,7 +270,7 @@ async fn an_archive_refused_at_the_select_reaches_the_server_later() {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session, DEFAULT_POLL).unwrap();
     until("first sync", &engine, id, || async {
-        stored(&engine, id).await.len() == 1
+        engine.sync_phase(id).is_none() && stored(&engine, id).await.len() == 1
     })
     .await;
 
@@ -322,7 +324,7 @@ async fn a_stuck_uid_during_a_full_sync_keeps_local_mail_and_a_queued_star() {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session.clone(), DEFAULT_POLL).unwrap();
     until("first sync", &engine, id, || async {
-        stored(&engine, id).await.len() == 4
+        engine.sync_phase(id).is_none() && stored(&engine, id).await.len() == 4
     })
     .await;
     engine.shutdown().await;
@@ -402,7 +404,7 @@ async fn a_star_and_archive_on_a_temporary_duplicate_are_not_dropped() {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session.clone(), DEFAULT_POLL).unwrap();
     tokio::time::timeout(Duration::from_secs(90), async {
-        while stored(&engine, id).await.len() != 201 {
+        while engine.sync_phase(id).is_some() || stored(&engine, id).await.len() != 201 {
             engine.wake(id);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -533,7 +535,7 @@ async fn a_search_with_a_third_copy_keeps_the_local_message() {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session.clone(), DEFAULT_POLL).unwrap();
     until("first sync", &engine, id, || async {
-        stored(&engine, id).await.len() == 3
+        engine.sync_phase(id).is_none() && stored(&engine, id).await.len() == 3
     })
     .await;
     engine.shutdown().await;
@@ -632,7 +634,7 @@ async fn expunging_the_survivor_keeps_the_promoted_copy() {
     let id = engine.add_account(imap_account()).await.unwrap();
     engine.start(id, session.clone(), DEFAULT_POLL).unwrap();
     until("first sync", &engine, id, || async {
-        stored(&engine, id).await.len() == 3
+        engine.sync_phase(id).is_none() && stored(&engine, id).await.len() == 3
     })
     .await;
     engine.shutdown().await;

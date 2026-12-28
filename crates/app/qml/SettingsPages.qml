@@ -720,6 +720,25 @@ Item {
                     }
                 }
                 SettingRow {
+                    visible: generalPage.flow.selfUpdating
+                    title: qsTr("Version")
+                    // Hyperbox never installs an older version: it could not open the mail store.
+                    description: generalPage.flow.nightly ? qsTr("The newest features, every night. Can have bugs.")
+                        : generalPage.flow.nightlyBuild ? qsTr("The next stable version replaces this nightly version.")
+                        : qsTr("Tested updates, about once a week.")
+                    Select {
+                        objectName: "updateChannel"
+                        Layout.preferredWidth: Theme.px(172)
+                        label: qsTr("Version")
+                        hideLabel: true
+                        listWidth: 172
+                        options: [{ value: "stable", label: qsTr("Stable") }, { value: "nightly", label: qsTr("Nightly") }]
+                        value: generalPage.flow.nightly ? "nightly" : "stable"
+                        enabled: !generalPage.settling
+                        onActivated: v => generalPage.flow.prefs.channel = v
+                    }
+                }
+                SettingRow {
                     visible: generalPage.kind !== "source"
                     title: qsTr("Check for updates automatically")
                     description: qsTr("Hyperbox asks GitHub for a new version every few hours.")

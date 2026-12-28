@@ -25,7 +25,7 @@ It adds `SHA256SUMS` and publishes the GitHub release with all the files and not
 | Release | Its own, with notes | The one pre-release [`nightly`](https://github.com/daedlock/hyperbox/releases/tag/nightly): each build replaces its files |
 | Also in | AUR, Homebrew, Scoop, winget, Discord | Nowhere else |
 
-A build follows its own kind: a version with `-nightly.` reads only the nightly feed, and a stable release never sees a nightly. There is no setting. To try the nightly builds, a person installs one over the normal app: the same app ID, mail and settings. To go back, they install the next stable release by hand, once it is newer than their nightly (an older app can fail to open a store that a newer one changed).
+A person chooses in Settings › General › Updates › Version. With no choice made, a build follows its own kind: a version with `-nightly.` reads the nightly feed, any other the stable one. Both have the same app ID, mail and settings. A new choice deletes a downloaded update that waits, and checks the other feed at once. The app never installs an older version (it can fail to open a store that a newer one changed), so a person who goes back to Stable keeps the nightly until a newer stable release is out.
 
 `packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both.
 

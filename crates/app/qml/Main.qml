@@ -530,7 +530,7 @@ Window {
             settingsView.item?.nav.focusCurrent()
         })
     }
-    // Updates: the two switches of Settings › General, the last good
+    // Updates: the two switches and the channel of Settings › General, the last good
     // check, and the versions that decide the toast at start (U8, U11).
     Settings {
         id: updatePrefs
@@ -538,6 +538,8 @@ Window {
         category: "updates"
         property bool checkAutomatically: true
         property bool installAutomatically: true
+        // "stable" or "nightly"; empty until the person chooses.
+        property string channel: ""
         property real lastChecked: 0
         property string lastRunVersion: ""
         // "Restart to update" was pressed for this version; cleared once it runs.

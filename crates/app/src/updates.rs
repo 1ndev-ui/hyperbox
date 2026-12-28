@@ -61,6 +61,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setSettings"]
         fn set_settings(self: &Updates, check_automatically: bool, install_automatically: bool);
+        /// The person follows the nightly builds, or the stable releases. The first call gives the
+        /// choice of the last run; a later one is a new choice, and checks its feed at once.
+        #[qinvokable]
+        #[cxx_name = "followNightly"]
+        fn follow_nightly(self: &Updates, nightly: bool);
         #[qinvokable]
         #[cxx_name = "restoreLastChecked"]
         fn restore_last_checked(self: Pin<&mut Updates>, ms: f64);
@@ -168,6 +173,9 @@ enum Command {
         check: bool,
         install: bool,
     },
+    Follow {
+        nightly: bool,
+    },
     RefreshInstalled,
     /// The download thread ended.
     Downloaded {
@@ -254,6 +262,10 @@ impl qobject::Updates {
             check: check_automatically,
             install: install_automatically,
         });
+    }
+
+    fn follow_nightly(&self, nightly: bool) {
+        self.send(Command::Follow { nightly });
     }
 
     fn restore_last_checked(mut self: Pin<&mut Self>, ms: f64) {
@@ -362,6 +374,10 @@ struct Worker {
     downloaded: bool,
     downloading: Arc<AtomicBool>,
     found: Option<String>,
+    /// The feed the person follows; `None` until QML gave the choice of the last run.
+    nightly: Option<bool>,
+    /// The person changed the feed while a version of the old one was downloading.
+    download_is_stale: bool,
 }
 
 impl Worker {
@@ -375,6 +391,8 @@ impl Worker {
             downloaded: false,
             downloading: Arc::new(AtomicBool::new(false)),
             found: None,
+            nightly: None,
+            download_is_stale: false,
         }
     }
 
@@ -400,6 +418,7 @@ impl Worker {
                     self.download();
                 }
                 Ok(Command::Settings { check, install }) => self.settings(check, install, &mut due),
+                Ok(Command::Follow { nightly }) => self.follow(nightly),
                 Ok(Command::RefreshInstalled) => self.refresh_installed(),
                 Ok(Command::Downloaded { ok }) => self.downloaded(ok),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -460,6 +479,35 @@ impl Worker {
         } else if install && self.found.is_some() {
             self.download();
         }
+    }
+
+    fn follow(&mut self, nightly: bool) {
+        let before = self.nightly.replace(nightly);
+        follow_nightly(nightly);
+        if before.is_none_or(|before| before == nightly) || !matches!(kind(), Kind::SelfUpdating) {
+            return;
+        }
+        if self.downloading.load(Ordering::Relaxed) {
+            // Velopack cannot stop a download: `downloaded` starts again with the new feed.
+            self.download_is_stale = true;
+            self.report(Report {
+                state: Some("checking"),
+                ..Report::default()
+            });
+        } else {
+            self.start_again();
+        }
+    }
+
+    /// Forgets what the old feed gave, and checks the new one.
+    fn start_again(&mut self) {
+        discard_pending();
+        self.download_is_stale = false;
+        self.downloaded = false;
+        self.asked_install = false;
+        self.found = None;
+        self.set_on_quit();
+        self.check(true);
     }
 
     #[cfg(feature = "updater")]
@@ -591,6 +639,9 @@ impl Worker {
     /// switch turned off meanwhile: it waits on disk and the page keeps "available" (U15). A failed
     /// download is quiet: it shows as U9 and starts again at the next check.
     fn downloaded(&mut self, ok: bool) {
+        if self.download_is_stale {
+            return self.start_again();
+        }
         if !ok {
             hyperbox_analytics::record(hyperbox_analytics::Event::Update {
                 step: hyperbox_analytics::UpdateStep::Failed,
@@ -646,6 +697,13 @@ fn metered() -> bool {
 fn metered() -> bool {
     false
 }
+
+#[cfg(feature = "updater")]
+use crate::updater::{discard_pending, follow_nightly};
+#[cfg(not(feature = "updater"))]
+fn discard_pending() {}
+#[cfg(not(feature = "updater"))]
+fn follow_nightly(_nightly: bool) {}
 
 #[cfg(feature = "updater")]
 fn check_self_update() -> Result<Option<Found>, String> {

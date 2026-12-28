@@ -3,6 +3,9 @@
 //! `usr/bin/UpdateNix`, `usr/bin/sq.version` and `$APPIMAGE`; the bundle's `UpdateMac`); a
 //! source build or a package has none, and then nothing here does anything.
 //!
+//! A person follows the stable releases or the nightly builds (Settings › General). Each has its
+//! feed; neither goes back to an older version, which could not open a newer mail store.
+//!
 //! `updates.rs` drives it from its worker thread: a check, a download with progress, and the
 //! choice to apply the update when the app quits (with or without starting it again). The new
 //! release replaces the old one after the process ends; if the app did not quit cleanly, the
@@ -11,6 +14,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
+use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::{AutoSource, GithubSource, HttpSource, UpdateSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
@@ -21,9 +25,15 @@ const NIGHTLY_FEED: &str = "https://github.com/daedlock/hyperbox/releases/downlo
 /// Another feed (a folder or a URL), to test an update before a release.
 const FEED_OVERRIDE: &str = "HYPERBOX_UPDATE_FEED";
 
-static MANAGER: OnceLock<UpdateManager> = OnceLock::new();
-/// The update found by the last check, kept for the download.
-static FOUND: Mutex<Option<UpdateInfo>> = Mutex::new(None);
+struct Managers {
+    stable: UpdateManager,
+    nightly: UpdateManager,
+}
+static MANAGERS: OnceLock<Managers> = OnceLock::new();
+/// The nightly feed is the one to read.
+static NIGHTLY: AtomicBool = AtomicBool::new(false);
+/// The update found by the last check, kept for the download, with the feed that has it.
+static FOUND: Mutex<Option<(UpdateInfo, &'static UpdateManager)>> = Mutex::new(None);
 static METERED: AtomicBool = AtomicBool::new(false);
 
 /// What happens to a downloaded update when the app quits.
@@ -60,24 +70,42 @@ pub fn metered() -> bool {
 /// not apply (the app then starts again in its new version). Not called for a package install
 /// or a build with `HYPERBOX_DISABLE_AUTOUPDATE=1` (`install.rs`).
 pub fn startup() {
-    let manager = match std::env::var(FEED_OVERRIDE) {
-        Ok(feed) if !feed.is_empty() => new_manager(AutoSource::new(&feed)),
-        // A nightly build follows the nightly builds, and a stable release never sees them.
-        _ if hyperbox_core::is_nightly(hyperbox_core::version()) => {
-            new_manager(HttpSource::new(NIGHTLY_FEED))
+    let (stable, nightly) = match std::env::var(FEED_OVERRIDE) {
+        Ok(feed) if !feed.is_empty() => {
+            let source = AutoSource::new(&feed);
+            (new_manager(source.clone()), new_manager(source))
         }
-        _ => new_manager(GithubSource::new(FEED, None, false)),
+        _ => (
+            new_manager(GithubSource::new(FEED, None, false)),
+            new_manager(HttpSource::new(NIGHTLY_FEED)),
+        ),
     };
-    let Some(manager) = manager else {
+    let (Some(stable), Some(nightly)) = (stable, nightly) else {
         return;
     };
+    follow_nightly(hyperbox_core::is_nightly(hyperbox_core::version()));
     let app = VelopackApp::build();
     // Velopack has the hook only on Windows, where an uninstall runs it.
     #[cfg(windows)]
     let app = app.on_before_uninstall_fast_callback(|_| crate::platform::current().uninstall());
     let mut app = app;
     app.run();
-    let _ = MANAGER.set(manager);
+    let _ = MANAGERS.set(Managers { stable, nightly });
+}
+
+/// Which feed the next check reads. Until the first call it is the running build's own kind.
+pub fn follow_nightly(nightly: bool) {
+    NIGHTLY.store(nightly, Ordering::Relaxed);
+}
+
+fn manager() -> Option<&'static UpdateManager> {
+    MANAGERS.get().map(|managers| {
+        if NIGHTLY.load(Ordering::Relaxed) {
+            &managers.nightly
+        } else {
+            &managers.stable
+        }
+    })
 }
 
 /// `None` when this process has no Velopack install context.
@@ -87,19 +115,17 @@ fn new_manager(source: impl UpdateSource + 'static) -> Option<UpdateManager> {
 
 /// This release can update itself: Velopack found its install context.
 pub fn active() -> bool {
-    MANAGER.get().is_some()
+    manager().is_some()
 }
 
 /// This is a Setup install, not a portable zip.
 pub fn is_installed() -> bool {
-    MANAGER
-        .get()
-        .is_some_and(|manager| !manager.get_is_portable())
+    manager().is_some_and(|manager| !manager.get_is_portable())
 }
 
 /// One request to the feed. `Ok(None)`: this is the newest version.
 pub fn check() -> Result<Option<Found>, String> {
-    let manager = MANAGER.get().ok_or("no updater")?;
+    let manager = manager().ok_or("no updater")?;
     match manager.check_for_updates().map_err(|e| e.to_string())? {
         UpdateCheck::UpdateAvailable(update) => {
             let asset = &update.TargetFullRelease;
@@ -108,7 +134,7 @@ pub fn check() -> Result<Option<Found>, String> {
                 size: asset.Size,
                 notes: asset.NotesMarkdown.clone(),
             };
-            *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(*update);
+            *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some((*update, manager));
             Ok(Some(found))
         }
         UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),
@@ -117,8 +143,7 @@ pub fn check() -> Result<Option<Found>, String> {
 
 /// Downloads the update the last check found; `progress` gets 0–100.
 pub fn download(progress: impl Fn(i16) + Send + 'static) -> Result<(), String> {
-    let manager = MANAGER.get().ok_or("no updater")?;
-    let update = FOUND
+    let (update, manager) = FOUND
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
@@ -138,10 +163,27 @@ pub fn download(progress: impl Fn(i16) + Send + 'static) -> Result<(), String> {
 
 /// The version that is downloaded and waits for the quit, if any.
 pub fn pending() -> Option<String> {
-    MANAGER
-        .get()?
-        .get_update_pending_restart()
-        .map(|a| a.Version)
+    manager()?.get_update_pending_restart().map(|a| a.Version)
+}
+
+/// Deletes each version that is downloaded and waits: the person now follows the other feed, and
+/// Velopack would install it at the quit or at the next start.
+pub fn discard_pending() {
+    let Some(manager) = manager() else {
+        return;
+    };
+    while let Some(update) = manager.get_update_pending_restart() {
+        let removed = auto_locate_app_manifest(LocationContext::FromCurrentExe)
+            .map_err(|e| e.to_string())
+            .and_then(|locator| {
+                std::fs::remove_file(locator.get_packages_dir().join(&update.FileName))
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = removed {
+            log::error!("cannot remove Hyperbox {}: {e}", update.Version);
+            return;
+        }
+    }
 }
 
 pub fn set_on_quit(on_quit: OnQuit) {
@@ -152,7 +194,7 @@ pub fn set_on_quit(on_quit: OnQuit) {
 /// unless it must wait ("Install updates automatically" off and nobody pressed "Restart to
 /// update"). With a restart, Velopack starts the new release when it is done.
 pub fn apply_on_quit() {
-    let Some(manager) = MANAGER.get() else {
+    let Some(manager) = manager() else {
         return;
     };
     let Some(update) = manager.get_update_pending_restart() else {

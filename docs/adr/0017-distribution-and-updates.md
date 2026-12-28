@@ -51,7 +51,7 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
 
 ### Stable and nightly (2026-12-28)
 - Two kinds of release: **nightly**, each night from `main`, and **stable**, about once a week, from the commit of a nightly. One maintainer cannot test each pull request by hand; the people who choose nightly find a regression before everyone gets it.
-- Nightly builds are the files of one rolling pre-release, `nightly`, whose download folder is a plain Velopack feed. The version (`X.Y.Z-nightly.N`) alone decides which feed an app reads. The pack ID and the channel names stay the same, so either kind installs over the other. We did not choose a setting in the app (a person who goes back to an older version can meet a store that it cannot open), nor a second app (its own mail store, sign-ins and system integration).
+- Nightly builds are the files of one rolling pre-release, `nightly`, whose download folder is a plain Velopack feed. The person chooses the feed in Settings › General (`updater.rs`); until then the version (`X.Y.Z-nightly.N`) decides. The pack ID and the channel names stay the same, so either kind installs over the other. The app never goes back to an older version, which can meet a store that it cannot open. We did not choose a second app (its own mail store, sign-ins and system integration).
 - Steps: docs/release.md.
 
 ## Open points (the owner decides)

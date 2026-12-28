@@ -10,7 +10,7 @@ import "../../../ui/tests/support"
 // Runs the Updates UI journey on Main.qml with a fake Updates bridge:
 // More › Update now opens Settings › General and downloads, switches persist and forward settings,
 // checking disables both switches, Check for updates calls checkNow, Copy version shows Copied,
-// source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
+// the update channel persists and reaches the bridge, source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -24,6 +24,7 @@ Item {
         look.sync()
         updatePrefs.setValue("checkAutomatically", true)
         updatePrefs.setValue("installAutomatically", false)
+        updatePrefs.setValue("channel", "")
         updatePrefs.setValue("lastChecked", Date.now() - 12 * 60000)
         updatePrefs.setValue("lastRunVersion", AppInfo.version)
         updatePrefs.setValue("restartVersion", "")
@@ -76,6 +77,8 @@ Item {
             setSettingsCalls++
             lastSetSettings = { check: check, install: install }
         }
+        property var followed: []
+        function followNightly(nightly) { followed = followed.concat(nightly) }
         function restoreLastChecked(ms) {
             restoreLastCheckedCalls++
             lastRestoredLastChecked = ms
@@ -230,6 +233,38 @@ Item {
                   test.checkButtonRef = named("checkForUpdates")
                   click(test.checkButtonRef, "checkForUpdates")
                   check(fake.checkNowCalls === 1, "expected 1 checkNow call, got " + fake.checkNowCalls)
+                  const channel = named("updateChannel")
+                  check(channel.value === "stable", "a stable build follows the stable releases, got " + channel.value)
+                  check(fake.followed.length === 0, "nobody chose a channel yet")
+                  reveal(channel)
+                  channel.trigger.forceActiveFocus(Qt.TabFocusReason)
+                  input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
+              } },
+
+            { what: "the channel list is open",
+              until: () => named("updateChannel").open,
+              then: () => {
+                  input.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+                  input.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+              } },
+
+            { what: "Nightly is saved and followed",
+              until: () => main.updates.prefs.channel === "nightly",
+              then: () => {
+                  check(String(fake.followed) === "true", "expected followNightly(true), got: " + fake.followed)
+                  check(named("updateChannel").value === "nightly", "the list shows Nightly")
+                  main.updates.prefs.channel = "stable"
+                  check(String(fake.followed) === "true,false", "expected followNightly(false), got: " + fake.followed)
+
+                  // A nightly build with no choice follows the nightly builds, and it is older than
+                  // the release that it leads to.
+                  main.updates.version = "0.2.0-nightly.3"
+                  check(!main.updates.nightly && main.updates.nightlyBuild, "Stable stays the choice in a nightly build")
+                  main.updates.prefs.channel = ""
+                  check(main.updates.nightly, "a nightly build follows the nightly builds")
+                  check(main.updates.upToDateWith("0.2.0-nightly.3") && main.updates.upToDateWith("0.1.9"), "newer than older versions")
+                  check(!main.updates.upToDateWith("0.2.0-nightly.4") && !main.updates.upToDateWith("0.2.0"), "older than newer versions")
+                  main.updates.version = Qt.binding(() => AppInfo.version)
                   // The version and its copy button are in Settings › About.
                   settings().pages.openSection(qsTr("About"))
               } },

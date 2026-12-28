@@ -344,7 +344,7 @@ RowLayout {
             TextLink {
                 id: notesLink
                 text: qsTr("What is new in %1").arg(root.version)
-                onClicked: root.openUrl(root.releasesUrl + "/tag/v" + root.version)
+                onClicked: root.openUrl(root.releasesUrl + "/tag/" + (root.flow.isNightly(root.version) ? "nightly" : "v" + root.version))
             }
             Icon { name: "external"; size: 12; color: Theme.accent }
         }

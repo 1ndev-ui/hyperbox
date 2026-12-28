@@ -4,7 +4,7 @@ import Hyperbox
 // The update journey (artboard Updates) for every surface: the
 // More dot and menu item, the palette, Settings › General and the toasts at start. It reads the
 // `Updates` bridge (`source`; tests pass a fake) and keeps the two switches and the last check
-// between runs in `prefs` (QtCore Settings, category "updates").
+// between runs in `prefs` (QtCore Settings, category "updates"), with the update channel.
 QtObject {
     id: flow
 
@@ -25,6 +25,12 @@ QtObject {
     readonly property bool selfUpdating: kind === "selfUpdating"
     readonly property bool packaged: kind === "package"
     readonly property string newVersion: source.newVersion
+    // The person follows the nightly builds. With no choice made, a build follows its own kind.
+    readonly property bool nightlyBuild: isNightly(version)
+    readonly property bool nightly: prefs.channel === "" ? nightlyBuild : prefs.channel === "nightly"
+    // False until the start gave the choice of the last run: a later change is the person's.
+    property bool _started: false
+    onNightlyChanged: if (_started) source.followNightly(nightly)
     // "What's new" for the running version: the notes the feed gave when it was found, kept in
     // `prefs.notesJson` ({ version: [lines] }, the last three versions).
     readonly property var installedNotes: {
@@ -88,10 +94,12 @@ QtObject {
         }
     }
 
+    function isNightly(v) { return v.includes("-nightly.") }
     function upToDateWith(v) {
-        const parse = t => t.split(".").map(n => parseInt(n, 10) || 0)
+        // "0.2.0-nightly.3" comes before "0.2.0".
+        const parse = t => t.split(/[.-]/).filter(n => n !== "nightly").map(n => parseInt(n, 10) || 0).concat(isNightly(t) ? [] : [Infinity])
         const a = parse(version), b = parse(v)
-        for (let i = 0; i < 3; ++i) if (a[i] !== b[i]) return a[i] > b[i]
+        for (let i = 0; i < 4; ++i) if (a[i] !== b[i]) return a[i] > b[i]
         return true
     }
 
@@ -113,6 +121,8 @@ QtObject {
     // At start: the switches and the last check from the last run, and P4 when the window shows.
     Component.onCompleted: {
         source.setSettings(prefs.checkAutomatically, prefs.installAutomatically)
+        source.followNightly(nightly)
+        _started = true
         source.restoreLastChecked(prefs.lastChecked)
     }
     readonly property Connections _sourceChanges: Connections {

@@ -51,7 +51,7 @@ An app that cannot update stays broken: no later release can reach it. So nothin
 
 After each update the right version must be installed and start, run for 15 seconds, and still have its settings and an undamaged mail store.
 
-- **It failed:** the log ends with the installed version, the update packages and the app's log. Do not publish the draft by hand. Correct the code, then make a new release. When GitHub or the network was the cause, use "Re-run failed jobs". GitHub sometimes has no free arm64 Mac for 15 minutes and then cancels that job: it is such a case.
+- **It failed:** the log ends with the installed version, the update packages and the app's log. Do not publish the draft by hand. Correct the code, then make a new release. When GitHub or the network was the cause, use "Re-run failed jobs". When GitHub had no machine for a job (often a Mac), `.github/workflows/release-again.yml` does this by itself, at most three times.
 - **A change of the check:** Actions → **Update check** → **Run workflow** tests a version that is already published.
 - **On your machine (Linux only):** `docker run --rm -v <files>:/files:ro -v "$PWD:/src:ro" ubuntu:24.04 /src/packaging/appimage/update-check.sh /files --version X.Y.Z --channel linux-x86_64`. Never run `update_check.py` outside a container: it replaces the installed Hyperbox.
 - It does not test a power cut in the middle of an install, a full disk, or a folder that the app cannot write.

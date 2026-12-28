@@ -22,8 +22,6 @@ on:
         description: A published version (for example 0.1.86 or the last nightly, 0.1.87-nightly.2)
         type: string
         required: true
-  push:
-    branches: [ci/release-update-check]
 permissions:
   contents: read
 jobs:
@@ -48,7 +46,7 @@ jobs:
       run:
         shell: bash
     env:
-      VERSION: ${{ inputs.version || '0.1.85' }}
+      VERSION: ${{ inputs.version }}
       CHANNEL: ${{ matrix.channel }}
     steps:
       # The check of the workflow's own commit: a correction of the check also tests an older build.

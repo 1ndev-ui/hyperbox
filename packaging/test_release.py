@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of release_plan.py, publish_nightly.py and update_check.py: `python3 packaging/test_release.py`.
+"""Tests of release_plan.py, publish_nightly.py, update_check.py and run_again.py: `python3 packaging/test_release.py`.
 
 The release workflow runs them before it makes a tag."""
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from publish_nightly import outdated
 from release_plan import plan
+from run_again import only_machines_missed
 from update_check import key, newest, next_version, reads
 
 HERE = Path(__file__).parent
@@ -135,6 +136,23 @@ class UpdateCheck(unittest.TestCase):
         # 0.1.85 has no marker.
         self.assertTrue(reads({}, data("27.16.0")))
         self.assertFalse(reads({"NotesMarkdown": None}, data("28.16.0")))
+
+
+class RunAgain(unittest.TestCase):
+    messages = {1: ["The job was not acquired by Runner of type hosted even after multiple attempts"],
+                2: ["Process completed with exit code 1."], 3: []}
+
+    def again(self, *jobs):
+        return only_machines_missed([{"id": i, "conclusion": c} for i, c in jobs], self.messages.get)
+
+    def test_a_job_without_a_machine_runs_again(self):
+        self.assertTrue(self.again((1, "cancelled"), (3, "success"), (3, "skipped")))
+
+    def test_a_job_that_failed_does_not_run_again(self):
+        self.assertFalse(self.again((2, "failure")))
+        self.assertFalse(self.again((1, "cancelled"), (2, "failure")))
+        self.assertFalse(self.again((3, "cancelled")))
+        self.assertFalse(self.again((3, "success")))
 
 
 if __name__ == "__main__":

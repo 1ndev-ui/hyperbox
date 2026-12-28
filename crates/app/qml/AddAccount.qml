@@ -3212,7 +3212,7 @@ Rectangle {
         visible: root.firstRun && root.shownView === "welcome" && !Analytics.blocked
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.space6 }
         width: Math.min(implicitWidth, parent.width - 2 * Theme.space6)
-        text: qsTr("The usage data Hyperbox collects never includes your email or anything that identifies you")
+        text: qsTr("Usage data is anonymous: nothing about you or your email")
         onClicked: root.openUrl("https://hyperbox.email/privacy")
         contentItem: Label {
             style: Theme.text.caption

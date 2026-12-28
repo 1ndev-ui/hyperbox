@@ -507,75 +507,90 @@ T.Control {
                     Layout.topMargin: 4
                 }
                 // .hb-reply__foot: height 48px, padding 0 10px 0 12px, gap 2px.
-                RowLayout {
+                // Send goes under the other buttons where the row has no room for all of them.
+                GridLayout {
+                    id: buttons
+                    readonly property bool oneRow: width >= tools.implicitWidth - statusLabel.implicitWidth + columnSpacing + sendButton.Layout.leftMargin + sendButton.implicitWidth
+                    columns: oneRow ? 2 : 1
                     Layout.fillWidth: true
+                    // A layout is never less wide than its minimum, and oneRow must see the real room.
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: false
-                    Layout.preferredHeight: 48
                     Layout.leftMargin: 12
                     Layout.rightMargin: 10
-                    spacing: 2
-                    IconButton {
-                        visible: root.canAttach
-                        size: "sm"
-                        onCard: true
-                        icon.name: "paperclip"
-                        text: qsTr("Attach files")
-                        kbd: Keymap.hint("compose.attach")
-                        onClicked: root.attachClicked()
-                    }
-                    IconButton {
-                        objectName: "formatToggle"
-                        visible: !root.plainText
-                        size: "sm"
-                        onCard: true
-                        icon.name: "type"
-                        text: root.formatBarShown ? qsTr("Hide formatting") : qsTr("Formatting")
-                        active: root.formatBarShown
-                        onClicked: root.formatBarShown = !root.formatBarShown
-                    }
-                    IconButton {
-                        size: "sm"
-                        onCard: true
-                        icon.name: "external"
-                        text: qsTr("Pop out")
-                        kbd: Keymap.hint("compose.popOut")
-                        onClicked: root.popOutClicked()
-                    }
-                    IconButton {
-                        size: "sm"
-                        onCard: true
-                        icon.name: "trash"
-                        text: qsTr("Discard draft")
-                        onClicked: root.discardClicked()
-                    }
-                    IconButton {
-                        id: replyMore
-                        objectName: "replyMore"
-                        visible: root.canMore
-                        size: "sm"
-                        onCard: true
-                        icon.name: "more"
-                        text: qsTr("More")
-                        onClicked: root.moreClicked(replyMore)
-                    }
-                    // .hb-reply__status: 400 12px/16px, fg-subtle (danger when saving failed), margin 0 8px 0 4px.
-                    Label {
-                        Layout.leftMargin: 4
-                        Layout.rightMargin: 8
+                    columnSpacing: 2
+                    rowSpacing: 0
+                    RowLayout {
+                        id: tools
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.maximumWidth: Math.ceil(implicitWidth)
-                        style: Theme.text.caption
-                        color: root.statusError ? Theme.danger : Theme.fgSubtle
-                        elide: Text.ElideRight
-                        text: root.status
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
+                        Layout.preferredHeight: 48
+                        spacing: 2
+                        IconButton {
+                            visible: root.canAttach
+                            size: "sm"
+                            onCard: true
+                            icon.name: "paperclip"
+                            text: qsTr("Attach files")
+                            kbd: Keymap.hint("compose.attach")
+                            onClicked: root.attachClicked()
+                        }
+                        IconButton {
+                            objectName: "formatToggle"
+                            visible: !root.plainText
+                            size: "sm"
+                            onCard: true
+                            icon.name: "type"
+                            text: root.formatBarShown ? qsTr("Hide formatting") : qsTr("Formatting")
+                            active: root.formatBarShown
+                            onClicked: root.formatBarShown = !root.formatBarShown
+                        }
+                        IconButton {
+                            size: "sm"
+                            onCard: true
+                            icon.name: "external"
+                            text: qsTr("Pop out")
+                            kbd: Keymap.hint("compose.popOut")
+                            onClicked: root.popOutClicked()
+                        }
+                        IconButton {
+                            size: "sm"
+                            onCard: true
+                            icon.name: "trash"
+                            text: qsTr("Discard draft")
+                            onClicked: root.discardClicked()
+                        }
+                        IconButton {
+                            id: replyMore
+                            objectName: "replyMore"
+                            visible: root.canMore
+                            size: "sm"
+                            onCard: true
+                            icon.name: "more"
+                            text: qsTr("More")
+                            onClicked: root.moreClicked(replyMore)
+                        }
+                        // .hb-reply__status: 400 12px/16px, fg-subtle (danger when saving failed), margin 0 8px 0 4px.
+                        Label {
+                            id: statusLabel
+                            Layout.leftMargin: 4
+                            Layout.rightMargin: 8
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
+                            style: Theme.text.caption
+                            color: root.statusError ? Theme.danger : Theme.fgSubtle
+                            elide: Text.ElideRight
+                            text: root.status
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
+                        Item { Layout.fillWidth: true }
                     }
-                    Item { Layout.fillWidth: true }
                     SendButton {
                         id: sendButton
                         Layout.leftMargin: 8
+                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        Layout.bottomMargin: buttons.oneRow ? 0 : 12
                         canSend: root.canSend && root.sendReason === ""
                         reason: root.sendReason
                         sending: root.sending

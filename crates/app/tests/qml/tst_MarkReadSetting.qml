@@ -6,7 +6,8 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. Settings › General › Mark as read. Manually: a thread stays
 // unread after a click, a reply and in a window of its own, until U marks it as read. A delay: the
-// thread is read only after it has shown for that long.
+// thread is read only after it has shown for that long. When opened, the default: a thread passed
+// with J or K before 0.3 s stays unread, and one that stays open is read.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -19,10 +20,21 @@ Item {
     property real first: -1
     property real second: -1
     property real clickedAt: 0
+    property real shownAt: 0
+    property real readAt: 0
     property var win: null
 
     TestEvent { id: input }
     AppShell { id: shell; anchors.fill: parent; markRead: "manual" }
+    // The moments themselves: a step sees them only once the layout settles.
+    Connections {
+        target: shell
+        function onThreadShownChanged() { if (shell.threadShown === test.second) test.shownAt = Date.now() }
+    }
+    Connections {
+        target: shell.threads
+        function onUnreadCountChanged() { test.readAt = Date.now() }
+    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     function row(thread) { return view.itemAtIndex(shell.threads.rowOf(thread)) }
@@ -73,8 +85,25 @@ Item {
             { what: "the other thread shows", until: () => shows(first) },
             { what: "a part of the delay passes", until: () => Date.now() - clickedAt > 1200, then: () =>
                 check(unread(first) === true, "after 2 seconds: the thread is unread before that") },
-            { what: "it is read after the delay", until: () => unread(first) === false, then: () =>
-                check(Date.now() - clickedAt >= 1950, "read after 2 seconds, got " + (Date.now() - clickedAt) + " ms") }
+            { what: "it is read after the delay", until: () => unread(first) === false, then: () => {
+                check(Date.now() - clickedAt >= 1950, "read after 2 seconds, got " + (Date.now() - clickedAt) + " ms")
+                shell.markRead = "open"
+                MailService.setUnread(first, true)
+                MailService.setUnread(second, true)
+            } },
+            { what: "both threads are unread again", until: () => unread(first) === true && unread(second) === true, then: () => {
+                view.forceActiveFocus()
+                // Three presses in one go: K passes the first thread.
+                key(Qt.Key_J)
+                key(Qt.Key_K)
+                key(Qt.Key_J)
+            } },
+            { what: "J opens the other thread", until: () => shows(second) },
+            { what: "it is read soon after it opens", until: () => unread(second) === false, then: () => {
+                // Qt's timers can fire 5% early, and the thread can show a little after its timer starts.
+                check(test.readAt - test.shownAt >= 250, "when opened: read after 0.3 s, got " + (test.readAt - test.shownAt) + " ms")
+                check(unread(first) === true, "when opened: a thread passed with the keys stays unread")
+            } }
         ]
     }
 }

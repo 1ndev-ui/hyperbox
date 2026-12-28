@@ -47,8 +47,9 @@ AppFrame {
     // Settings › General › Mark as read: open | seconds | manual.
     property string markRead: "open"
     // How long a thread shows before it is marked read (ms); -1: only the person marks it. "open"
-    // waits longer than one key repeat, so the threads a held arrow key passes stay unread.
-    readonly property int readDelay: markRead === "manual" ? -1 : Number(markRead) * 1000 || 100
+    // waits longer than a quick press of J or an arrow key, so the threads passed on the way stay
+    // unread.
+    readonly property int readDelay: markRead === "manual" ? -1 : Number(markRead) * 1000 || 300
     // Settings › Advanced › Text editor (Main's `advancedSettings`), for the composers.
     property QtObject editorSettings: null
     signal editorSettingsRequested()

@@ -422,6 +422,8 @@ class Check:
         """`old` finds `new`, downloads it, installs it at the quit, and `new` runs."""
         self.publish(new, folder)
         old, new = old["Version"], new["Version"]
+        if old == new:
+            raise Failed(f"{old} to itself is no update")
         began = time.monotonic()
         self.start(old)
         wait_for(f"the download of {new}", 120, lambda: self.downloaded(new))
@@ -498,7 +500,10 @@ def main():
         following = make_next(system, args.folder, build, work / "next")
 
         check.fresh(stable[0], stable[2], base=stable[1] / stable[0]["FileName"])
-        check.update(stable[0], build, args.folder)
+        if stable[0]["Version"] == args.version:
+            say("this build is that release: no update to it")
+        else:
+            check.update(stable[0], build, args.folder)
         check.follow(args.version)
         check.update(build, *following, reports=args.version)
 

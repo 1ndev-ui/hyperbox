@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests of release_plan.py and publish_nightly.py: `python3 packaging/test_release.py`.
+"""Tests of release_plan.py, publish_nightly.py and update_check.py: `python3 packaging/test_release.py`.
 
 The release workflow runs them before it makes a tag."""
+import json
 import os
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 from publish_nightly import outdated
 from release_plan import plan
+from update_check import key, newest, next_version, reads
 
 HERE = Path(__file__).parent
 
@@ -105,6 +107,34 @@ esac
             step("release delete-asset nightly Hyperbox-0.1.86-nightly.1-linux-x86_64.AppImage"),
         ]
         self.assertEqual(steps, sorted(steps))
+
+
+class UpdateCheck(unittest.TestCase):
+    def test_a_nightly_is_older_than_its_stable_release(self):
+        versions = ["0.1.86", "0.1.86-nightly.10", "0.1.85", "0.1.86-nightly.9", "0.2.0"]
+        self.assertEqual(sorted(versions, key=key),
+                         ["0.1.85", "0.1.86-nightly.9", "0.1.86-nightly.10", "0.1.86", "0.2.0"])
+
+    def test_the_next_version_is_newer(self):
+        self.assertEqual(next_version("0.1.99"), "0.1.100")
+        self.assertEqual(next_version("0.1.86-nightly.9"), "0.1.86-nightly.10")
+
+    def test_the_newest_full_package_of_a_feed(self):
+        assets = [("0.1.9", "Full"), ("0.1.86", "Full"), ("0.1.87", "Delta")]
+        with tempfile.TemporaryDirectory() as folder:
+            feed = Path(folder, "releases.linux-x86_64.json")
+            # vpk writes a byte order mark.
+            feed.write_text(json.dumps({"Assets": [{"Version": v, "Type": t} for v, t in assets]}), "utf-8-sig")
+            self.assertEqual(newest(feed)["Version"], "0.1.86")
+
+    def test_a_release_reads_the_data_of_the_same_or_an_older_format(self):
+        def data(marker):
+            return {"NotesMarkdown": f"- A change\n\n<!-- data: {marker} -->\n"}
+        self.assertTrue(reads(data("28.16.0"), data("27.16.0")))
+        self.assertFalse(reads(data("28.16.0"), data("28.17.0")))
+        # 0.1.85 has no marker.
+        self.assertTrue(reads({}, data("27.16.0")))
+        self.assertFalse(reads({"NotesMarkdown": None}, data("28.16.0")))
 
 
 if __name__ == "__main__":

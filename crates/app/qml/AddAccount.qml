@@ -3203,27 +3203,6 @@ Rectangle {
         }
     }
 
-    // The usage data notice of the first run (docs/adr/0026): one quiet line held at the bottom of
-    // the window, under the column, with no choice; the switch is in Settings › General. The line
-    // itself opens the privacy page, and looks like a link only under the pointer or the focus.
-    TextLink {
-        id: usageNotice
-        objectName: "usageNotice"
-        visible: root.firstRun && root.shownView === "welcome" && !Analytics.blocked
-        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.space6 }
-        width: Math.min(implicitWidth, parent.width - 2 * Theme.space6)
-        text: qsTr("Hyperbox collects anonymous telemetry data")
-        onClicked: root.openUrl("https://hyperbox.email/privacy")
-        contentItem: Label {
-            style: Theme.text.caption
-            color: usageNotice.hovered ? Theme.fg : Theme.fgSubtle
-            font.underline: usageNotice.hovered
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            text: usageNotice.text
-        }
-    }
-
     // A port: digits only; once the person types one, the security no longer changes it.
     component PortField: TextField {
         property int port

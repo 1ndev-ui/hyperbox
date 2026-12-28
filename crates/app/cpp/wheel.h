@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include <QtCore/QString>
+
 // HYPERBOX_DEBUG_WHEEL=1: logs every wheel event that reaches the window and each item it is
 // offered to, and turns on the WheelScroller's own log (category hyperbox.wheel). Call after the
 // QGuiApplication exists.
@@ -37,3 +39,7 @@ bool hyperbox_app_click_pointer(double x, double y, std::int32_t button);
 // Tests only: one mouse event in the capture window through Qt platform input, for a drag:
 // `kind` 0 presses `button`, 1 moves with it held, 2 releases it.
 bool hyperbox_app_mouse_pointer(double x, double y, std::int32_t button, std::int32_t kind);
+
+// Tests only: an input method event for the field with the focus, as for Japanese or an accent:
+// `composed` is the text that is not done yet, `done` goes into the field. False without a field.
+bool hyperbox_app_input_text(const QString &composed, const QString &done);

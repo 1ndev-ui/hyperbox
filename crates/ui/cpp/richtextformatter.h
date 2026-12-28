@@ -172,6 +172,9 @@ signals:
     void quoteBarsChanged();
     void pendingChanged();
 
+protected:
+    bool eventFilter(QObject *field, QEvent *event) override;
+
 private:
     using Edit = std::function<void(QTextCharFormat &)>;
 
@@ -214,6 +217,8 @@ private:
     // Marks for the next text typed at m_pendingAt (a toggle with no selection).
     QList<Edit> m_pending;
     int m_pendingAt = -1;
+    // The length of the selection that the text of an input method replaces.
+    int m_replaced = 0;
     bool m_applying = false;
     bool m_barsQueued = false;
     QVariantList m_quoteBars;

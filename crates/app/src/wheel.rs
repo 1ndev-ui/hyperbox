@@ -8,6 +8,8 @@
 #[cxx_qt::bridge]
 pub mod ffi {
     unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
         include!("wheel.h");
         /// Installs the wheel log when HYPERBOX_DEBUG_WHEEL is set. Call after the QGuiApplication
         /// exists.
@@ -30,6 +32,7 @@ pub mod ffi {
         fn hyperbox_app_send_pinch(x: f64, y: f64, scale: f64) -> bool;
         fn hyperbox_app_copy_noise(width: i32, height: i32) -> bool;
         fn hyperbox_app_noise_pictures() -> i32;
+        fn hyperbox_app_input_text(composed: &QString, done: &QString) -> bool;
     }
 
     extern "RustQt" {
@@ -114,8 +117,16 @@ pub mod ffi {
         /// QWindowSystemInterface.
         #[qinvokable]
         fn pinch(self: &WheelInput, x: f64, y: f64, scale: f64) -> bool;
+
+        /// Tests only: an input method event for the field with the focus, as for Japanese or an
+        /// accent: `composed` is the text that is not done yet, `done` goes into the field.
+        #[qinvokable]
+        #[cxx_name = "inputText"]
+        fn input_text(self: &WheelInput, composed: &QString, done: &QString) -> bool;
     }
 }
+
+use cxx_qt_lib::QString;
 
 /// Qt::ControlModifier.
 const CONTROL: i32 = 0x0400_0000;
@@ -197,5 +208,9 @@ impl ffi::WheelInput {
 
     fn pinch(&self, x: f64, y: f64, scale: f64) -> bool {
         ffi::hyperbox_app_send_pinch(x, y, scale)
+    }
+
+    fn input_text(&self, composed: &QString, done: &QString) -> bool {
+        ffi::hyperbox_app_input_text(composed, done)
     }
 }

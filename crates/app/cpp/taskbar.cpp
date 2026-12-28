@@ -17,6 +17,9 @@
 
 #include <optional>
 
+// src/session.rs
+extern "C" void hyperbox_session_ended();
+
 namespace {
 
 constexpr UINT TRAY_MESSAGE = WM_APP + 1;
@@ -225,7 +228,8 @@ void applyBadge()
 
 // The taskbar makes a window's button again each time the window shows after it hid (the window
 // hides on close while the tray icon shows), and the new button has no overlay: put it back.
-class ButtonWatch : public QAbstractNativeEventFilter
+// Windows tells each window when the session ends (a sign-out, a shutdown, a restart).
+class WindowsWatch : public QAbstractNativeEventFilter
 {
 public:
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
@@ -237,6 +241,8 @@ public:
         if (msg->message == b.buttonCreated && b.window
             && msg->hwnd == reinterpret_cast<HWND>(b.window->winId()))
             applyBadge();
+        if (msg->message == WM_ENDSESSION && msg->wParam)
+            hyperbox_session_ended();
         return false;
     }
 };
@@ -287,7 +293,7 @@ void hyperbox_app_taskbar_follow(QQmlApplicationEngine &engine)
     auto &b = badge();
     b.window = qobject_cast<QWindow *>(engine.rootObjects().value(0));
     b.buttonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
-    QCoreApplication::instance()->installNativeEventFilter(new ButtonWatch);
+    QCoreApplication::instance()->installNativeEventFilter(new WindowsWatch);
 }
 
 void hyperbox_app_taskbar_badge(std::uint32_t count, const QString &label)

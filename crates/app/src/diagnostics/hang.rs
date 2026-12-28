@@ -14,6 +14,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use hyperbox_crash::{Kind, Stack};
@@ -29,6 +30,9 @@ const LOOK: Duration = Duration::from_secs(1);
 const SAMPLE_WAIT: Duration = Duration::from_millis(500);
 /// The module snapshot is written again this often (in checks): plugins load after start.
 const MODULES_EVERY: u32 = 60;
+
+/// The window does not answer now.
+static HANGING: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
     fn hyperbox_app_start_answers();
@@ -47,6 +51,11 @@ pub fn start(dir: PathBuf, system: String) {
     if let Err(e) = watch {
         log::warn!("no hang reports: {e}");
     }
+}
+
+/// Whether the window does not answer now, for longer than [`LIMIT`].
+pub fn hanging() -> bool {
+    HANGING.load(Ordering::Relaxed)
 }
 
 fn ask(question: u64) {
@@ -72,6 +81,7 @@ fn watch(dir: &Path, system: &str) {
         }
         if answered() == asked {
             if let Some(path) = report.take() {
+                HANGING.store(false, Ordering::Relaxed);
                 let after = since.elapsed().as_secs();
                 log::warn!("the window answers again after {after} s");
                 let stack = path.with_extension("stack");
@@ -96,6 +106,7 @@ fn watch(dir: &Path, system: &str) {
         if asked == 1 || report.is_some() || since.elapsed() < LIMIT {
             continue;
         }
+        HANGING.store(true, Ordering::Relaxed);
         let secs = since.elapsed().as_secs();
         // Asked first, so the stack is the one of the hang, not of a later recovery.
         let stack = hyperbox_crash::sample(SAMPLE_WAIT)

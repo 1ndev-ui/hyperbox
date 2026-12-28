@@ -84,7 +84,8 @@ enum Command {
     /// The day's facts changed: `app.active` goes again at the next tick.
     ActiveAgain(ActiveTrigger),
     Switch(bool, Where),
-    Quit(mpsc::Sender<()>),
+    /// The last command; true sends what waits first.
+    Quit(bool, mpsc::Sender<()>),
 }
 
 /// The handle the app keeps; cheap to clone.
@@ -167,9 +168,18 @@ impl Analytics {
     /// Sends what waits (at most `QUIT_SEND`), then saves the rest for the next start. Call
     /// once, as the app ends.
     pub fn quit(&self) {
+        self.end(true, QUIT_SEND + QUIT_SAVE);
+    }
+
+    /// Saves what waits for the next start and sends nothing: the system ends the app now.
+    pub fn save(&self) {
+        self.end(false, QUIT_SAVE);
+    }
+
+    fn end(&self, send: bool, wait: Duration) {
         let (reply, done) = mpsc::channel();
-        if self.tx.send(Command::Quit(reply)).is_ok() {
-            let _ = done.recv_timeout(QUIT_SEND + QUIT_SAVE);
+        if self.tx.send(Command::Quit(send, reply)).is_ok() {
+            let _ = done.recv_timeout(wait);
         }
     }
 }
@@ -309,8 +319,8 @@ async fn run(
         tokio::select! {
             command = rx.recv() => match command {
                 None => break,
-                Some(Command::Quit(reply)) => {
-                    s.quit().await;
+                Some(Command::Quit(send, reply)) => {
+                    s.quit(send).await;
                     let _ = reply.send(());
                     return;
                 }
@@ -360,10 +370,10 @@ impl Service {
 
     /// The last batch: this minute's counts and the queue, for at most `QUIT_SEND`; the rest
     /// stays in the file for the next start.
-    async fn quit(&mut self) {
+    async fn quit(&mut self, send: bool) {
         if self.state.enabled {
             self.state.roll(self.now() / MINUTE_MS + 1, &self.run);
-            if self.retry_at.is_none_or(|at| Instant::now() >= at) {
+            if send && self.retry_at.is_none_or(|at| Instant::now() >= at) {
                 let _ = timeout(QUIT_SEND, self.flush()).await;
             }
         }

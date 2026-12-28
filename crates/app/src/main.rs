@@ -93,6 +93,8 @@ fn main() {
     // Usage analytics (docs/adr/0026): the real profile's primary instance only.
     if instance.is_some() {
         hyperbox::analytics::start();
+        #[cfg(unix)]
+        hyperbox::session::watch_signals();
     }
     hyperbox::service::set_mode(mode);
     if instance.is_some() {

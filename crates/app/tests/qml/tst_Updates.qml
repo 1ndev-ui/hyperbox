@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // Runs the Updates UI journey on Main.qml with a fake Updates bridge:
 // More › Update now opens Settings › General and downloads, switches persist and forward settings,
 // checking disables both switches, Check for updates calls checkNow, Copy version shows Copied,
-// the update channel persists and reaches the bridge, source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
+// the update channel persists and reaches the bridge, each step sends one desktop notification with its version,
+// source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -38,11 +39,26 @@ Item {
     Loader {
         id: mainLoader
         active: false
-        sourceComponent: Main { width: 1280; height: 800 }
+        sourceComponent: Main { width: 1280; height: 800; desktop: portal }
     }
     readonly property var main: mainLoader.item
 
     TestEvent { id: input }
+
+    QtObject {
+        id: portal
+        property bool liveProfile: false
+        property bool backgroundAllowed: true
+        property bool backgroundReady: true
+        property bool autostart: false
+        property var updateNotices: []
+        signal activated(string kind, real account, real target, string detail, string token)
+        function setForeground(value) {}
+        function setCalendarShown(value) {}
+        function configure(all, json, twelveHour) {}
+        function stillRunning() {}
+        function updateAvailable(title, body, button) { updateNotices = updateNotices.concat([[title, body, button].join("|")]) }
+    }
 
     QtObject {
         id: fake
@@ -328,8 +344,10 @@ Item {
 
             { what: "ready state updates More Accessible.name and opens More menu",
               until: () => !main.settingsOpen && !!shell() && shell().visible
-                  && moreButton().Accessible.name.includes("update ready"),
+                  && moreButton().Accessible.name.includes("update ready") && portal.updateNotices.length > 1,
               then: () => {
+                  check(portal.updateNotices.join(" ") === "Hyperbox 9.9.9 is available|Update now to download it.|Update now"
+                        + " Hyperbox 9.9.9 is ready|Restart Hyperbox to use it.|Restart to update", "got: " + portal.updateNotices)
                   check(moreButton().Accessible.name.includes("update ready"),
                         "More Accessible.name expected 'update ready', got: " + moreButton().Accessible.name)
                   main.quitApp = () => { test.menuOpenAtQuit = !!test.shell()?.globalMenusOpen; test.quitAsked = true }

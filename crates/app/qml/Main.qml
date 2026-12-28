@@ -626,9 +626,10 @@ Window {
                               () => updateFlow.takeOffer())
         }
     }
-    // The desktop notification: once for each version and step.
+    // The desktop notification: once for each version and step. It goes out after the change, when
+    // the title has the new version too.
     readonly property string updateOfferKey: updateFlow.offer === "" ? "" : updateFlow.newVersion + ":" + updateFlow.offer
-    onUpdateOfferKeyChanged: notifyUpdate()
+    onUpdateOfferKeyChanged: Qt.callLater(notifyUpdate)
     function notifyUpdate() {
         if (!desktopStarted || updateOfferKey === "" || updatePrefs.notifiedOffer === updateOfferKey) return
         updatePrefs.notifiedOffer = updateOfferKey

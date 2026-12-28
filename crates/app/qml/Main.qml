@@ -544,6 +544,8 @@ Window {
         property string lastRunVersion: ""
         // "Restart to update" was pressed for this version; cleared once it runs.
         property string restartVersion: ""
+        // The version that was running then.
+        property string restartFrom: ""
         // The "didn't install" toast showed for this version.
         property string failToastFor: ""
         // The release notes the feed gave, by version (UpdateFlow.installedNotes).
@@ -589,7 +591,7 @@ Window {
         // Cancel in the quit dialog: no restart, and the version is not "tried".
         function onRestartingChanged() { if (!shell.item.compose.restarting && !updateFlow.restarting) updateFlow.cancelRestart() }
     }
-    // The toast at start (U8 "updated", U11 "didn't install"), once, when the window shows and
+    // The toast at start (U8 "updated", "back", U11 "didn't install"), once, when the window shows and
     // no compose sheet is open.
     Timer {
         interval: 1200
@@ -601,6 +603,8 @@ Window {
             if (updateFlow.startToast === "updated")
                 compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What is new") },
                                   () => updateFlow.aboutRequested("notes"))
+            else if (updateFlow.startToast === "back")
+                compose.showToast({ message: qsTr("Hyperbox is back to version %1").arg(updateFlow.version) }, () => {})
             else
                 compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
                                   () => updateFlow.aboutRequested("restart"))

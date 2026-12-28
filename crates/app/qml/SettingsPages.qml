@@ -722,9 +722,8 @@ Item {
                 SettingRow {
                     visible: generalPage.flow.selfUpdating
                     title: qsTr("Version")
-                    // Hyperbox never installs an older version: it could not open the mail store.
                     description: generalPage.flow.nightly ? qsTr("The newest features, every night. Can have bugs.")
-                        : generalPage.flow.nightlyBuild ? qsTr("The next stable version replaces this nightly version.")
+                        : generalPage.flow.nightlyBuild ? qsTr("Hyperbox replaces this nightly version with a stable one.")
                         : qsTr("Tested updates, about once a week.")
                     Select {
                         objectName: "updateChannel"

@@ -63,11 +63,13 @@ if [ -n "${WINDOWS_SIGN_PFX:-}" ]; then
   export WINDOWS_SIGN_PFX WINDOWS_SIGN_PASSWORD_FILE
   sign_args+=(--signTemplate "$PWD/packaging/windows/sign.sh {{file}}")
 fi
+# The feed tells the app which data this version reads (crates/app/src/updater/choice.rs).
+printf '<!-- data: %s -->\n' "$(cat packaging/data-format)" > "$work/notes.md"
 vpk "[win]" pack --yes --packId Hyperbox --packTitle Hyperbox --packAuthors Hyperbox \
   --packVersion "$version" --channel "$channel" --packDir "$work/Hyperbox" \
   --mainExe hyperbox.exe --icon crates/desktop/data/icons/windows/hyperbox.ico \
   --runtime "$runtime" --shortcuts Desktop,StartMenuRoot --aumid email.hyperbox.Hyperbox \
-  --outputDir "$out" \
+  --releaseNotes "$work/notes.md" --outputDir "$out" \
   ${sign_args[@]+"${sign_args[@]}"}
 # Every file people download names its version (owner, 2026-12-05).
 mv -f "$out/Hyperbox-$channel-Setup.exe" "$out/Hyperbox-$version-$channel-Setup.exe"

@@ -28,6 +28,7 @@ Item {
         updatePrefs.setValue("lastChecked", Date.now() - 12 * 60000)
         updatePrefs.setValue("lastRunVersion", AppInfo.version)
         updatePrefs.setValue("restartVersion", "")
+        updatePrefs.setValue("restartFrom", "")
         updatePrefs.setValue("failToastFor", "")
         updatePrefs.setValue("notesJson", "{}")
         updatePrefs.sync()
@@ -57,6 +58,7 @@ Item {
         property real nextCheck: new Date(2026, 10, 29, 18, 40).getTime()
         property bool lastCheckFailed: false
         property bool installsOnQuit: true
+        property bool waitsForStable: false
         property string explanation: ""
         property string command: ""
         property string packageLabel: ""
@@ -264,7 +266,25 @@ Item {
                   check(main.updates.nightly, "a nightly build follows the nightly builds")
                   check(main.updates.upToDateWith("0.2.0-nightly.3") && main.updates.upToDateWith("0.1.9"), "newer than older versions")
                   check(!main.updates.upToDateWith("0.2.0-nightly.4") && !main.updates.upToDateWith("0.2.0"), "older than newer versions")
+
+                  // Back from a nightly build to an older stable release.
+                  const prefs = main.updates.prefs
+                  prefs.lastRunVersion = "0.2.0-nightly.3"
+                  prefs.restartVersion = "0.1.9"
+                  prefs.restartFrom = "0.2.0-nightly.3"
+                  check(main.updates.installFailed, "the nightly build still runs: the install failed")
+                  check(main.updates.startToast === "installFailed", "expected installFailed, got " + main.updates.startToast)
+                  main.updates.version = "0.1.9"
+                  check(!main.updates.installFailed && main.updates.startToast === "back", "expected back, got " + main.updates.startToast)
+                  main.updates.startToastShown()
+                  check(prefs.restartVersion === "" && prefs.restartFrom === "" && main.updates.startToast === "", "the toast shows once")
+                  prefs.lastRunVersion = AppInfo.version
                   main.updates.version = Qt.binding(() => AppInfo.version)
+
+                  fake.waitsForStable = true
+                  const waiting = settings().pages.updateStatus.view
+                  check(waiting.title === "Waiting for the next stable version" && waiting.slot === "check", "got: " + waiting.title)
+                  fake.waitsForStable = false
                   // The version and its copy button are in Settings › About.
                   settings().pages.openSection(qsTr("About"))
               } },
@@ -296,6 +316,9 @@ Item {
                         "installAutomaticallySwitch should not be visible for source build")
                   check(!test.checkButtonRef.visible && named("checkForUpdates") === null,
                         "checkForUpdates should not be visible for source build")
+                  check(named("updateChannel") === null, "a source build has no version to choose")
+                  fake.kind = "package"
+                  check(named("updateChannel") === null, "a package install has no version to choose")
 
                   fake.kind = "selfUpdating"
                   fake.newVersion = "9.9.9"

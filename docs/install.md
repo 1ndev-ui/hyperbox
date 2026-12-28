@@ -6,9 +6,9 @@ Hyperbox runs on Linux (x86_64; aarch64 in beta), on macOS (Apple silicon and In
 
 A nightly build has the newest features and fixes first, and new bugs too: it passed the automatic tests, but nobody tested it by hand. In Hyperbox, open Settings › General › Updates and set **Version** to **Nightly**. Hyperbox downloads the newest nightly build, installs it when you quit, and then updates itself to each new one. Your mail and settings stay.
 
-To go back, set **Version** to **Stable**. Hyperbox keeps your nightly build until the next stable version is newer (`0.1.86` after `0.1.86-nightly.3`), then installs that one.
+To go back, set **Version** to **Stable**. Hyperbox downloads the stable version, also when it is older than your nightly build, and installs it when you quit. Your mail and settings stay. Sometimes a nightly build changes the mail data so that the current stable version cannot open it: the setting then says so, and Hyperbox installs the next stable version when it is out.
 
-The setting is not in a Hyperbox that a package manager updates, and not in 0.1.84 or older. There, download the file for your system from the [nightly release](https://github.com/daedlock/hyperbox/releases/tag/nightly) and install it over your normal Hyperbox.
+The setting is not in a Hyperbox that a package manager updates: nightly builds are only for a Hyperbox that updates itself. It is also not in 0.1.84 or older. There, download the file for your system from the [nightly release](https://github.com/daedlock/hyperbox/releases/tag/nightly) and install it over your normal Hyperbox.
 
 ## One line (Linux and macOS)
 

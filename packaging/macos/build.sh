@@ -85,9 +85,12 @@ fi
 # the feed releases.macos-<arch>.json. The pack ID and the channels name the packages and the
 # updater's folders: never change them.
 packaging/previous-package.sh "$version" "$channel" "$out"
+# The feed tells the app which data this version reads (crates/app/src/updater/choice.rs).
+printf '<!-- data: %s -->\n' "$(cat packaging/data-format)" > "$work/notes.md"
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
   --channel "$channel" --packDir "$app" --mainExe hyperbox \
-  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst --outputDir "$out" \
+  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst \
+  --releaseNotes "$work/notes.md" --outputDir "$out" \
   ${sign_args[@]+"${sign_args[@]}"}
 
 # The finished app (with the updater) comes out of the portable zip; the DMG holds it.

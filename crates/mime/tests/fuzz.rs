@@ -1,8 +1,8 @@
 //! Fuzz-style checks: random, cut and mangled bytes never panic `parse` or `part`. Seeded, so a failure
 //! repeats.
 
-use hyperbox_core::contract::model::AccountId;
-use hyperbox_mime::{parse, part};
+use hyperbox_core::contract::model::{AccountId, MessageBody};
+use hyperbox_mime::{parse, part, verification_code};
 
 /// xorshift64*: small, seeded, good enough to pick bytes.
 struct Rng(u64);
@@ -165,4 +165,73 @@ fn deep_nesting() {
     quotes.push_str(&"<blockquote>".repeat(depth));
     quotes.push_str("hidden");
     check(quotes.as_bytes());
+}
+
+/// Pieces of sign-in mail in a random order, cut at a random byte.
+#[test]
+fn a_verification_code_search_never_panics() {
+    const PIECES: &[&str] = &[
+        "<",
+        ">",
+        "</",
+        "<!--",
+        "-->",
+        "<div style=\"display:none",
+        "\">",
+        "<td>",
+        "<style",
+        "&#",
+        "&#x110000;",
+        "&eacute;",
+        "&",
+        ";",
+        " ",
+        "\n",
+        "-",
+        "G-",
+        ":",
+        ".",
+        "1",
+        "482913",
+        "482 913",
+        "AB12-CD34",
+        "٤٨",
+        "４",
+        "验证码",
+        "是",
+        "é",
+        "e\u{301}",
+        "\u{202A}",
+        "İ",
+        "🙂",
+        "your code is",
+        "verification code",
+        "is your code",
+        "Re:",
+        "OTP",
+        "%",
+        "checkout",
+        "expires in 10 minutes",
+        "©",
+    ];
+    let mut rng = Rng(0x5eed_0004);
+    for _ in 0..4_000 {
+        let mut mail = String::from("Your verification code ");
+        for _ in 0..rng.below(24) {
+            mail.push_str(PIECES[rng.below(PIECES.len())]);
+        }
+        let cut = rng.below(mail.len());
+        let subject: String = mail.chars().take(cut).collect();
+        for (text, html) in [(Some(mail.clone()), None), (None, Some(mail.clone()))] {
+            let body = MessageBody {
+                text,
+                html,
+                missing: false,
+            };
+            if let Some(code) = verification_code(&subject, &body) {
+                assert!((4..=11).contains(&code.len()), "{code}");
+                assert!(code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+            }
+        }
+    }
 }

@@ -49,7 +49,7 @@ enum Dropped {
     Local {
         key: String,
         state: Value,
-        original: Option<hyperbox_sync::DiscardedEditor>,
+        original: Option<Box<hyperbox_sync::DiscardedEditor>>,
     },
     Server(MessageId, Vec<FolderId>),
 }
@@ -133,7 +133,7 @@ async fn drop_local(s: &Service, key: String) -> Result<Dropped> {
     Ok(Dropped::Local {
         key,
         state,
-        original,
+        original: original.map(Box::new),
     })
 }
 
@@ -176,7 +176,9 @@ async fn restore_one(s: &Service, dropped: &Dropped) -> Result<()> {
             // Over the discard's own revision.
             let revision = state["revision"].as_i64().unwrap_or(1) as i32 + 2;
             let draft = prepare(s, key.clone(), revision, state.clone()).await?;
-            s.engine.save_editor(draft, original.clone()).await?;
+            s.engine
+                .save_editor(draft, original.as_deref().cloned())
+                .await?;
             // An older revision is left out with no error.
             match s.engine.editor(key.clone(), None).await? {
                 Some(_) => Ok(()),

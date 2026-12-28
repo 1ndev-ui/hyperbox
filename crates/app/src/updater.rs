@@ -23,7 +23,9 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use hyperbox_core::profile;
-use velopack::locator::{LocationContext, auto_locate_app_manifest};
+use velopack::locator::{
+    LocationContext, VelopackLocator, VelopackLocatorConfig, auto_locate_app_manifest,
+};
 use velopack::sources::{FileSource, GithubSource, HttpSource, NoneSource, UpdateSource};
 use velopack::{HttpOptions, UpdateInfo, UpdateManager, VelopackApp, VelopackAsset};
 
@@ -47,6 +49,8 @@ struct App {
     /// Installs packages; it has no feed.
     installer: UpdateManager,
     packages: PathBuf,
+    /// Where the packages are, when that is not Velopack's own folder (`Platform::update_place`).
+    locator: Option<VelopackLocatorConfig>,
     feed_override: Option<String>,
 }
 /// Set in a release that updates itself.
@@ -106,15 +110,21 @@ pub fn metered() -> bool {
 /// A second start only hands its launch to the Hyperbox that runs. It installs nothing and
 /// deletes no package: an install would end that Hyperbox, and its package waits for its quit.
 pub fn startup() {
-    let Ok(installer) = UpdateManager::new(NoneSource {}, None, None) else {
+    let Ok(found) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
         return;
     };
-    let Ok(locator) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
+    let shared = found.get_packages_dir();
+    let locator = own_place(&found);
+    let Ok(installer) = UpdateManager::new(NoneSource {}, None, locator.clone()) else {
         return;
     };
     let app = App {
         installer,
-        packages: locator.get_packages_dir(),
+        packages: match &locator {
+            Some(own) => own.PackagesDir.clone(),
+            None => shared.clone(),
+        },
+        locator: locator.clone(),
         feed_override: std::env::var(FEED_OVERRIDE)
             .ok()
             .filter(|feed| !feed.is_empty()),
@@ -129,9 +139,28 @@ pub fn startup() {
     #[cfg(windows)]
     let velopack =
         velopack.on_before_uninstall_fast_callback(|_| crate::platform::current().uninstall());
-    let mut velopack = velopack;
+    let mut velopack = match locator {
+        Some(own) => velopack.set_locator(own),
+        None => velopack,
+    };
     velopack.run();
+    if app.locator.is_some() {
+        crate::platform::current().clean_shared_updates(&shared);
+    }
     let _ = APP.set(app);
+}
+
+fn own_place(found: &VelopackLocator) -> Option<VelopackLocatorConfig> {
+    let place = crate::platform::current().update_place()?;
+    let program = found.get_current_bin_dir();
+    Some(VelopackLocatorConfig {
+        RootAppDir: place.app,
+        UpdateExePath: found.get_update_path(),
+        PackagesDir: place.packages,
+        ManifestPath: program.join("sq.version"),
+        CurrentBinaryDir: program,
+        IsPortable: found.get_is_portable(),
+    })
 }
 
 /// Velopack started this process for one step of an install or an uninstall.
@@ -167,6 +196,10 @@ fn attempts_file() -> PathBuf {
 
 /// Counts an install of `package` and says whether it may run.
 fn counted(app: &App, package: &VelopackAsset, asked: bool) -> bool {
+    if !crate::platform::current().update_fits(&app.packages.join(&package.FileName)) {
+        log::warn!("no space to install Hyperbox {}", package.Version);
+        return false;
+    }
     let running = hyperbox_core::version();
     match attempts::count(&attempts_file(), running, &package.Version, asked) {
         Step::Install => true,
@@ -228,7 +261,7 @@ fn manager(
     } else {
         Box::new(FileSource::new(address))
     };
-    UpdateManager::new_boxed(source, None, None).map_err(|e| e.to_string())
+    UpdateManager::new_boxed(source, None, app.locator.clone()).map_err(|e| e.to_string())
 }
 
 fn read_feed(app: &App, feed: Feed) -> Result<Releases, String> {
@@ -240,10 +273,11 @@ fn read_feed(app: &App, feed: Feed) -> Result<Releases, String> {
 
 /// The stable releases through GitHub's list of releases, for when the last one has no feed of
 /// this system. Velopack sets no time limit for it.
-fn read_release_list() -> Result<Releases, String> {
+fn read_release_list(app: &App) -> Result<Releases, String> {
     let (answer, answers) = mpsc::channel();
+    let locator = app.locator.clone();
     std::thread::spawn(move || {
-        let assets = UpdateManager::new(GithubSource::new(REPO, None, false), None, None)
+        let assets = UpdateManager::new(GithubSource::new(REPO, None, false), None, locator)
             .and_then(|manager| manager.get_release_feed())
             .map_err(|e| e.to_string());
         let _ = answer.send(assets);
@@ -274,7 +308,7 @@ pub fn check() -> Result<Checked, String> {
         let releases = match read_feed(app, Feed::Stable) {
             Err(e) if app.feed_override.is_none() => {
                 log::info!("the last release has no feed ({e}); reading the list of releases");
-                read_release_list()?
+                read_release_list(app)?
             }
             releases => releases?,
         };

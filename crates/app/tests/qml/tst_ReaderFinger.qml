@@ -5,9 +5,9 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A finger on the text of a message, on the demo engine with its real
-// mail pages: it scrolls the reader and selects nothing, and two taps still select a word. A drag with the
-// mouse still selects. On a link, a tap that shakes a little opens it, and a finger that moves along it
-// does not.
+// mail pages: it scrolls the reader and selects nothing. Two taps still select a word, and a second tap
+// that moves selects more words and lines. A drag with the mouse still selects. On a link, a tap that
+// shakes a little opens it, and a finger that moves along it does not.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -41,6 +41,20 @@ Item {
     TestEvent { id: events }
     function press() { events.touchEvent(shell).press(1, shell, at.x, at.y).commit() }
     function lift() { events.touchEvent(shell).release(1, shell, at.x, at.y).commit() }
+    // Two taps on the first line, `along` it, and 25 moves before the finger goes up.
+    function tapAndDrag(along, dx, dy) {
+        test.at = text()
+        test.at.x += along
+        press()
+        lift()
+        press()
+        for (let i = 0; i < 25; i++) {
+            test.at.x += dx
+            test.at.y += dy
+            events.touchEvent(shell).move(1, shell, test.at.x, test.at.y).commit()
+        }
+        lift()
+    }
     // Slow at first: the text is under the finger before the reader takes it.
     Timer {
         id: finger
@@ -104,6 +118,15 @@ Item {
                   for (let i = 0; i < 2; i++) { press(); lift() }
                   check(/^\S+$/.test(page().selection()), "two taps select a word, got " + JSON.stringify(page().selection()))
                   page().clearSelection()
+                  // Not where the taps were: that would be a third tap.
+                  tapAndDrag(60, 8, 0)
+                  check(/\S \S/.test(page().selection()), "two taps and a drag select more words, got " + JSON.stringify(page().selection()))
+                  page().clearSelection()
+                  const y = flickable.contentY
+                  tapAndDrag(120, 0, 4)
+                  check(page().selection().includes("\n"), "and more lines, got " + JSON.stringify(page().selection()))
+                  check(flickable.contentY === y && !page().selecting, "the reader does not take the finger, got " + (flickable.contentY - y) + " and " + page().selecting)
+                  page().clearSelection()
                   const from = text()
                   events.mousePress(shell, from.x, from.y, Qt.LeftButton, Qt.NoModifier, -1)
                   for (let x = 10; x <= 80; x += 10) events.mouseMove(shell, from.x + x, from.y, -1, Qt.LeftButton, Qt.NoModifier)
@@ -116,6 +139,17 @@ Item {
                   // Not where the tap was: that would be a double tap.
                   along(60, 60)
                   check(opened === 1 && link.page.selection() === "", "a finger that moves along a link does nothing, got " + opened + " and " + JSON.stringify(link.page.selection()))
+                  const at = link.page.probe("The whole plan"), touch = events.touchEvent(link.page)
+                  touch.press(1, link.page, at.x + 10, at.y + 8).commit()
+                  touch.release(1, link.page, at.x + 10, at.y + 8).commit()
+                  touch.press(1, link.page, at.x + 10, at.y + 8).commit()
+                  touch.move(1, link.page, at.x + 70, at.y + 8).commit()
+              } },
+            // Qt Quick gives a move to the page with the next frame.
+            { what: "a second tap that moves on a link selects", until: () => link.page.selecting, then: () => {
+                  link.visible = false
+                  check(!link.page.selecting, "that ends when the page goes away under the finger")
+                  events.touchEvent(shell).release(1, shell, 0, 0).commit()
               } },
         ]
     }

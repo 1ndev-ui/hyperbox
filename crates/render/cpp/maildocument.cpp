@@ -1148,6 +1148,7 @@ void MailDocument::mousePressEvent(QMouseEvent* event)
         && (event->position() - m_doubleClickPoint).manhattanLength() < QGuiApplication::styleHints()->mouseDoubleClickDistance();
     m_sinceDoubleClick.invalidate();
     if (triple && m_pressed.run >= 0) {
+        holdFinger(event);
         m_unit = Unit::Paragraph;
         std::tie(m_anchorFrom, m_anchorTo) = unitAround(m_pressed, m_unit);
         setSelection(m_anchorFrom, m_anchorTo);
@@ -1185,6 +1186,7 @@ void MailDocument::mouseDoubleClickEvent(QMouseEvent* event)
     m_pressed = hitText(toPage(event->position()));
     m_dragging = m_fingerMoved = false;
     if (m_pressed.run >= 0) {
+        holdFinger(event);
         m_unit = Unit::Word;
         std::tie(m_anchorFrom, m_anchorTo) = unitAround(m_pressed, m_unit);
         setSelection(m_anchorFrom, m_anchorTo);
@@ -1196,8 +1198,8 @@ void MailDocument::mouseMoveEvent(QMouseEvent* event)
 {
     if (!m_document || !(event->buttons() & Qt::LeftButton)) return;
     // A finger scrolls what the page is in, which takes it over only after some pixels: it selects
-    // nothing, and once it moved it is no tap.
-    if (event->device()->type() == QInputDevice::DeviceType::TouchScreen) {
+    // nothing, and once it moved it is no tap. After two or three taps it selects, as the mouse does.
+    if (m_unit == Unit::Letter && event->device()->type() == QInputDevice::DeviceType::TouchScreen) {
         if ((event->position() - m_pressPoint).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance()) m_fingerMoved = true;
         return;
     }
@@ -1208,8 +1210,22 @@ void MailDocument::mouseMoveEvent(QMouseEvent* event)
     event->accept();
 }
 
+// The page keeps a finger that selects, or the reader takes it as soon as it moves up or down.
+void MailDocument::holdFinger(const QMouseEvent* event)
+{
+    setKeepMouseGrab(event->device()->type() == QInputDevice::DeviceType::TouchScreen);
+}
+
+// Something else took the pointer: no release comes.
+void MailDocument::mouseUngrabEvent()
+{
+    setKeepMouseGrab(false);
+    setDragging(false);
+}
+
 void MailDocument::mouseReleaseEvent(QMouseEvent* event)
 {
+    setKeepMouseGrab(false);
     if (!m_document || event->button() != Qt::LeftButton) return;
     // A drag selects; it is not a click on what is under the pointer at the end. Neither is a
     // double or a triple click, nor Shift and a click.

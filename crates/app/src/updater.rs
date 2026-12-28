@@ -27,6 +27,7 @@ use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::{FileSource, GithubSource, HttpSource, NoneSource, UpdateSource};
 use velopack::{HttpOptions, UpdateInfo, UpdateManager, VelopackApp, VelopackAsset};
 
+use crate::service::{Mode, schemas};
 use attempts::Step;
 use choice::{Choice, Feed, Format, Releases, Running};
 
@@ -101,6 +102,9 @@ pub fn metered() -> bool {
 /// hooks (they exit the process), and applies an update that the last run downloaded but did
 /// not apply (the app then starts again in its new version). Not called for a package install
 /// or a build with `HYPERBOX_DISABLE_AUTOUPDATE=1` (`install.rs`).
+///
+/// A second start only hands its launch to the Hyperbox that runs. It installs nothing and
+/// deletes no package: an install would end that Hyperbox, and its package waits for its quit.
 pub fn startup() {
     let Ok(installer) = UpdateManager::new(NoneSource {}, None, None) else {
         return;
@@ -116,6 +120,10 @@ pub fn startup() {
             .filter(|feed| !feed.is_empty()),
     };
     follow_nightly(hyperbox_core::is_nightly(hyperbox_core::version()));
+    if !is_hook() && in_use() {
+        let _ = APP.set(app);
+        return;
+    }
     let velopack = VelopackApp::build().set_auto_apply_on_startup(installs_at_start(&app));
     // Velopack has the hook only on Windows, where an uninstall runs it.
     #[cfg(windows)]
@@ -126,13 +134,24 @@ pub fn startup() {
     let _ = APP.set(app);
 }
 
+/// Velopack started this process for one step of an install or an uninstall.
+fn is_hook() -> bool {
+    std::env::args()
+        .nth(1)
+        .is_some_and(|arg| arg.starts_with("--veloapp-"))
+}
+
+fn in_use() -> bool {
+    match Mode::real(profile::home()) {
+        Mode::Real { data, .. } => crate::instance::is_running(&data),
+        Mode::Demo => false,
+    }
+}
+
 /// Whether a package that the last run downloaded installs now. Velopack does not install one
 /// just after an install, nor in a hook: those starts are not counted.
 fn installs_at_start(app: &App) -> bool {
-    let hook = std::env::args()
-        .nth(1)
-        .is_some_and(|arg| arg.starts_with("--veloapp-"));
-    if hook || std::env::var_os("VELOPACK_RESTART").is_some() {
+    if is_hook() || std::env::var_os("VELOPACK_RESTART").is_some() {
         return true;
     }
     attempts::clear(&attempts_file(), hyperbox_core::version());
@@ -238,9 +257,15 @@ fn read_release_list() -> Result<Releases, String> {
 /// What to install next, for the feed that the person follows.
 pub fn check() -> Result<Checked, String> {
     let app = APP.get().ok_or("no updater")?;
+    let data = Format::of_this_build();
+    let disk = match Mode::real(profile::home()) {
+        Mode::Real { data: folder, .. } => data.with_disk(schemas(&folder)),
+        Mode::Demo => data,
+    };
     let running = Running {
         version: app.installer.get_current_version(),
-        data: Format::of_this_build(),
+        data,
+        disk,
         package: packages::newest(&app.packages),
     };
     let choice = if NIGHTLY.load(Ordering::Relaxed) {

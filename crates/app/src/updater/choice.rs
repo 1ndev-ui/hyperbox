@@ -32,6 +32,12 @@ impl Format {
         Self::parse(DATA).expect("packaging/data-format holds three numbers")
     }
 
+    /// This format, or the newer schema that is on disk.
+    pub fn with_disk(self, [store, queue]: [u32; 2]) -> Self {
+        let Self([own_store, own_queue, rest]) = self;
+        Self([own_store.max(store), own_queue.max(queue), rest])
+    }
+
     /// The data that a release reads; `None` when the feed does not say it.
     fn of(asset: &VelopackAsset) -> Option<Self> {
         let marked = asset
@@ -122,7 +128,11 @@ pub enum Choice {
 /// This build and what it has on disk.
 pub struct Running {
     pub version: Version,
+    /// The data this build reads. A newer version must read it too.
     pub data: Format,
+    /// The data on disk: newer than `data` when an older build replaced a newer one. A step back
+    /// must read it. It never stops a step forward, which is the way out of that state.
+    pub disk: Format,
     /// The newest full package in the updater's folder: the base of a delta.
     pub package: Option<(Version, VelopackAsset)>,
 }
@@ -140,7 +150,7 @@ impl Running {
         if *version == self.version || self.version.pre.is_empty() {
             return Choice::Newest;
         }
-        if !Format::of(asset).is_some_and(|format| format.reads(self.data)) {
+        if !Format::of(asset).is_some_and(|format| format.reads(self.disk)) {
             return Choice::Waits;
         }
         let update = UpdateInfo {
@@ -236,6 +246,7 @@ mod tests {
         Running {
             version: Version::parse(version).unwrap(),
             data: Format([27, 16, 0]),
+            disk: Format([27, 16, 0]),
             package: None,
         }
     }
@@ -301,11 +312,25 @@ mod tests {
     #[test]
     fn the_exception_ends_with_newer_data() {
         let mut nightly = running("0.1.86-nightly.3");
-        nightly.data = Format([28, 16, 0]);
+        (nightly.data, nightly.disk) = (Format([28, 16, 0]), Format([28, 16, 0]));
         assert_eq!(
             told(nightly.stable(&stable(&[full("0.1.84", "")]))),
             "waits"
         );
+    }
+
+    #[test]
+    fn newer_data_on_disk_stops_a_step_back_only() {
+        for schemas in [[28, 16], [27, 17]] {
+            let mut nightly = running("0.1.86-nightly.3");
+            nightly.disk = nightly.data.with_disk(schemas);
+            let next = |version| told(nightly.stable(&stable(&[full(version, "27.16.0")])));
+            assert_eq!(next("0.1.85"), "waits", "{schemas:?}");
+            assert_eq!(next("0.1.86"), "0.1.86 stable", "{schemas:?}");
+        }
+        // Older data, or none yet, changes nothing.
+        let own = Format([27, 16, 0]);
+        assert_eq!(own.with_disk([26, 0]), own);
     }
 
     #[test]

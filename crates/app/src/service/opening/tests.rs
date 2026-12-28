@@ -113,3 +113,18 @@ fn an_unexplained_error_is_other() {
     assert_eq!(failure.problem, Problem::Other);
     assert_eq!(failure.file, dir.path());
 }
+
+#[test]
+fn the_schemas_on_disk_need_no_open_store() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(schemas(dir.path()), [0, 0]);
+    opened_once(dir.path());
+    let own = [
+        hyperbox_store::SCHEMA_VERSION,
+        hyperbox_sync::QUEUE_SCHEMA_VERSION,
+    ];
+    assert_eq!(schemas(dir.path()), own);
+    set_version(&dir.path().join("mail.sqlite"), 99);
+    std::fs::write(dir.path().join("queue.sqlite"), "no database".repeat(200)).unwrap();
+    assert_eq!(schemas(dir.path()), [99, 0]);
+}

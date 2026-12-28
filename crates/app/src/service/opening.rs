@@ -57,6 +57,12 @@ fn databases(folder: &Path) -> [(PathBuf, u32); 2] {
     ]
 }
 
+/// The schema versions of the mail store and the queue on disk; 0 for a file that is missing or
+/// that SQLite cannot read. An app that a newer one replaced can stand on newer data than its own.
+pub fn schemas(folder: &Path) -> [u32; 2] {
+    databases(folder).map(|(path, _)| version(&path).ok().flatten().unwrap_or(0))
+}
+
 /// Why the store in `folder` failed to open with `error`. Call it after every connection of the
 /// failed start is closed.
 pub fn diagnose(folder: &Path, error: &Error) -> OpenFailure {

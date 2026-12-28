@@ -216,10 +216,12 @@ fn var_from_slice<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'
 ///
 /// OpenCode deep-merges config files, so `"mcp": {}` leaves the person's configured MCP servers
 /// active. Every server name found in the person's config files is explicitly turned off with
-/// `{"enabled": false}`. Plugins are disabled (`"plugin": []`) in addition to `--pure`. Runs
-/// without a workspace set `"permission": "ask"` so OpenCode sends `session/request_permission`
-/// for every tool call (which Hyperbox's ACP driver refuses) instead of `"deny"`, which strips
-/// all tools and causes models such as `opencode/big-pickle` to stall without deltas.
+/// `{"enabled": false}`. Plugins are disabled (`"plugin": []`) in addition to `--pure`.
+///
+/// Runs without a workspace set `"permission": "ask"` so OpenCode sends
+/// `session/request_permission` for every tool call (which Hyperbox's ACP driver refuses) instead
+/// of `"deny"`, which strips all tools and causes models such as `opencode/big-pickle` to stall
+/// without deltas. Runs with a workspace set [`web_permission`].
 pub(crate) fn build_config_content<'a>(
     get_var: impl Fn(&str) -> Option<&'a OsStr>,
     workspace: Option<&Path>,
@@ -232,23 +234,43 @@ pub(crate) fn build_config_content<'a>(
     let mut root = Map::new();
     root.insert("plugin".into(), Value::Array(Vec::new()));
     root.insert("mcp".into(), Value::Object(mcp_map));
-    if workspace.is_none() {
-        root.insert("permission".into(), Value::String("ask".into()));
-        // Select a Hyperbox-owned agent with `"permission": "ask"` so per-agent allow rules in
-        // the person's `opencode.json` or `~/.config/opencode/agent(s)/*.md` cannot bypass
-        // `session/request_permission`.
-        root.insert("default_agent".into(), Value::String(ISOLATED_AGENT.into()));
-        root.insert(
-            "agent".into(),
-            json!({
-                ISOLATED_AGENT: {
-                    "mode": "primary",
-                    "permission": "ask",
-                }
-            }),
-        );
-    }
+    let permission = match workspace {
+        Some(_) => web_permission(),
+        None => Value::String("ask".into()),
+    };
+    root.insert("permission".into(), permission.clone());
+    // Select a Hyperbox-owned agent with the same rules so per-agent allow rules in the person's
+    // `opencode.json` or `~/.config/opencode/agent(s)/*.md` cannot bypass them.
+    root.insert("default_agent".into(), Value::String(ISOLATED_AGENT.into()));
+    root.insert(
+        "agent".into(),
+        json!({
+            ISOLATED_AGENT: {
+                "mode": "primary",
+                "permission": permission,
+            }
+        }),
+    );
     Value::Object(root).to_string()
+}
+
+/// The rules of a run with a workspace: web search and fetch ask (Hyperbox's ACP driver answers),
+/// every other tool is denied by OpenCode itself.
+///
+/// A tool with a plain `"deny"` goes from the model's tool list, and OpenCode's free models stall
+/// when the shell or a file tool is not there. The second pattern keeps those tools listed:
+/// OpenCode then refuses each call.
+fn web_permission() -> Value {
+    let listed_but_denied = json!({ "*": "deny", "?*": "deny" });
+    json!({
+        "*": "deny",
+        "bash": listed_but_denied,
+        "read": listed_but_denied,
+        "edit": listed_but_denied,
+        "glob": listed_but_denied,
+        "webfetch": "ask",
+        "websearch": "ask",
+    })
 }
 
 /// Finds every MCP server name declared in the person's OpenCode config files (or an existing
@@ -511,11 +533,31 @@ mod tests {
         let with_ws: Value =
             serde_json::from_str(&build_config_content(get_var, Some(&ws))).expect("valid json");
         assert_eq!(with_ws["plugin"], json!([]));
-        assert!(with_ws.get("permission").is_none());
-        assert!(with_ws.get("default_agent").is_none());
-        assert!(with_ws.get("agent").is_none());
+        assert_eq!(with_ws["default_agent"], json!(ISOLATED_AGENT));
+        assert_eq!(with_ws["permission"], web_permission());
+        assert_eq!(
+            with_ws["agent"][ISOLATED_AGENT],
+            json!({ "mode": "primary", "permission": web_permission() })
+        );
         assert_eq!(with_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
         assert_eq!(with_ws["mcp"]["project_db"], json!({ "enabled": false }));
+    }
+
+    #[test]
+    fn a_workspace_gives_web_search_and_fetch_only() {
+        let rules = web_permission();
+        for (tool, rule) in rules.as_object().unwrap() {
+            let web = ["webfetch", "websearch"].contains(&tool.as_str());
+            match rule {
+                Value::String(action) => assert_eq!(action, if web { "ask" } else { "deny" }),
+                patterns => assert!(
+                    !web && patterns.as_object().unwrap().values().all(|a| a == "deny"),
+                    "{tool}"
+                ),
+            }
+        }
+        // OpenCode uses the last rule that matches: the one for every tool must come first.
+        assert!(rules.to_string().starts_with(r#"{"*":"deny","#), "{rules}");
     }
 
     #[cfg(unix)]

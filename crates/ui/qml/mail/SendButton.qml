@@ -168,7 +168,8 @@ RowLayout {
         menu.x = Qt.binding(() => more.width - menu.width)
         menu.y = Qt.binding(() => -menu.height - 4)
         menu.open()
-        if (keyboard && menu.navigable().length) menu.makeCurrent(menu.navigable()[0])
+        // The keys ask for a time: "Send and archive" above the times sends at once.
+        if (keyboard) menu.makeCurrent(menu.navigable().find(i => menu.itemAt(i).preset))
     }
     function openPicker() {
         pickerLoader.active = true
@@ -293,8 +294,10 @@ RowLayout {
     }
 
     // A popup makes its items when it is made: the menu and the picker wait for their first use.
+    // They are in Send: an empty Loader in the row takes the space between two buttons.
     Loader {
         id: menuLoader
+        parent: send
         active: false
         sourceComponent: Menu {
             objectName: "sendMenu"
@@ -362,6 +365,7 @@ RowLayout {
     }
     Loader {
         id: pickerLoader
+        parent: send
         active: false
         sourceComponent: DateTimePicker {
             objectName: "sendLaterPicker"
@@ -373,6 +377,7 @@ RowLayout {
     }
     Loader {
         id: remindPickerLoader
+        parent: send
         active: false
         sourceComponent: DateTimePicker {
             objectName: "remindPicker"

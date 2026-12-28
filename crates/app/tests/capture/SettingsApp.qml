@@ -16,7 +16,7 @@ import "../qml"
 // new sync window), account+N (the account at index N), privacy+blocked, booking+off,
 // booking+loading, booking+unreachable, booking+paused, booking+calError, general+usage (the
 // usage data group in view, on), general+usageoff (turned off, with its toast), general+usagelist
-// (its list open), general+faces and general+faces_<style> (the sender photos, with a style chosen), appearance+font (the font picker open), appearance+larger and appearance+smaller
+// (its list open), general+read_manual and general+read_5_list (Mark as read: a choice, with its list open), general+faces and general+faces_<style> (the sender photos, with a style chosen), appearance+font (the font picker open), appearance+larger and appearance+smaller
 // (the text size), appearance+missing (a saved font that is not installed), appearance+system (the desktop's font), general+place_menuBar and general+place_dock_open (where Hyperbox shows, macOS: a choice, with its list open); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
 // the second as frames in <dir>/<name>/fNNN-<ms>.png. The motion runs 8 times slower (the
 // offscreen clock runs ahead of the wall clock); <ms> is the time at normal speed.
@@ -150,6 +150,17 @@ Item {
         if (open) Qt.callLater(() => select.openList())
         return true
     }
+    // Mark as read in view: general+read_<open|2|5|10|30|manual>[_list], the row with that choice,
+    // and its list opened.
+    function reading() {
+        if (page !== "general" || !state.startsWith("read_")) return false
+        const [, choice, list] = state.split("_")
+        pages().reading.markRead = choice
+        const select = find(main.contentItem, i => i.objectName === "markReadSelect")
+        Scroll.reveal(select)
+        if (list) Qt.callLater(() => select.openList())
+        return true
+    }
     // The sender photos in view: general+faces (initials) or general+faces_openPeeps, the style's
     // place in the list by its label without spaces.
     function faces() {
@@ -203,7 +214,7 @@ Item {
             { what: "its size", until: () => test.main.width === test.windowWidth && test.main.height === test.windowHeight },
             { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => { test.open(); test.mark = Date.now() } },
             { what: "settled", until: () => test.since(1200), then: () => {
-                if (test.usage() || test.text() || test.place() || test.faces()) return test.mark = Date.now()
+                if (test.usage() || test.text() || test.place() || test.reading() || test.faces()) return test.mark = Date.now()
                 if (test.page !== "switch") return test.shoot()
                 Theme.motionScale = test.slow
                 test.mark = Date.now()

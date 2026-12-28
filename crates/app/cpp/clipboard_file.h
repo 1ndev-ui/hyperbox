@@ -8,8 +8,13 @@
 void hyperbox_app_copy_file(const QString &path, bool image);
 
 // On the GUI thread, returns local file URLs as a JSON array. An image becomes a private PNG
-// snapshot that remains available for asynchronous copying. Plain text returns an empty string.
+// snapshot that remains available for asynchronous copying; a worker writes it, and
+// hyperbox_app_finish_paste waits for that. Plain text returns an empty string.
 QString hyperbox_app_clipboard_attachments();
+
+// Waits until the picture pasted as `path` is written; returns at once for any other file. Call on a
+// worker.
+void hyperbox_app_finish_paste(const QString &path);
 
 // Safe on the draft import worker.
 QString hyperbox_app_file_mime(const QString &path);

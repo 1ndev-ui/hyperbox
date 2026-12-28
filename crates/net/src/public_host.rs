@@ -1,15 +1,19 @@
-//! A remote image comes from a URL in mail: the sender picks it. Without a guard, an allowed
-//! image could make Hyperbox ask a server on this computer or its network (a router page, a
-//! local service, a cloud metadata address), or send the request in plain text. So an image
-//! goes over https only, to a host whose every address is public:
+//! The guard for a URL that Hyperbox did not pick: an image in mail (the sender picks it), or an
+//! image or a page an AI answer names. Without it, such a URL could make Hyperbox ask a server on
+//! this computer or its network (a router page, a local service, a cloud metadata address), or
+//! send the request in plain text. So a request goes over https only, to a host whose every
+//! address is public:
 //! - an `http:` URL is asked over `https:` (most image hosts serve both);
 //! - a literal address that is not public is refused before any request;
 //! - a name is resolved by [`PublicResolver`], which refuses it when any of its addresses is not
 //!   public and gives the connection only the addresses it checked, so a second lookup (DNS
 //!   rebinding) cannot change them;
 //! - each redirect gets the same checks ([`allowed_hop`]).
+//!
+//! [`is_public_page`] is the same question for a page that another program asks for.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use url::{Host, Url};
@@ -78,13 +82,36 @@ pub fn image_url(url: &str) -> Option<Url> {
 /// Whether a request (the first or a redirect) may go to `url`: `https:` only, and a literal
 /// address must be public. A name is checked when it is resolved ([`PublicResolver`]).
 pub fn allowed_hop(url: &Url) -> bool {
-    url.scheme() == "https"
-        && match url.host() {
-            Some(Host::Domain(_)) => true,
-            Some(Host::Ipv4(ip)) => is_public_v4(ip),
-            Some(Host::Ipv6(ip)) => is_public_v6(ip),
-            None => false,
-        }
+    url.scheme() == "https" && literal_is_public(url)
+}
+
+fn literal_is_public(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(_)) => true,
+        Some(Host::Ipv4(ip)) => is_public_v4(ip),
+        Some(Host::Ipv6(ip)) => is_public_v6(ip),
+        None => false,
+    }
+}
+
+/// Whether `url` is a web page (`https:` or `http:`) whose host has only public addresses now.
+/// For a page that another program asks for with its own client: that program looks the name up
+/// again and follows its own redirects, so this is weaker than [`PublicResolver`].
+pub async fn is_public_page(url: &str) -> bool {
+    const LOOKUP: Duration = Duration::from_secs(5);
+    let Ok(url) = Url::parse(url) else {
+        return false;
+    };
+    if !["https", "http"].contains(&url.scheme()) || !literal_is_public(&url) {
+        return false;
+    }
+    let Some(Host::Domain(name)) = url.host() else {
+        return true;
+    };
+    match tokio::time::timeout(LOOKUP, tokio::net::lookup_host((name, 0))).await {
+        Ok(Ok(found)) => vetted(found).is_ok(),
+        _ => false,
+    }
 }
 
 /// The addresses of a name, all public, or an error when there is none or any is not. The
@@ -104,13 +131,13 @@ pub struct NotPublic;
 
 impl std::fmt::Display for NotPublic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the image host is not a public address")
+        f.write_str("the host is not a public address")
     }
 }
 
 impl std::error::Error for NotPublic {}
 
-/// The resolver of the image client: the system's lookup, then [`vetted`]. The client connects
+/// The resolver of a client that asks only public hosts: the system's lookup, then [`vetted`]. The client connects
 /// only to the addresses this returns.
 #[derive(Debug, Default)]
 pub struct PublicResolver;
@@ -266,6 +293,26 @@ mod tests {
         assert!(!hop("http://cdn.example.com/a.png"), "no plain-text hop");
         assert!(!hop("https://10.0.0.1/a.png"));
         assert!(!hop("https://[fd00::1]/a.png"));
+    }
+
+    #[tokio::test]
+    async fn a_page_is_on_the_web_and_not_on_this_network() {
+        // Literal addresses only: a test asks no DNS server. `localhost` is in the hosts file.
+        for page in ["https://93.184.216.34/a", "http://93.184.216.34/a"] {
+            assert!(is_public_page(page).await, "{page}");
+        }
+        for refused in [
+            "http://127.0.0.1:8080/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "https://192.168.1.1/",
+            "http://localhost:8080/",
+            "file:///etc/passwd",
+            "/etc/passwd",
+            "",
+        ] {
+            assert!(!is_public_page(refused).await, "{refused}");
+        }
     }
 
     #[test]

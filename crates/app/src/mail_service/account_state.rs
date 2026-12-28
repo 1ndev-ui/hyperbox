@@ -27,10 +27,11 @@ pub(super) fn accounts_text(s: &Service) -> String {
 }
 
 /// `provider`: the profile (`google`, `microsoft`, `fastmail`, `icloud`, `yahoo`, `proton`,
-/// `generic`);
-/// `providerName` names a Microsoft one ("Outlook" or "Microsoft 365"), else it is empty.
-/// `signIn`: the OAuth issuer of the mail grant (`google`, `microsoft`), else `password`; a
-/// password Account names its servers in `server`. `mailHost` and `sendHost`: the IMAP and
+/// `generic`); `providerName` names a Microsoft one ("Outlook" or "Microsoft 365"), else it is
+/// empty.
+/// `signIn`: the OAuth issuer of the mail grant (`google`, `microsoft`, `fastmail`), else
+/// `password`; a password Account names its servers in `server`.
+/// `mailHost` and `sendHost`: the IMAP and
 /// SMTP hosts, Graph's host for an Account on Graph, the session's host twice for an Account on
 /// JMAP (empty for the Gmail API), `mailPort` and
 /// `sendPort` their ports (0 for none);
@@ -98,6 +99,7 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
         },
         "signIn": sign_in,
         "server": server,
+        "jmap": jmap.is_some(),
         "mailHost": hosts.0,
         "sendHost": hosts.1,
         "mailPort": ports.0,
@@ -175,6 +177,22 @@ pub(crate) fn body_failure(error: &Error, now: i64) -> (&'static str, f64) {
     }
 }
 
+/// Why a request of the Account `name` failed, in the words of its state (`account_state`), for the
+/// banner while the state says nothing yet.
+pub(crate) fn request_failure(name: &str, error: &Error) -> String {
+    match error {
+        Error::Offline(_) => "Offline. Changes will sync when you reconnect.".to_owned(),
+        Error::Server {
+            retry_after: Some(_),
+            ..
+        } => format!("{name} asked Hyperbox to wait."),
+        Error::Server { .. } => format!("{name} is busy."),
+        Error::Auth(_) => format!("Sign in to {name} again."),
+        Error::Blocked { reason, .. } => reason.to_string(),
+        _ => format!("{name} could not sync."),
+    }
+}
+
 /// The footer status and `accountStatesJson` for the Accounts' states now. `since` keeps the
 /// time each state began; `now` is the time of this report.
 pub(super) fn state_texts(s: &Service, since: &mut Since, now: i64) -> (&'static str, String) {
@@ -247,6 +265,7 @@ fn account_state(
 ) -> Value {
     let name = &account.name;
     let imap_off = imap_may_be_off(account);
+    let app_password = account.mail.credential == CredentialRef::Password;
     let consent = blocked
         .values()
         .any(|(reason, _)| *reason == Blocked::AdminConsent);
@@ -297,7 +316,7 @@ fn account_state(
                 ProfileId::Microsoft if imap_off => {
                     format!("{name} stopped syncing. IMAP may be off in Outlook settings.")
                 }
-                ProfileId::Fastmail => {
+                ProfileId::Fastmail if app_password => {
                     format!("{name} stopped syncing. Your plan may not allow mail apps.")
                 }
                 _ => format!("Sign in to {name} again."),
@@ -309,9 +328,7 @@ fn account_state(
     };
     let fix = match (kind, account.profile) {
         ("signIn", ProfileId::Microsoft) if imap_off => "outlookImap",
-        ("signIn", ProfileId::Fastmail) if account.mail.credential == CredentialRef::Password => {
-            "fastmailPlan"
-        }
+        ("signIn", ProfileId::Fastmail) if app_password => "fastmailPlan",
         ("blocked", _) if consent => "adminConsent",
         ("blocked", _) if bridge => "bridgeCert",
         _ => "",
@@ -456,6 +473,8 @@ mod tests {
             ..generic.clone()
         };
         assert_eq!(account_info(&jmap)["archivePicker"], true);
+        assert_eq!(account_info(&jmap)["jmap"], true);
+        assert_eq!(account_info(&generic)["jmap"], false);
         let graph = Account {
             mail: hyperbox_core::contract::model::ServiceConfig::new(
                 MailBackend::Graph,
@@ -575,6 +594,25 @@ mod tests {
         assert_eq!(
             refused["reason"],
             "Fastmail stopped syncing. Your plan may not allow mail apps."
+        );
+        // A Fastmail sign-in in the browser works on each plan: only its grant ended.
+        let signed_out = account_state(
+            &Account {
+                mail: hyperbox_core::contract::model::ServiceConfig::new(
+                    MailBackend::Jmap {
+                        session: hyperbox_backends::JMAP_SESSION.into(),
+                    },
+                    gmail().mail.credential,
+                ),
+                ..fastmail.clone()
+            },
+            Some(&AccountState::SignInNeeded),
+            &HashMap::new(),
+            0,
+        );
+        assert_eq!(
+            (&signed_out["reason"], &signed_out["fix"]),
+            (&json!("Sign in to Fastmail again."), &json!(""))
         );
         let gmail_refused = account_state(
             &gmail(),

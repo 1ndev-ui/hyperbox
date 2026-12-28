@@ -716,6 +716,55 @@ async fn graph_answer_to_one_occurrence_goes_to_its_instance() {
     run.stop().await;
 }
 
+/// Graph takes an answer and its reply is lost: the replay finds the answer on the event and
+/// sends nothing, so the organizer gets one mail. Another answer after it goes out.
+#[tokio::test]
+async fn graph_answer_cut_after_request_tells_the_organizer_once() {
+    let f = writing().await;
+    let start = tomorrow();
+    let mut invite = invitation("inv", "Invite", &at(start), &at(start + HOUR_MS));
+    invite["attendees"] = json!([{
+        "emailAddress": { "name": "Lina", "address": hyperbox_conformance::graph::ORGANIZER },
+        "type": "required", "status": { "response": "none" }
+    }]);
+    f.fake.put(MAIN, invite);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    let ways = [
+        (E1, Rsvp::Yes, "accept"),
+        (E2, Rsvp::Maybe, "tentativelyAccept"),
+        (KEEP, Rsvp::No, "decline"),
+    ];
+    for (request, answer, way) in ways {
+        let action = EventAction {
+            request: request.into(),
+            calendar: MAIN.into(),
+            uid: "inv".into(),
+            etag: row(&run, "inv").unwrap().details.etag.clone(),
+            series: None,
+            scope: Scope::This,
+            change: Change::Answer(answer),
+        };
+        let local = LocalChange::Series {
+            uid: "inv",
+            series: None,
+            following: None,
+            answer: Some(answer),
+        };
+        run.store()
+            .queue_calendar_action(calendar(&run), &action, local)
+            .unwrap();
+        f.fake.state().lose_answers = 1;
+        sent_now(&run);
+        let (ends, raised) = outcomes(&mut run, 1).await;
+        assert!(is_sent(&ends[0]) && !raised, "{ends:?}");
+        let sent: Vec<String> = writes(&f.fake).into_iter().map(|s| s.path).collect();
+        let sent = sent.iter().filter(|path| path.ends_with(way)).count();
+        assert_eq!(sent, 1, "{way}: the organizer gets one mail");
+    }
+    run.stop().await;
+}
+
 /// [`put_series`] as an invitation from Sam: the account is a guest that has not answered.
 fn invite_series(f: &GraphFixture, start: i64) {
     put_series(f, start);

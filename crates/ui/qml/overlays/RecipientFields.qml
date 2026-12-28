@@ -113,6 +113,7 @@ ColumnLayout {
             Layout.leftMargin: !fields.inline && row.indices.length ? -8 : 0
             spacing: 6
             TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: input.forceActiveFocus(Qt.MouseFocusReason)
             }
             Repeater {

@@ -14,18 +14,34 @@ Every file that people download names its version (owner, 2026-12-05), so a down
 
 It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
 
+## Stable and nightly
+
+| | Stable | Nightly |
+| --- | --- | --- |
+| When | About once a week, by hand | Each night when `main` has a new commit, and by hand at any time |
+| Version | `X.Y.Z` | `X.Y.Z-nightly.N`: newer than the last stable release, older than `X.Y.Z` |
+| Commit | The newest nightly's | The newest on `main` |
+| Checks | The full checks (docs/ci.md), in that nightly's run | The full checks, in the same run |
+| Release | Its own, with notes | The one pre-release [`nightly`](https://github.com/daedlock/hyperbox/releases/tag/nightly): each build replaces its files |
+| Also in | AUR, Homebrew, Scoop, winget, Discord | Nowhere else |
+
+A build follows its own kind: a version with `-nightly.` reads only the nightly feed, and a stable release never sees a nightly. There is no setting. To try the nightly builds, a person installs one over the normal app: the same app ID, mail and settings. To go back, they install the next stable release by hand, once it is newer than their nightly (an older app can fail to open a store that a newer one changed).
+
+`packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both.
+
 ## Updates (Velopack)
 
 The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's API for the latest releases and reads `releases.linux-<arch>.json` from them (`crates/app/src/updater.rs`). Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
 
 - Before it packs, the build downloads the last published release's full package (`vpk download github`), so `vpk pack` also makes a delta package from it. The first release has no delta.
 - `prepare` makes the release as a draft; each build job uploads its architecture's AppImage, update packages, feed and AUR tarball to it; `publish` adds `SHA256SUMS` and `install.sh` and makes it public. Installed AppImages see the new version only then, with every file in place. The last release's full package (downloaded for the delta) stays out.
-- A pre-release is not in the feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
+- A nightly build reads its feed from the download folder of the release `nightly`, a plain HTTP feed. Its files go up in an order that is always safe to read: the packages, then the feeds. The update packages of the build before stay until the next nightly, for an app that read the old feed a moment ago.
+- A pre-release is not in the stable feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
 - The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
 
 ### AppImage managers
 
-The AppImage also tells other tools where its updates are. Its runtime holds the update information `gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-<arch>.AppImage.zsync` (`packaging/appimage/update-info.py` writes it before `vpk pack`), and its desktop file has the `X-AppImage-*` keys (`build.sh`). `smoke.sh` checks both. AppImageUpdate and managers such as AppManager read them.
+The AppImage also tells other tools where its updates are. Its runtime holds the update information `gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-<arch>.AppImage.zsync` (`packaging/appimage/update-info.py` writes it before `vpk pack`; a nightly has `nightly` in the place of `latest`), and its desktop file has the `X-AppImage-*` keys (`build.sh`). `smoke.sh` checks both. AppImageUpdate and managers such as AppManager read them.
 
 Velopack does not use any of this, and the two do not meet: each puts a whole AppImage at the same path, the update package holds the same bytes as the AppImage, and Velopack installs only a version newer than the one that runs. Installed tools look for the name pattern, so keep the AppImage's name.
 
@@ -134,15 +150,19 @@ The version lives in the git tags, not in `Cargo.toml`: its `[workspace.package]
 ## Make the release
 
 1. Open Actions → **Release** → **Run workflow**, on `main`.
-2. Choose `bump` (`patch`, `minor` or `major`), or write the exact `version` (for example `0.2.0`; it wins over `bump`). Leave `dry_run` off. Run it.
+2. Leave `channel` on `stable` and `from` empty: the release builds the commit of the newest nightly, which passed the full checks and which people ran. `from` takes another nightly (`0.1.86-nightly.3`), or `main` for the newest commit; the full checks then run in the release, and a red one stops it.
+3. Choose `bump` (`patch`, `minor` or `major`), or write the exact `version` (for example `0.2.0`; it wins over `bump`). Leave `dry_run` off. Run it.
 
 The run does the rest:
 
 | Job | What it does |
 | --- | --- |
-| `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
+| `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the nightly's commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
 | `build (x86_64)` (and `build (aarch64)` when it is on) | Build that commit (see above) with `HYPERBOX_VERSION=X.Y.Z`, and upload the files to the draft. |
+| `checks` | The full checks, when no nightly tested the commit. |
 | `publish` | Adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
+
+**A nightly now:** run it with `channel` = `nightly`. When the newest commit already has a nightly, the run stops after `prepare`. The run at night starts by itself (the cron line asks for 02:30 UTC; GitHub often starts it hours later).
 
 **Dry run:** run it with `dry_run` on, from any branch. `prepare` computes the version but makes no tag and no release, and the builds use no secrets. The files are the run's artifacts: download them to test an AppImage or the AUR package.
 
@@ -321,9 +341,9 @@ The Windows release builds on Linux (docs/adr/0028); no Windows machine is neces
 
 **ARM64 (beta).** The same scripts with Qt's `msvc2022_arm64` build (`~/qt-win-arm64`) and Rust's `aarch64-pc-windows-msvc`. Qt for ARM64 ships no `d3dcompiler_47.dll` (Windows has it) and no software OpenGL. ring compiles its ARM64 code with plain clang, not clang-cl, and plain clang reads cargo-xwin's `/imsvc <dir>` as a file: the ARM64 `env.sh` puts a `clang` first on PATH that passes `-isystem <dir>` instead (`cross-setup.sh`). It is a beta because no one has run it on an ARM device yet: every file is ARM64 and the package names `win-arm64` (checked with `llvm-readobj`), but there is no ARM Windows machine or VM to start it on.
 
-**Usage data from test runs**: a build with a pre-release version (`0.0.1-dev`, `0.0.4-windows.1`) marks its events `internal` by itself (docs/adr/0026). The test PC or VM also sets `setx HYPERBOX_ANALYTICS_INTERNAL 1` once (it applies to programs started after it), so a test of a real release Setup.exe there is internal too.
+**Usage data from test runs**: a build with a pre-release version (`0.0.1-dev`, `0.0.4-windows.1`) marks its events `internal` by itself (docs/adr/0026); a nightly build does not, because people install it. The test PC or VM also sets `setx HYPERBOX_ANALYTICS_INTERNAL 1` once (it applies to programs started after it), so a test of a real release Setup.exe there is internal too.
 
-**Signing**: the `release` environment holds the certificate as `WINDOWS_CERTIFICATE_PFX` (a base64 PKCS #12) and `WINDOWS_CERTIFICATE_PASSWORD`; vpk signs every file and `Setup.exe` with it (`packaging/windows/sign.sh`, osslsigncode, with a timestamp). Without them the release is unsigned and the job warns. Now it is Hyperbox's self-signed certificate (2026-12-16; the key is also on agent-env in `/root/.config/hyperbox-signing`): every file carries a signature, but no PC trusts its root, so SmartScreen still warns before the first start ("Windows protected your PC", More info, Run anyway). A trusted certificate (SignPath Foundation, or Certum's open-source certificate) replaces the two secrets.
+**Signing**: the `release` environment holds the certificate as `WINDOWS_CERTIFICATE_PFX` (a base64 PKCS #12) and `WINDOWS_CERTIFICATE_PASSWORD`; vpk signs our programs, `Setup.exe` and each DLL that has no signature with it (`packaging/windows/sign.sh`, osslsigncode, with a timestamp). The DLLs of Qt and Microsoft keep the signatures they come with: every PC trusts those, and Microsoft Defender scans a DLL that has ours instead in full at the first start. Without them the release is unsigned and the job warns. Now it is Hyperbox's self-signed certificate (2026-12-16; the key is also on agent-env in `/root/.config/hyperbox-signing`): every file carries a signature, but no PC trusts the root of ours, so SmartScreen still warns before the first start ("Windows protected your PC", More info, Run anyway). A trusted certificate (SignPath Foundation, or Certum's open-source certificate) replaces the two secrets.
 
 **The oldest Windows**: Windows 10 1903 (64-bit), for the system's ICU; ARM64: Windows 11.
 

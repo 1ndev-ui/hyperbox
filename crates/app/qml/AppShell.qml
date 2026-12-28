@@ -44,6 +44,11 @@ AppFrame {
     property bool matchHtmlMail: true
     // Settings › Compose › Default reply: R and the main reply buttons reply to all.
     property bool defaultReplyAll: false
+    // Settings › General › Mark as read: open | seconds | manual.
+    property string markRead: "open"
+    // How long a thread shows before it is marked read (ms); -1: only the person marks it. "open"
+    // waits longer than one key repeat, so the threads a held arrow key passes stay unread.
+    readonly property int readDelay: markRead === "manual" ? -1 : Number(markRead) * 1000 || 100
     // Settings › Advanced › Text editor (Main's `advancedSettings`), for the composers.
     property QtObject editorSettings: null
     signal editorSettingsRequested()
@@ -72,8 +77,9 @@ AppFrame {
     property Item appRail: null
     // The rail shows beside the shell, except on a narrow window's list and thread pages (S10).
     readonly property bool railShown: !compact || page === 0
-    // The rail's sidebar button: "Collapse sidebar" while the panel shows.
-    readonly property bool panelShown: docked ? sidebarExpanded : overlay.visible
+    // The rail's sidebar button: "Collapse sidebar" while the panel shows. In a narrow window the
+    // panel is the first page.
+    readonly property bool panelShown: compact ? page === 0 : docked ? sidebarExpanded : overlay.visible
     property int lastMailPage: 1
     // Settings opened from the rail give the focus back to the rail (Main.qml); from the mail,
     // to where it was.
@@ -368,17 +374,17 @@ AppFrame {
     // The read delay counts from when the thread's content shows: a thread that loads for longer
     // than the delay is read after it shows, not never.
     function readSoon() {
-        if (readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) markRead.restart()
-        else markRead.stop()
+        if (readDelay >= 0 && readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) readTimer.restart()
+        else readTimer.stop()
     }
     Timer {
-        id: markRead
-        interval: 600
-        onTriggered: if (root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
+        id: readTimer
+        interval: Math.max(0, root.readDelay)
+        onTriggered: if (root.readDelay >= 0 && root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
     }
     // The person set the thread's read state: using it does not change that.
     function stopAutoRead(thread) {
-        markRead.stop()
+        readTimer.stop()
         if (thread === currentThread) chosenThread = thread
     }
 
@@ -546,20 +552,23 @@ AppFrame {
     readonly property bool mailKeys: visible && mailContentActive && !overlay.visible && !actions.menusOpen && !globalMenusOpen
         && !compose.sheet.visible && !compose.inlineEditing && !list.search.input.activeFocus
         && !messageStack.senderOpen
-    KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
-    KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
-    KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
-    KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    KeyAction { action: "mail.delete"; enabled: root.mailKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
-    KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
-    KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
-    KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
-    KeyAction { action: "mail.select"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
-    KeyAction { action: "mail.selectDown"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
-    KeyAction { action: "mail.selectUp"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
+    // The keys that act on a thread or move the list's cursor: not on the Mailboxes page of a narrow
+    // window, where neither the list nor a thread shows. The jumps, search and compose work there.
+    readonly property bool listKeys: mailKeys && !(compact && page === 0)
+    KeyAction { action: "view.zoomIn"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
+    KeyAction { action: "view.zoomOut"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
+    KeyAction { action: "view.zoomReset"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
+    KeyAction { action: "mail.archive"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.archive() }
+    KeyAction { action: "mail.delete"; enabled: root.listKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
+    KeyAction { action: "mail.star"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
+    KeyAction { action: "mail.toggleRead"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.markUnread() }
+    KeyAction { action: "mail.move"; enabled: root.listKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
+    KeyAction { action: "mail.select"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
+    KeyAction { action: "mail.selectDown"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
+    KeyAction { action: "mail.selectUp"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
     // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
     // mail's text, and in an editor it selects the text (a page takes no shortcut override).
-    KeyAction { action: "mail.selectAll"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
+    KeyAction { action: "mail.selectAll"; enabled: root.listKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
     // Select all and Select unread of the command palette and the selection menu: the loaded
     // threads, wherever the focus is. The list then takes the focus, so the keys act on the
     // selection.
@@ -580,7 +589,7 @@ AppFrame {
     // Enter opens the cursor's thread; the checks and the bar stay.
     KeyAction {
         action: "mail.open"
-        enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
+        enabled: root.listKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
             root.choose(root.currentThread)
@@ -595,8 +604,8 @@ AppFrame {
         list.currentIndex = to
     }
     KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
-    KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
-    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: root.previous() }
+    KeyAction { action: "workspace.next"; enabled: root.listKeys; onActivated: root.next() }
+    KeyAction { action: "workspace.previous"; enabled: root.listKeys; onActivated: root.previous() }
 
     // A refused action, from the engine: the error toast.
     Connections {
@@ -690,6 +699,7 @@ AppFrame {
         canReplyAllTo: id => root.stackWith(id).messageOf(id)?.can_reply_all === true
         canReplyListTo: id => root.stackWith(id).messageOf(id)?.can_reply_list === true
         workspaceActive: root.mailContentActive
+        threadKeys: !(root.compact && root.page === 0)
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || messageStack.senderOpen
         parent: root
         threadId: root.currentThread
@@ -1173,18 +1183,18 @@ AppFrame {
     // F6 and Shift F6 (sidebar.md "Keys"): the focus moves sidebar → list → reader and round.
     function focusRegion(step) {
         const nav = docked && sidebarExpanded ? sidebar : appRail
-        const regions = (nav ? [nav] : []).concat(list.visible ? [list] : []).concat(pane.visible && currentThread >= 0 ? [pane] : [])
+        const regions = (nav ? [nav] : []).concat(list.visible ? [list] : []).concat(pane.visible && currentThread >= 0 ? [pane] : outboxReader.visible && outboxReader.message ? [outboxReader] : [])
         const here = regions.findIndex(r => inside(Window.activeFocusItem, r))
         const next = regions[(here + step + regions.length) % regions.length]
         if (next === list) list.listView.forceActiveFocus(Qt.TabFocusReason)
-        else if (next === pane) pane.flickable.forceActiveFocus(Qt.TabFocusReason)
+        else if (next === pane || next === outboxReader) next.flickable.forceActiveFocus(Qt.TabFocusReason)
         else next.focusCurrent(Qt.TabFocusReason)
     }
     KeyAction { action: "app.focusNext"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
     KeyAction { action: "app.focusPrevious"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
     function focusPage(reason = Qt.TabFocusReason) {
         if (page === 0 && compact) sidebar.focusDestination(reason)
-        else if (readerPaged) pane.flickable.forceActiveFocus(reason)
+        else if (readerPaged) (outboxView ? outboxReader : pane).flickable.forceActiveFocus(reason)
         else list.listView.forceActiveFocus(reason)
     }
     // Push or pop to `to` (while `paged`). The new page shows at once under the motion layer, so input
@@ -1370,10 +1380,16 @@ AppFrame {
     property real pagedThread: -1
     function followThread() {
         if (readerPaged && pendingThread < 0 && pagedThread >= 0 && pagedThread !== currentThread
-                && (currentThread < 0 || (!draftsView && inbox.rowOf(pagedThread) < 0)))
+                && (currentThread < 0 || (!draftsView && inbox.rowOf(pagedThread) < 0))) {
+            pageLeft.restart()
             showPage(1)
+        }
         pagedThread = currentThread
     }
+    // The thread page just closed by itself: a second press of the same key was for its thread, not
+    // for the checked ones that the list has.
+    readonly property alias pageJustLeft: pageLeft.running
+    Timer { id: pageLeft; interval: Application.styleHints.mouseDoubleClickInterval }
     Shortcut {
         sequence: "Escape"
         enabled: navigation.available && navigation.backToParent && (!root.selecting || root.page === 2)
@@ -2591,6 +2607,7 @@ AppFrame {
         stack.instantMotion: root.paged
         stack.menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
         stack.replyMessage: compose.replyMessage
+        stack.replyForwards: compose.forwards(compose.replyState)
         stack.replyLine: compose.replyLine
         stack.outgoing: compose.sends.outgoingFor(root.threadShown)
         stack.sends: compose.sends

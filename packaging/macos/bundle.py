@@ -30,7 +30,9 @@ def make(binary, app, version, dev=None):
     bundle_id = APP_ID if dev is None else f'{APP_ID}.{dev}'
     scheme = 'hyperbox' if dev is None else f'hyperbox-{dev.lower()}'.replace('_', '-')
     plist = (HERE / 'Info.plist').read_text()
-    for key, value in (('@NAME@', name), ('@BUNDLE_ID@', bundle_id), ('@VERSION@', version), ('@SCHEME@', scheme)):
+    # macOS allows only numbers here: a nightly (0.1.86-nightly.3) shows the version it leads to.
+    number = version.split('-')[0]
+    for key, value in (('@NAME@', name), ('@BUNDLE_ID@', bundle_id), ('@VERSION@', number), ('@SCHEME@', scheme)):
         plist = plist.replace(key, value)
     (contents / 'Info.plist').write_text(plist)
     (contents / 'PkgInfo').write_text('APPL????')

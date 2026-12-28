@@ -15,6 +15,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use hyperbox_core::answer_log;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_net::{Answer, Budget, ErrorStatusHook, Gate, Http, Lane, Limiter, Transport};
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
@@ -289,7 +290,7 @@ impl Api {
             .as_str()
             .filter(|id| crate::session::is_id(id))
             .map(str::to_owned)
-            .ok_or_else(error::unreadable)
+            .ok_or_else(|| error::unreadable())
     }
 
     /// Opens a long-lived stream at `url` (the EventSource, RFC 8620 §7.3): the answer with its
@@ -426,6 +427,12 @@ impl Api {
             if !answer.refresh {
                 return Ok(answer);
             }
+            log::warn!(
+                "the JMAP server refused the token: {}",
+                answer_log::reason(&answer.body)
+                    .as_deref()
+                    .unwrap_or("no reason")
+            );
             if attempt == 0 {
                 access = self
                     .gate
@@ -561,9 +568,9 @@ fn response(
         .method_responses
         .iter()
         .find(|(_, _, of)| of == id)
-        .ok_or_else(error::unreadable)?;
+        .ok_or_else(|| error::unreadable())?;
     if name == "error" {
-        let err = error::from_method(args);
+        let err = error::from_method(call.name, args);
         if args.get("type").and_then(Value::as_str) == Some("accountNotFound") {
             *session.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }

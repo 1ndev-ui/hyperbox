@@ -159,7 +159,7 @@ The AI agent program on this computer that Hyperbox runs for an AI task (Claude 
 _Avoid_: AI tool, AI provider, assistant, LLM
 
 **Tool**:
-What an AI backend's agent uses during a run: the shell, web search and fetch, files. A run has tools only when its task gives it a workspace (a signature run does; docs/adr/0024); its tool calls show in the AI log.
+What an AI backend's agent uses during a run: web search and web fetch, and nothing else. A run has tools only when its task gives it a workspace (a signature run does; docs/adr/0024), and Antigravity has none; its tool calls show in the AI log.
 _Avoid_: tool for the AI backend itself
 
 ### Appearance

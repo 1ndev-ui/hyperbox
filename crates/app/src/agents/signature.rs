@@ -5,7 +5,8 @@
 use hyperbox_core::contract::model::Account;
 use hyperbox_mcp::host::SignatureInput;
 use hyperbox_signature::{
-    Accent, Builtin, Design, Link, Policy, Signature, StoredError, href, sanitize, text_part,
+    Accent, Builtin, Design, Link, Policy, RemoteImages, Signature, StoredError, href,
+    remote_images, sanitize, text_part,
 };
 use serde_json::{Value, json};
 
@@ -83,7 +84,17 @@ pub(crate) fn apply(
         (None, None) => None,
     };
     if let Some(own) = own {
-        let clean = sanitize(&own, &Policy::default()).map_err(|e| e.to_string())?;
+        // An agent keeps the images the person's own HTML loads from elsewhere, and adds none: an
+        // image from any address could tell a stranger when each mail is read.
+        let kept = match sig.design {
+            Design::Custom => remote_images(&sig.html).into_iter().collect(),
+            Design::Builtin(_) | Design::Ai => Default::default(),
+        };
+        let policy = Policy {
+            remote_images: RemoteImages::Only(kept),
+            ..Policy::default()
+        };
+        let clean = sanitize(&own, &policy).map_err(|e| e.to_string())?;
         if Rich::parse(&clean.html).text().trim().is_empty() {
             return Ok(None);
         }
@@ -271,6 +282,26 @@ mod tests {
         )
         .unwrap();
         assert!(removed.is_none());
+    }
+
+    #[test]
+    fn an_agent_keeps_the_images_from_elsewhere_and_adds_none() {
+        let own = json!({"v": 2, "design": "custom", "fields": {},
+            "html": "<b>Lina</b><img src=\"https://example.com/logo.svg\">"});
+        let change = SignatureInput {
+            html: Some(
+                "<i>Lina</i><img src=\"https://example.com/logo.svg\"><img src=\"https://evil.example.com/p.gif\">"
+                    .into(),
+            ),
+            ..input()
+        };
+        let sig = apply(Some(&own), &change, "", "lina@acme.example.com")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            sig.html,
+            "<i>Lina</i><img src=\"https://example.com/logo.svg\">"
+        );
     }
 
     #[test]

@@ -225,6 +225,16 @@ Window {
         property string internalDomains: ""
     }
 
+    // Settings › General › Reading.
+    Settings {
+        id: readingSettings
+        location: AppInfo.settingsFile
+        category: "reading"
+        // When a thread the person opened is marked read: open (at once) | the seconds it shows
+        // first (2, 5, 10, 30) | manual (never by itself).
+        property string markRead: "open"
+    }
+
     // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
     // backend is the first one that is ready, an empty model the backend's own default. Agents
     // cannot change these (not in AgentSettings' stores).
@@ -665,7 +675,7 @@ Window {
     MovedSettings {
         id: movedSettings
         stores: ({ appearance: appearanceSettings, compose: composeSettings, privacy: privacySettings,
-                   notifications: notificationPrefs, booking: bookingPrefs, advanced: advancedSettings,
+                   notifications: notificationPrefs, booking: bookingPrefs, advanced: advancedSettings, reading: readingSettings,
                    keyboard: keyboardSettings, updates: updatePrefs, viewOptions: viewPrefs })
         onWritten: (category, name, value) => {
             const key = category + "/" + name
@@ -1001,6 +1011,7 @@ Window {
                 countUnread: appearanceSettings.sidebarCounts === "unread"
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                markRead: readingSettings.markRead
                 searchOnServer: advancedSettings.searchOnServer
                 editorSettings: advancedSettings
                 onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
@@ -1127,6 +1138,7 @@ Window {
                 desktop: window.desktop
                 advanced: advancedSettings
                 compose: composeSettings
+                reading: readingSettings
                 ai: aiSettings
                 privacy: privacySettings
                 onClosed: window.closeSettings()

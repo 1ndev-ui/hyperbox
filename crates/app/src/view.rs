@@ -111,6 +111,15 @@ pub fn reader(
     folders: &[Folder],
     own: &[&str],
 ) -> Reader {
+    // Gmail can keep the draft flag in Trash. Do not offer a discarded reply as a
+    // draft or as a message to answer. Keep a draft-only thread readable.
+    let has_reply_target = thread.iter().any(|(meta, _)| !is_draft(meta, folders));
+    let discarded = |meta: &MessageMeta| {
+        has_reply_target
+            && meta.flags.draft
+            && has_role(meta, folders, FolderRole::Trash)
+            && !has_role(meta, folders, FolderRole::Drafts)
+    };
     let mut shown: Vec<&Folder> = folders
         .iter()
         .filter(|f| f.role.is_none_or(|r| !HIDDEN_ROLES.contains(&r)))
@@ -119,10 +128,7 @@ pub fn reader(
     // The Inbox first, then by name.
     shown.sort_by_key(|f| (f.role != Some(FolderRole::Inbox), f.name.to_lowercase()));
     Reader {
-        subject: thread
-            .first()
-            .map(|(m, _)| m.subject.clone())
-            .unwrap_or_default(),
+        subject: title(thread, folders).unwrap_or_default().to_owned(),
         account: AccountView {
             id: account.id.0,
             name: account.name.clone(),
@@ -132,10 +138,29 @@ pub fn reader(
         folders: shown.into_iter().map(|f| f.name.clone()).collect(),
         messages: thread
             .iter()
+            .filter(|(meta, _)| !discarded(meta))
             .map(|(meta, body)| message_view(meta, body, account, folders, own))
             .collect(),
         no_reply: false,
     }
+}
+
+/// The title of a thread, as its row in the list has it: the subject of its oldest message that is
+/// not a draft. A thread of drafts has that of the oldest one.
+pub fn title<'a>(thread: &'a [(MessageMeta, MessageBody)], folders: &[Folder]) -> Option<&'a str> {
+    let sent = thread.iter().find(|(m, _)| !is_draft(m, folders));
+    sent.or(thread.first()).map(|(m, _)| m.subject.as_str())
+}
+
+fn has_role(meta: &MessageMeta, folders: &[Folder], role: FolderRole) -> bool {
+    folders
+        .iter()
+        .any(|f| f.role == Some(role) && meta.folders.contains(&f.id))
+}
+
+/// The draft flag, or a message in Drafts. `folders` are those of its Account.
+fn is_draft(meta: &MessageMeta, folders: &[Folder]) -> bool {
+    meta.flags.draft || has_role(meta, folders, FolderRole::Drafts)
 }
 
 /// The person's own Message while it leaves, as the reader shows it, from its Outbox preview: under
@@ -160,10 +185,7 @@ pub fn message_view(
 ) -> MessageView {
     let html = crate::html::shows_html(body);
     let plain = !html && crate::html::renders(body);
-    let draft = meta.flags.draft
-        || folders
-            .iter()
-            .any(|f| f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id));
+    let draft = is_draft(meta, folders);
     MessageView {
         id: meta.id.0,
         from: if is_own(&meta.from, account) {
@@ -429,6 +451,69 @@ mod tests {
         // A received message with a draft-like Message-ID is no draft; a draft written in
         // another app (in Drafts, its own Message-ID) is a draft of no local draft.
         assert_eq!(marks, [(false, None), (true, Some("k1")), (true, None)]);
+    }
+
+    #[test]
+    fn a_discarded_draft_does_not_hide_the_reply_bar_or_become_its_target() {
+        let folders = [
+            folder(1, "Inbox", Some(FolderRole::Inbox)),
+            folder(2, "Drafts", Some(FolderRole::Drafts)),
+            folder(3, "Bin", Some(FolderRole::Trash)),
+        ];
+        let me = person(None, "me@example.com");
+        let lina = person(Some("Lina"), "lina@example.com");
+        let received = message(lina.clone(), vec![me.clone()], vec![FolderId(1)]);
+        let mut reply = message(me, vec![lina], vec![FolderId(3)]);
+        reply.id = MessageId(8);
+        reply.flags.draft = true;
+        let mut thread = [
+            (received, MessageBody::default()),
+            (reply, MessageBody::default()),
+        ];
+        let cards = |thread: &[_]| {
+            reader(thread, &account(), &folders, &["me@example.com"])
+                .messages
+                .into_iter()
+                .map(|m| (m.id, m.draft))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cards(&thread), [(7, false)]);
+        // Keep the only card of a thread with no sent or received mail.
+        assert_eq!(cards(&thread[1..]), [(8, true)]);
+
+        // Ordinary mail in Trash is still readable. A draft still in Drafts can be opened.
+        thread[1].0.flags.draft = false;
+        assert_eq!(cards(&thread), [(7, false), (8, false)]);
+        thread[1].0.flags.draft = true;
+        thread[1].0.folders.push(FolderId(2));
+        assert_eq!(cards(&thread), [(7, false), (8, true)]);
+    }
+
+    /// The answer to a message can have an older date than that message while it is a draft.
+    #[test]
+    fn the_title_is_not_that_of_a_draft() {
+        let me = person(None, "me@example.com");
+        let lina = person(Some("Lina"), "lina@example.com");
+        let folders = [
+            folder(1, "Inbox", Some(FolderRole::Inbox)),
+            folder(2, "Drafts", Some(FolderRole::Drafts)),
+        ];
+        let titled = |id, subject: &str, from, to, folder| {
+            let meta = MessageMeta {
+                id: MessageId(id),
+                subject: subject.into(),
+                ..message(from, vec![to], vec![FolderId(folder)])
+            };
+            (meta, MessageBody::default())
+        };
+        let thread = [
+            titled(8, "Re: The plan", me.clone(), lina.clone(), 2),
+            titled(7, "The plan", lina, me, 1),
+        ];
+        let title =
+            |thread: &[_]| reader(thread, &account(), &folders, &[&account().address]).subject;
+        assert_eq!(title(&thread), "The plan");
+        assert_eq!(title(&thread[..1]), "Re: The plan", "a draft alone");
     }
 
     /// A Message's view alone is its card in its thread: the card of a Message that is not stored

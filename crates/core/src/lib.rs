@@ -1,5 +1,6 @@
 //! Hyperbox mail core. This crate has no Qt dependency: the app crate bridges it to QML.
 
+pub mod answer_log;
 pub mod archive;
 pub mod contract;
 pub mod debug_fetch;
@@ -26,6 +27,11 @@ pub fn version() -> &'static str {
 /// later call changes nothing.
 pub fn set_version(version: &'static str) {
     let _ = VERSION.set(version);
+}
+
+/// If a version is a nightly build's: `0.1.86-nightly.3` (docs/release.md).
+pub fn is_nightly(version: &str) -> bool {
+    version.contains("-nightly.")
 }
 
 static VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();

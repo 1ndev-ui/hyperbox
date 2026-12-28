@@ -7,7 +7,9 @@ use hyperbox_auth::{MemorySecrets, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_conformance::caldav::{DavState, FakeCalDav, PASSWORD};
 use hyperbox_core::contract::BoxFuture;
-use hyperbox_core::contract::model::{Endpoint, ProfileId, Security};
+use hyperbox_core::contract::model::{
+    CalendarBackend, Endpoint, ProfileId, Security, ServiceConfig,
+};
 use hyperbox_core::contract::store::Store;
 use hyperbox_store::SqliteStore;
 use std::path::Path;
@@ -62,8 +64,7 @@ fn open(dir: &Path, secrets: Arc<dyn Secrets>, net: Arc<FakeCalDav>) -> Service 
         .block_on(Service::open_real_with(
             dir,
             Arc::clone(&secrets),
-            None,
-            None,
+            Backends::new(Some(Arc::clone(&secrets)), None),
             false,
         ))
         .unwrap();

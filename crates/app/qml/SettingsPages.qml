@@ -67,6 +67,8 @@ Item {
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
+    // { markRead: open | seconds | manual } (QtCore Settings in Main.qml).
+    required property QtObject reading
     // { enabled, tool, model } (QtCore Settings in Main.qml): Settings › AI › AI in Hyperbox.
     required property QtObject ai
     // UpdateFlow (Main.qml): Settings › General.
@@ -280,12 +282,17 @@ Item {
     onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
-    // The account's "Archive folder" choice: read when its page opens and after each change.
-    function requestArchive(fresh) {
-        if (fresh) accountPage.archiveFacts = null
-        if (account?.archivePicker) MailService.archiveFolders(account.id)
+    // The account's "Archive folder" choice: read when its page opens and after each change. It
+    // follows `account`, not `accountId`: a handler of `accountId` can run before `account` has
+    // its new value, and then nothing was read.
+    readonly property real archiveAccount: account?.archivePicker ? account.id : -1
+    function requestArchive() {
+        if (archiveAccount >= 0) MailService.archiveFolders(archiveAccount)
     }
-    onAccountIdChanged: requestArchive(true)
+    onArchiveAccountChanged: {
+        accountPage.archiveFacts = null
+        requestArchive()
+    }
 
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
@@ -297,9 +304,9 @@ Item {
         Qt.callLater(() => { if (accountPage.visible) accountPage.focusFix() })
     }
 
-    // "Sign in again" for an account that signs in in the browser (Google or Microsoft).
+    // "Sign in again" for an account that signs in in the browser (Google, Microsoft or Fastmail).
     function reconnect() {
-        if (!["google", "microsoft"].includes(account?.signIn) || signingIn >= 0) return
+        if (!["google", "microsoft", "fastmail"].includes(account?.signIn) || signingIn >= 0) return
         signingIn = account.id
         root.reconnectAccount(account.id)
     }
@@ -385,7 +392,7 @@ Item {
             if (account === root.accountId) accountPage.archiveFacts = JSON.parse(json)
         }
         function onAccountUpdated(account, error) {
-            if (account === root.accountId) root.requestArchive(false)
+            if (account === root.accountId) root.requestArchive()
             if (account === root.importingFor) {
                 root.importingFor = -1
                 if (error === "") {
@@ -423,6 +430,10 @@ Item {
             root.signInStep(account, state, text, url)
         }
         function onMicrosoftSignIn(account, state, json) {
+            const step = JSON.parse(json)
+            root.signInStep(account, state, step.text, step.url)
+        }
+        function onFastmailSignIn(account, state, json) {
             const step = JSON.parse(json)
             root.signInStep(account, state, step.text, step.url)
         }
@@ -626,6 +637,28 @@ Item {
                                   { value: "quit", label: qsTr("Quit Hyperbox") }]
                         value: root.notifications.closeAction
                         onActivated: v => root.notifications.closeAction = v
+                    }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Reading")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Mark as read")
+                    description: root.reading.markRead === "manual" ? qsTr("A thread stays unread until you mark it as read.")
+                        : root.reading.markRead === "open" ? qsTr("Hyperbox marks a thread as read when you open it.")
+                        : qsTr("Hyperbox marks a thread as read after you have it open for this long.")
+                    Select {
+                        objectName: "markReadSelect"
+                        Layout.preferredWidth: Theme.px(280)
+                        label: qsTr("Mark as read")
+                        hideLabel: true
+                        options: [{ value: "open", label: qsTr("When opened") }]
+                            .concat([2, 5, 10, 30].map(n => ({ value: String(n), label: qsTr("After %n seconds", "", n) })))
+                            .concat([{ value: "manual", label: qsTr("Manually") }])
+                        value: root.reading.markRead
+                        onActivated: v => root.reading.markRead = v
                     }
                 }
             }
@@ -1234,7 +1267,7 @@ Item {
                         readonly property string fix: state?.fix ?? ""
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
-                            : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                            : state?.state === "signIn" && ["google", "microsoft", "fastmail"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
                         readonly property bool isMovedRow: accountDrag.holding && accountDrag.fromIndex === index
                         readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
                         readonly property alias dragHandleItem: dragHandleControl

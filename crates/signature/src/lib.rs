@@ -33,6 +33,7 @@ mod upload;
 pub use bind::bind;
 pub use color::{Preset, Rgb, Tones};
 pub use dark::darken;
+pub use html::escape as escape_html;
 pub use icons::{ICON_PX, icon_png, icon_svg};
 pub use links::{LinkKind, default_words, href, kind_of};
 pub use model::{
@@ -41,7 +42,8 @@ pub use model::{
 };
 pub use render::{Icons, Paper, render};
 pub use sanitize::{
-    Clean, IMAGE_HOST, MARKS, MAX_BYTES, Policy, SanitizeError, is_hosted_image, sanitize,
+    Clean, IMAGE_HOST, MARKS, MAX_BYTES, Policy, RemoteImages, SanitizeError, is_hosted_image,
+    is_remote_image, remote_images, sanitize,
 };
 pub use text::text_part;
 pub use upload::{HOST, Hosted, HttpImageHost, ImageHost, MAX_IMAGE_BYTES};

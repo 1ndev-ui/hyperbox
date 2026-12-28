@@ -83,6 +83,8 @@ T.AbstractButton {
     T.Popup {
         id: panel
         property bool pinned: false
+        // The rows are there before the panel takes its size, until it has closed.
+        property bool filled: false
         parent: trigger
         x: 0
         y: -height - Theme.space2
@@ -92,6 +94,8 @@ T.AbstractButton {
         height: Math.min(content.implicitHeight, Math.max(1, (trigger.Window.height || content.implicitHeight) - 2 * margins))
         focus: false
         closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        onAboutToShow: filled = true
+        onClosed: filled = false
         onAboutToHide: {
             reveal.stop()
             pinned = false
@@ -128,7 +132,9 @@ T.AbstractButton {
                         text: qsTr("Sync activity")
                     }
                     Repeater {
-                        model: trigger.activities
+                        // The activities change with each folder that the person opens: rows that nobody
+                        // sees would be made again each time.
+                        model: panel.filled ? trigger.activities : []
                         RowLayout {
                             required property var modelData
                             Layout.fillWidth: true

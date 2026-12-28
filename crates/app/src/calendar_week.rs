@@ -375,11 +375,18 @@ fn sync_state(state: AccountState) -> (&'static str, String, u64) {
 /// asks for something else.
 fn caldav_status(
     result: hyperbox_core::contract::Result<()>,
+    password: bool,
     typed: bool,
     provider: &str,
 ) -> (&'static str, String) {
     match result {
         Ok(()) => ("connected", String::new()),
+        Err(Error::Auth(_)) if !password => (
+            "connectFailed",
+            format!(
+                "{provider} did not open the calendar. Sign in to the account again in Settings."
+            ),
+        ),
         Err(Error::Auth(_)) if typed => (
             "password",
             "This app password did not open the calendar. Check it and try again.".into(),
@@ -1059,12 +1066,15 @@ impl qobject::CalendarWeekModel {
         let qt = self.qt_thread();
         service().spawn(async move {
             let result = service().connect_caldav_calendar(id, own).await;
-            let provider = service()
-                .account(id)
+            let account = service().account(id);
+            let password = !account
+                .as_ref()
+                .is_some_and(hyperbox_backends::signs_in_with_fastmail);
+            let provider = account
                 .map(|a| hyperbox_providers::of_account(&a).name)
                 .filter(|name| !name.is_empty())
                 .unwrap_or("The server");
-            let (state, text) = caldav_status(result, typed, provider);
+            let (state, text) = caldav_status(result, password, typed, provider);
             let _ = qt.queue(move |mut model| {
                 model.as_mut().rust_mut().connecting.remove(&id);
                 model.calendar_status(
@@ -1321,10 +1331,19 @@ mod tests {
         for (result, typed, (state, text)) in cases {
             let what = format!("{result:?}");
             assert_eq!(
-                caldav_status(result, typed, "Fastmail"),
+                caldav_status(result, true, typed, "Fastmail"),
                 (state, text.to_owned()),
                 "{what}"
             );
         }
+        // An account with no password (Fastmail's sign-in) is never asked for one.
+        assert_eq!(
+            caldav_status(Err(Error::Auth("401".into())), false, false, "Fastmail"),
+            (
+                "connectFailed",
+                "Fastmail did not open the calendar. Sign in to the account again in Settings."
+                    .to_owned()
+            )
+        );
     }
 }

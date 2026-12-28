@@ -91,12 +91,12 @@ Window {
                 pane.follow()
                 pane.flickable.forceActiveFocus()
             }
-            // The person asked for this thread: it is read once it has shown for a moment. Mail that
-            // comes later stays unread.
+            // The person asked for this thread: it is read once it has shown for the read delay. Mail
+            // that comes later stays unread.
             onThreadChanged: {
                 if (!thread) return
                 subject = thread.subject
-                if (!markRead.asked) markRead.restart()
+                if (!markRead.asked && win.shell.readDelay >= 0) markRead.restart()
                 markRead.asked = true
             }
             onMessagesChanged: {
@@ -106,8 +106,8 @@ Window {
             Timer {
                 id: markRead
                 property bool asked: false
-                interval: 600
-                onTriggered: if (root.messages.some(m => m.unread)) MailService.setUnread(win.threadId, false)
+                interval: Math.max(0, win.shell.readDelay)
+                onTriggered: if (win.shell.readDelay >= 0 && root.messages.some(m => m.unread)) MailService.setUnread(win.threadId, false)
             }
 
             function showToast(options, action) {

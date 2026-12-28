@@ -51,6 +51,11 @@ Item {
                 const a = shown.ops().find(o => o.op === "text")
                 if (shown.linkAt(a.x + 2, a.y + a.height / 2).toString() !== "https://example.com/")
                     driver.fail("the link works again: " + shown.linkAt(a.x + 2, a.y + a.height / 2))
+                test.layouts = shown.layouts
+                shown.width += 40
+            } },
+            { what: "shown again at another width, the page decodes its image again", until: () => shown.layouts > test.layouts, then: () => {
+                if (shown.decodedImages() !== 1) driver.fail("the image came back: " + shown.decodedImages())
                 first.html = test.page(test.big, 4000, 800)
             } },
             { what: "a large image", until: () => test.built(first), then: () => {

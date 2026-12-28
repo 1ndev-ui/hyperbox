@@ -690,7 +690,10 @@ FocusScope {
         request("calendars")
     }
     function toggleCalendar(key) {
-        hiddenCalendars = hiddenCalendars.includes(key) ? hiddenCalendars.filter(k => k !== key) : [...hiddenCalendars, key]
+        const hide = !hiddenCalendars.includes(key)
+        hiddenCalendars = hide ? [...hiddenCalendars, key] : hiddenCalendars.filter(k => k !== key)
+        // A calendar chosen by name shows even when hidden. Return to the rail's scope.
+        if (hide && scope === key) scope = accountScope < 0 ? "" : "a:" + accountScope
         request("calendars")
     }
     function clockText(minute, axis) {
@@ -748,6 +751,8 @@ FocusScope {
                                     : {id: "remove", label: qsTr("Remove from my calendar"), icon: "trash", danger: true})
         return actions
     }
+    // The delete key of a Mac laptop sends Backspace.
+    function isDeleteKey(event) { return event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace }
     function invokeEventAction(action, anchor, point, occurrence) {
         if (!occurrence || creating || editing || actionPanel.item?.visible) return
         if (action === "open") { showDetails(anchor, occurrence, point); return }
@@ -961,7 +966,7 @@ FocusScope {
             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
                 root.showMenu(entry, occurrence)
                 event.accepted = true
-            } else if (event.key === Qt.Key_Delete && occurrence.editable) {
+            } else if (root.isDeleteKey(event) && occurrence.editable) {
                 root.invokeEventAction("delete", entry, null, occurrence)
                 event.accepted = true
             }

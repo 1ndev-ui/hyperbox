@@ -226,6 +226,32 @@ async fn pinned_hosts_allow_the_providers_other_hosts_and_nothing_else() {
     }
 }
 
+/// Fastmail's session names a regional server below the pinned host. A name that only looks
+/// like one never gets the token.
+#[tokio::test]
+async fn a_pinned_host_allows_the_hosts_below_it_only() {
+    for (api, allowed) in [
+        ("https://phl.jmap.example.com/jmap/api/", true),
+        ("https://eviljmap.example.com/jmap/api/", false),
+        ("https://jmap.example.com.evil.example/jmap/api/", false),
+        ("https://phl.jmap.example.com./jmap/api/", false),
+        ("https://phl.jmap.example.com:8443/jmap/api/", false),
+        ("https://example.com/jmap/api/", false),
+        ("http://phl.jmap.example.com/jmap/api/", false),
+    ] {
+        let fake = FakeJmap::start().await;
+        fake.state().session["apiUrl"] = json!(api);
+        let jmap = Jmap::routed(
+            SignIn::Bearer(FakeToken::new(TOKEN)),
+            SESSION,
+            &[HOST],
+            &fake.uri(),
+        )
+        .unwrap();
+        assert_eq!(jmap.connect().await.is_ok(), allowed, "{api}");
+    }
+}
+
 #[tokio::test]
 async fn a_session_without_jmap_mail_is_rejected() {
     let fake = FakeJmap::start().await;

@@ -46,6 +46,8 @@ curl -fsSL https://hyperbox.email/install.sh | sh
 
 <sub>Linux x86_64 and aarch64 (beta) · macOS on Apple silicon and Intel · the app updates itself · `sh -s -- --uninstall` removes it · Windows: below</sub>
 
+Want new features and fixes first? Try the [nightly build](docs/install.md#nightly-builds).
+
 <details>
 <summary><b>Arch Linux</b></summary>
 <br>
@@ -238,7 +240,7 @@ Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](
 | --- | --- | --- | --- |
 | Gmail and Google Workspace | Google sign-in or app password | IMAP, SMTP | Google Calendar |
 | Outlook.com and Microsoft 365 | Microsoft sign-in | IMAP, SMTP or Microsoft Graph | Microsoft Graph |
-| Fastmail | Fastmail sign-in or app password | IMAP, SMTP | CalDAV |
+| Fastmail | Fastmail sign-in, or app password | JMAP with push; IMAP and SMTP with an app password | CalDAV |
 | iCloud | App password | IMAP, SMTP | CalDAV |
 | Yahoo, AOL, Zoho, GMX, WEB.DE, Yandex | App password | IMAP, SMTP | CalDAV |
 | Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) password | IMAP, SMTP through Bridge | — |

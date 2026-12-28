@@ -36,7 +36,8 @@ pub mod qobject {
     impl cxx_qt::Threading for Themes {}
 }
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -202,10 +203,37 @@ pub(crate) fn save_custom(id: Option<&str>, t: &Theme) -> Result<String, Error> 
         Some(id) => id.strip_prefix("custom:").unwrap_or(id).to_string(),
         None => new_id(&t.name),
     };
-    let path = custom_path(&id)?;
-    std::fs::create_dir_all(dir()).map_err(|e| Error::new(e.to_string()))?;
-    std::fs::write(&path, t.to_json()).map_err(|e| Error::new(e.to_string()))?;
+    write(&custom_path(&id)?, &t.to_json()).map_err(|e| Error::new(e.to_string()))?;
     Ok(format!("custom:{id}"))
+}
+
+/// Writes a theme file in one step: a crash or a full disk leaves the old file. A link, as dotfiles
+/// tools make them, stays and its file gets the text; a file that exists keeps its mode.
+fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    let path = &link_target(path);
+    let folder = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let mut new = tempfile::NamedTempFile::new_in(folder)?;
+    new.write_all(text.as_bytes())?;
+    if let Ok(old) = std::fs::metadata(path) {
+        new.as_file().set_permissions(old.permissions())?;
+    }
+    new.as_file().sync_all()?;
+    new.persist(path)?;
+    Ok(())
+}
+
+/// The file that a link, or a link to a link, names, also when that file is not there yet.
+fn link_target(path: &Path) -> PathBuf {
+    let mut path = path.to_path_buf();
+    // The limit of the system for links to links: a loop of them ends.
+    for _ in 0..40 {
+        let Ok(target) = std::fs::read_link(&path) else {
+            break;
+        };
+        path = path.parent().unwrap_or(Path::new(".")).join(target);
+    }
+    path
 }
 
 pub(crate) fn remove_custom(id: &str) -> Result<(), Error> {
@@ -291,14 +319,8 @@ fn run(op: &str, args: &Value) -> Result<Value, Error> {
         }
         "save" => {
             let t = parse_theme(&tokens, args)?;
-            let id = match args["id"].as_str().filter(|s| !s.is_empty()) {
-                Some(id) => id.strip_prefix("custom:").unwrap_or(id).to_string(),
-                None => new_id(&t.name),
-            };
-            let path = custom_path(&id)?;
-            std::fs::create_dir_all(dir()).map_err(|e| Error::new(e.to_string()))?;
-            std::fs::write(&path, t.to_json()).map_err(|e| Error::new(e.to_string()))?;
-            Ok(json!({ "id": format!("custom:{id}") }))
+            let id = save_custom(args["id"].as_str().filter(|s| !s.is_empty()), &t)?;
+            Ok(json!({ "id": id }))
         }
         "remove" => {
             let path = custom_path(args["id"].as_str().unwrap_or_default())?;
@@ -422,6 +444,47 @@ mod tests {
         assert!(id.starts_with("ros-pine-dawn-"), "{id}");
         assert!(custom_path(&id).is_ok());
         assert!(new_id("!!!").starts_with("theme-"));
+    }
+
+    #[test]
+    fn a_theme_file_is_replaced_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("themes/moss.json");
+        write(&path, "old").unwrap();
+        // A second name for the old file: a write in place would change it too.
+        let old = folder.path().join("old.json");
+        std::fs::hard_link(&path, &old).unwrap();
+        write(&path, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
+        let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(files, 1, "no temporary file stays");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_theme_file_keeps_its_link_and_its_mode() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let folder = tempfile::tempdir().unwrap();
+        let (dotfiles, themes) = (folder.path().join("dotfiles"), folder.path().join("themes"));
+        for f in [&dotfiles, &themes] {
+            std::fs::create_dir(f).unwrap();
+        }
+        let file = dotfiles.join("moss.json");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        // A link to a link, both relative.
+        symlink("../dotfiles/moss.json", themes.join("real.json")).unwrap();
+        symlink("real.json", themes.join("moss.json")).unwrap();
+        // The file of this link is not there yet.
+        symlink("../dotfiles/new.json", themes.join("new.json")).unwrap();
+        for name in ["moss.json", "new.json"] {
+            write(&themes.join(name), "new").unwrap();
+            assert!(themes.join(name).is_symlink(), "{name}");
+            assert_eq!(std::fs::read_to_string(dotfiles.join(name)).unwrap(), "new");
+        }
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
 
     #[test]

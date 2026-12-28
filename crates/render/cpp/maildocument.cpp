@@ -360,7 +360,9 @@ void LayoutWorker::run(LayoutJobPtr job)
                                                           : qRound(job->defaultFont.pointSizeF() * 96 / 72);
     c.remoteImages = job->remoteImages;
     c.screen = job->screen;
-    c.sources = job->sources;
+    // Merged: the bytes of the `data:` images came from the parse, and a layout of the same document
+    // decodes them again.
+    c.sources.insert(job->sources);
     c.measures = 0;
     c.measureNs = 0;
     c.fetchImage = [&result](const QUrl& url) { result->wanted.append(url); };

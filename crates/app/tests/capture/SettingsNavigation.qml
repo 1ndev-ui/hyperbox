@@ -66,6 +66,7 @@ Item {
         advanced: QtObject {
             property int preparedPages: 2
         }
+        reading: QtObject { property string markRead: "open" }
         compose: QtObject {
             property string defaultReply: "reply"
         }

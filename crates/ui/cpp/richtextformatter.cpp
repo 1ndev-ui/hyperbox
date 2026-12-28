@@ -11,6 +11,7 @@
 #include <QtGui/QFontInfo>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
+#include <QtGui/QInputMethodEvent>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextDocumentFragment>
@@ -162,7 +163,12 @@ void RichTextFormatter::setDocument(QQuickTextDocument *document)
         return;
     QObject::disconnect(m_contents);
     QObject::disconnect(m_layout);
+    // The parent of the document is the text field.
+    if (m_document && m_document->parent())
+        m_document->parent()->removeEventFilter(this);
     m_document = document;
+    if (m_document && m_document->parent())
+        m_document->parent()->installEventFilter(this);
     if (QTextDocument *d = doc()) {
         d->setIndentWidth(IndentWidth);
         d->setDefaultStyleSheet(QString::fromLatin1(StyleSheet));
@@ -181,8 +187,27 @@ void RichTextFormatter::clearPending()
     const bool had = !m_pending.isEmpty();
     m_pending.clear();
     m_pendingAt = -1;
+    m_replaced = 0;
     if (had)
         emit pendingChanged();
+}
+
+// A key that types over a selection gives the new text the format of the old. An input method removes
+// the selection first, and its text would get the format of the letter before it.
+bool RichTextFormatter::eventFilter(QObject *field, QEvent *event)
+{
+    if (event->type() == QEvent::InputMethod && doc() && hasSelection()) {
+        const auto *input = static_cast<QInputMethodEvent *>(event);
+        const QTextCharFormat format = selection().charFormat();
+        if ((!input->commitString().isEmpty() || !input->preeditString().isEmpty())
+            && format.objectType() == QTextFormat::NoObject) {
+            clearPending();
+            m_pending.append([format](QTextCharFormat &f) { f = format; });
+            m_pendingAt = std::min(m_start, m_end);
+            m_replaced = std::abs(m_end - m_start);
+        }
+    }
+    return QObject::eventFilter(field, event);
 }
 
 void RichTextFormatter::setCursorPosition(int position)
@@ -1356,16 +1381,25 @@ void RichTextFormatter::onContentsChange(int position, int removed, int added)
     if (m_applying)
         return;
     if (!m_pending.isEmpty()) {
+        // For text of an input method Qt reports the whole paragraph as changed, also while the text
+        // is still composed: the marks then wait for the text that is done.
+        const int typed = added - removed + m_replaced;
+        const QTextBlock block = doc()->findBlock(m_pendingAt);
+        if (typed == 0 && block.layout() && !block.layout()->preeditAreaText().isEmpty()) {
+            m_replaced = 0;
+            return;
+        }
+        const bool paragraph = removed > 0 && position == block.position() && m_pendingAt + typed <= position + added;
         // Typed at the caret where a mark was toggled with no selection: the text takes the mark,
         // in the same undo step as the typing.
-        if (position == m_pendingAt && removed == 0 && added > 0) {
+        if (typed > 0 && (paragraph || (position == m_pendingAt && removed == m_replaced))) {
             m_applying = true;
             const QList<Edit> edits = m_pending;
             QTextCursor cursor(doc());
             cursor.joinPreviousEditBlock();
             QTextCursor range(doc());
-            range.setPosition(position);
-            range.setPosition(std::min(position + added, doc()->characterCount() - 1), QTextCursor::KeepAnchor);
+            range.setPosition(m_pendingAt);
+            range.setPosition(std::min(m_pendingAt + typed, doc()->characterCount() - 1), QTextCursor::KeepAnchor);
             editChars(range, [&edits](QTextCharFormat &f) {
                 for (const Edit &edit : edits)
                     edit(f);

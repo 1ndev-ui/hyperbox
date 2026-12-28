@@ -18,6 +18,11 @@ Item {
     readonly property var kit: app.kit
     function check(ok, what) { app.check(ok, what) }
     function setup() { return kit.setup ?? {} }
+    // The box in a calendar's row: a press on it does not go to the row.
+    function boxOf(name) {
+        const row = app.all(i => i.objectName === "bookingCalendarCheck").find(r => r.text === name)
+        return row ? app.findIn(row, i => i !== row && i.checkState !== undefined) : null
+    }
 
     StepDriver {
         id: driver
@@ -57,6 +62,12 @@ Item {
               then: () => app.click(app.all(i => i.objectName === "bookingCalendarCheck").find(c => c.text === "Family")) },
             { what: "Family is on again", until: () => setup().calendars.find(c => c.name === "Family").checkBusy, then: () => {
                 check(setup().calendars.filter(c => c.target).map(c => c.name).join() === "Personal", "bookings go into Personal")
+                app.click(test.boxOf("Personal"))
+              } },
+            { what: "a press on the box of the calendar for new bookings leaves it on, as the choice is", until: () => !!test.boxOf("Personal"), then: () => {
+                check(setup().calendars.find(c => c.name === "Personal").checkBusy, "Personal is still checked for busy times")
+                check(test.boxOf("Personal").checked, "and its box shows that")
+                check(test.boxOf("Personal").Accessible.checked, "and a screen reader says so")
                 app.click(app.named("bookingFreeNextDay"))
                 app.click(app.named("bookingSetupNext"))
               } },

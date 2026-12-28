@@ -2181,6 +2181,7 @@ dependencies = [
  "hyperbox-mcp",
  "hyperbox-migrate",
  "hyperbox-mime",
+ "hyperbox-net",
  "hyperbox-providers",
  "hyperbox-render",
  "hyperbox-signature",
@@ -2218,6 +2219,7 @@ version = "0.0.0-dev"
 dependencies = [
  "agent-client-protocol",
  "futures",
+ "hyperbox-net",
  "libc",
  "log",
  "serde_json",
@@ -2337,6 +2339,7 @@ dependencies = [
  "hyperbox-ical",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "quick-xml",
  "reqwest",
  "serde",
@@ -2501,6 +2504,7 @@ dependencies = [
  "imap-proto",
  "log",
  "ring",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
@@ -2521,6 +2525,7 @@ dependencies = [
  "hyperbox-mime",
  "hyperbox-net",
  "jiff 0.2.43",
+ "log",
  "psl",
  "reqwest",
  "serde",
@@ -2580,11 +2585,14 @@ dependencies = [
 name = "hyperbox-net"
 version = "0.0.0-dev"
 dependencies = [
+ "bytes",
  "fastrand",
  "futures-util",
+ "http-body",
  "hyperbox-core",
  "reqwest",
  "tokio",
+ "url",
  "wiremock",
 ]
 

@@ -66,7 +66,7 @@ struct Header {
 impl Email {
     /// One object of a `/get` list.
     pub(crate) fn parse(value: &Value) -> Result<Self> {
-        let email = Email::deserialize(value).map_err(|_| error::unreadable())?;
+        let email = Email::deserialize(value).map_err(|_| error::unreadable_json(value))?;
         if !is_id(&email.id) {
             return Err(error::unreadable());
         }

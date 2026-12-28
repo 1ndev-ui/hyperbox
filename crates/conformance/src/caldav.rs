@@ -383,8 +383,8 @@ impl FakeCalDav {
     }
 
     /// Fastmail: `caldav.fastmail.com` serves the principal and the home (Cyrus: a multiget
-    /// leaves out a missing href); `fastmail.com` sends `.well-known/caldav` to the CalDAV
-    /// host, a redirect to another host.
+    /// leaves out a missing href), and its root answers 404: `.well-known/caldav` redirects to
+    /// the DAV root. `fastmail.com` sends its own `.well-known/caldav` to that host.
     pub async fn fastmail(user: &str) -> Self {
         let mut fake = Self::new();
         let principal = format!("/dav/principals/user/{user}/");
@@ -393,7 +393,11 @@ impl FakeCalDav {
             "caldav.fastmail.com",
             DavState {
                 user: user.into(),
-                contexts: vec!["/".into()],
+                contexts: vec!["/dav/calendars/".into()],
+                redirects: HashMap::from([(
+                    "/.well-known/caldav/".into(),
+                    "https://caldav.fastmail.com/dav/calendars".into(),
+                )]),
                 principal: Some(principal),
                 home_href: Some(home.clone()),
                 home: Some(home),
@@ -413,7 +417,7 @@ impl FakeCalDav {
                 user: user.into(),
                 redirects: HashMap::from([(
                     "/.well-known/caldav/".into(),
-                    "https://caldav.fastmail.com/".into(),
+                    "https://caldav.fastmail.com/.well-known/caldav".into(),
                 )]),
                 ..DavState::default()
             },

@@ -15,6 +15,7 @@ use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use hyperbox_core::answer_log;
 use hyperbox_core::contract::{Error, Result};
 
 use crate::error;
@@ -42,7 +43,7 @@ pub struct Hosts(Allowed);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Allowed {
-    /// These hosts, each on the default port.
+    /// These hosts and the hosts below them, each on the default port.
     Pinned(Vec<String>),
     /// The session's own host, or a host of its site, on the session's port. `site` is `None`
     /// for an IP address or a public suffix: then only the host itself.
@@ -55,7 +56,9 @@ enum Allowed {
 
 impl Hosts {
     /// `pinned`: the provider profile's hosts (Fastmail: `api.fastmail.com` and
-    /// `www.fastmailusercontent.com`, the download host). With none, the session's own site.
+    /// `fastmailusercontent.com`, the download site), with the hosts below them: Fastmail's
+    /// session names a regional server (`phl.api.fastmail.com`). With none, the session's own
+    /// site.
     pub(crate) fn new(session: &Url, pinned: &[&str]) -> Self {
         if !pinned.is_empty() {
             return Self(Allowed::Pinned(
@@ -80,7 +83,7 @@ impl Hosts {
                 url.port().is_none()
                     && url
                         .host_str()
-                        .is_some_and(|h| hosts.iter().any(|ok| ok == h))
+                        .is_some_and(|h| hosts.iter().any(|ok| below(h, ok)))
             }
             Allowed::Origin {
                 host,
@@ -95,6 +98,12 @@ impl Hosts {
         };
         url.scheme() == "https" && host_ok && url.username().is_empty() && url.password().is_none()
     }
+}
+
+/// `host` is `pinned` or a name below it.
+fn below(host: &str, pinned: &str) -> bool {
+    host.strip_suffix(pinned)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
 /// The registrable domain of a host name (`api.example.co.uk` → `example.co.uk`); `None` for a
@@ -154,32 +163,43 @@ struct Wire {
 impl Session {
     /// The session from the server's JSON, checked against `hosts`.
     pub(crate) fn parse(body: &[u8], hosts: &Hosts) -> Result<Self> {
-        let wire: Wire = serde_json::from_slice(body).map_err(|_| error::unreadable())?;
-        let core = wire.capabilities.get(CORE).ok_or_else(no_mail)?;
+        let wire: Wire = serde_json::from_slice(body).map_err(|_| {
+            log::warn!("the JMAP session answer: {}", answer_log::shape(body));
+            error::unreadable()
+        })?;
+        let core = wire
+            .capabilities
+            .get(CORE)
+            .ok_or_else(|| no_mail("the core capability"))?;
         if !wire.capabilities.contains_key(MAIL) {
-            return Err(no_mail());
+            return Err(no_mail("the mail capability"));
         }
         let account = wire
             .primary_accounts
             .get(MAIL)
             .and_then(Value::as_str)
             .filter(|id| is_id(id))
-            .ok_or_else(no_mail)?
+            .ok_or_else(|| no_mail("a main mail account"))?
             .to_owned();
         let capabilities = wire
             .accounts
             .get(&account)
             .and_then(|a| a.get("accountCapabilities"))
             .and_then(Value::as_object)
-            .ok_or_else(error::unreadable)?;
+            .ok_or_else(|| error::unreadable())?;
         if !capabilities.contains_key(MAIL) {
-            return Err(no_mail());
+            return Err(no_mail("mail in the main account"));
         }
         let checked = |url: &str| -> Result<Url> {
-            Url::parse(url)
-                .ok()
-                .filter(|url| hosts.allows(url))
-                .ok_or_else(error::foreign_host)
+            let url = Url::parse(url).ok();
+            url.clone().filter(|url| hosts.allows(url)).ok_or_else(|| {
+                let host = url.as_ref().and_then(Url::host_str);
+                log::warn!(
+                    "the JMAP session names the server {}, which Hyperbox does not allow",
+                    host.unwrap_or("without a name")
+                );
+                error::foreign_host()
+            })
         };
         let api = checked(&wire.api_url)?;
         for template in [&wire.download_url, &wire.upload_url, &wire.event_source_url] {
@@ -207,12 +227,16 @@ impl Session {
 /// A limit of the core capability, between 1 and `max`. A number past `u64` (also a float)
 /// is clamped; a missing one, a string, zero or less is not a session this crate reads.
 fn limit(core: &Value, name: &str, max: usize) -> Result<usize> {
-    let value = core.get(name).ok_or_else(error::unreadable)?;
+    let unreadable = || {
+        log::warn!("the JMAP session has no usable {name}");
+        error::unreadable()
+    };
+    let value = core.get(name).ok_or_else(unreadable)?;
     let n = value
         .as_u64()
         .or_else(|| value.as_f64().filter(|f| *f >= 1.0).map(|f| f as u64))
         .filter(|n| *n >= 1)
-        .ok_or_else(error::unreadable)?;
+        .ok_or_else(unreadable)?;
     Ok(usize::try_from(n).unwrap_or(usize::MAX).min(max))
 }
 
@@ -224,6 +248,8 @@ pub(crate) fn is_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn no_mail() -> Error {
-    Error::Rejected("this server does not offer JMAP mail".into())
+fn no_mail(missing: &str) -> Error {
+    Error::Rejected(format!(
+        "this server does not offer JMAP mail: the session lacks {missing}"
+    ))
 }

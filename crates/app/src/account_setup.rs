@@ -58,13 +58,16 @@ pub mod qobject {
         fn is_address(self: &AccountSetup, text: &QString) -> bool;
 
         /// Looks for the address's settings with the discovery ladder. Answers with `found`.
+        /// With `google` (the person chose Gmail) there is no lookup: the address takes
+        /// Google's servers, whatever its domain.
         #[qinvokable]
-        fn find(self: Pin<&mut AccountSetup>, address: &QString);
+        fn find(self: Pin<&mut AccountSetup>, address: &QString, google: bool);
 
-        /// Tests `request` (`{settings, fallback_user, certificate}`) with the password: the
-        /// keyring, then IMAP, then SMTP. With `certificate` (Proton Mail Bridge, the
-        /// fingerprint the person trusted), both servers accept only that certificate. Answers
-        /// with `stage` per server, then `checked`.
+        /// Tests `request` (`{address, google, settings, fallback_user, certificate, jmap}`) with
+        /// the password: the keyring, then IMAP, then SMTP. With `google` (the password is a
+        /// Google app password), the servers are Google's, whatever the request names. With
+        /// `certificate` (Proton Mail Bridge, the fingerprint the person trusted), both servers
+        /// accept only that certificate. Answers with `stage` per server, then `checked`.
         #[qinvokable]
         fn check(self: Pin<&mut AccountSetup>, request: &QString, password: &QString);
 
@@ -112,8 +115,8 @@ pub mod qobject {
         #[cxx_name = "findCalendar"]
         fn find_calendar(self: Pin<&mut AccountSetup>, request: &QString, password: &QString);
 
-        /// Saves the Account (`{address, name, settings, profile, calendar, certificate}` from a
-        /// passed check; `calendar` is `{home_set, discovered}` from `calendarFound`, or null;
+        /// Saves the Account (`{address, google, name, settings, profile, calendar, certificate}`
+        /// from a passed check; `calendar` is `{home_set, discovered}` from `calendarFound`, or null;
         /// `certificate` is the Bridge fingerprint the check accepted, or null) and
         /// starts syncing it. `calendar_password` is empty when the mail password opens the
         /// calendar. Answers with `saved`.
@@ -198,7 +201,7 @@ use hyperbox_core::contract::source::PasswordSource;
 use hyperbox_imap::setup::{self, CertificateReason, Problem, ProblemKind, Side};
 use hyperbox_imap::{Fingerprint, ImapSettings, Security, Server};
 use hyperbox_providers::discovery::{self, Cancel, Discovery, Found, Ladder, Step};
-use hyperbox_providers::{CalendarService, Profile};
+use hyperbox_providers::{CalendarService, GOOGLE, Profile};
 use hyperbox_sync::{AccountState, Event};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -239,6 +242,9 @@ impl Default for AccountSetupRust {
 struct Request {
     #[serde(default)]
     address: String,
+    /// The password is a Google app password: only Google's servers may get it.
+    #[serde(default)]
+    google: bool,
     #[serde(default)]
     name: String,
     settings: ImapSettings,
@@ -268,6 +274,24 @@ struct TrustedCertificate {
 }
 
 impl Request {
+    /// Reads a request of QML. With `google`, Google's servers replace the servers it names, so
+    /// no lookup result and no field of the page can send the app password anywhere else.
+    fn read(json: &str) -> serde_json::Result<Self> {
+        let request: Self = serde_json::from_str(json)?;
+        if !request.google {
+            return Ok(request);
+        }
+        Ok(Self {
+            settings: setup::gmail_settings(request.address.trim()),
+            fallback_user: None,
+            profile: Some(ProfileId::Google),
+            calendar: None,
+            certificate: None,
+            jmap: None,
+            ..request
+        })
+    }
+
     /// The trusted Bridge certificate; a fingerprint that does not read is an error.
     fn certificate(&self) -> Result<Option<Trusted>, ()> {
         self.certificate
@@ -403,7 +427,7 @@ impl qobject::AccountSetup {
         QString::from(json.to_string().as_str())
     }
 
-    fn find(mut self: Pin<&mut Self>, address: &QString) {
+    fn find(mut self: Pin<&mut Self>, address: &QString, google: bool) {
         let run = self.as_mut().next_run();
         let address = address.to_string().trim().to_owned();
         let cancel = self.cancel.clone();
@@ -412,6 +436,8 @@ impl qobject::AccountSetup {
         s.spawn(async move {
             let json = if s.account_with_address(&address).is_some() {
                 json!({ "address": address, "duplicate": true })
+            } else if google {
+                found_json(&address, discovery::with_profile(&GOOGLE, &address).ok())
             } else if s.is_demo() {
                 // The demo (tools, tests) never goes on the network: profiles by domain only.
                 found_json(&address, discovery::by_profile(&address).ok())
@@ -432,7 +458,7 @@ impl qobject::AccountSetup {
 
     fn check(mut self: Pin<&mut Self>, request: &QString, password: &QString) {
         let run = self.as_mut().next_run();
-        let request: Request = match serde_json::from_str(&request.to_string()) {
+        let request = match Request::read(&request.to_string()) {
             Ok(r) => r,
             Err(_) => {
                 let failed = failure(Side::Imap, ProblemKind::CannotConnect);
@@ -441,8 +467,9 @@ impl qobject::AccountSetup {
             }
         };
         let s = service();
-        // The demo never connects to Bridge (`find_bridge`): the tests send its answers.
-        if s.is_demo() && request.certificate.is_some() {
+        // The demo never connects to Bridge (`find_bridge`) or to Google: the tests send their
+        // answers.
+        if s.is_demo() && (request.google || request.certificate.is_some()) {
             return;
         }
         let password = secret(password);
@@ -579,7 +606,7 @@ impl qobject::AccountSetup {
         calendar_password: &QString,
     ) {
         let qt = self.qt_thread();
-        let request: Request = match serde_json::from_str(&request.to_string()) {
+        let request = match Request::read(&request.to_string()) {
             Ok(r) => r,
             Err(_) => {
                 self.saved(QString::from(r#"{"ok":false,"kind":"failed"}"#));
@@ -834,7 +861,12 @@ fn bridge_json(found: Result<setup::BridgeCertificate, ProblemKind>) -> Value {
 /// address's own discovery runs first; when it finds no home, the profile's CalDAV host is
 /// tried: the person picked that provider, or setup found it and the mail already uses it. A
 /// found home is listed once, so the calendar names show before the first sync.
+///
+/// Google's calendar opens only with a Google sign-in: no server is asked with its password.
 async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &str) -> Value {
+    if request.profile == Some(ProfileId::Google) {
+        return json!({ "ok": false, "kind": "not_found" });
+    }
     let credentials = || Credentials::new(request.user.as_str(), password);
     let Ok(discovery) = hyperbox_caldav::Discovery::new(Arc::clone(&net), credentials()) else {
         return json!({ "ok": false, "kind": "not_found" });
@@ -1376,6 +1408,52 @@ mod tests {
         assert_eq!(saved(aol), Some(ProfileId::Generic));
     }
 
+    /// The Gmail page takes an address on any domain, with no lookup of it.
+    #[test]
+    fn a_google_address_on_any_domain_gets_googles_servers() {
+        let found = found_json(
+            "lina@example.com",
+            discovery::with_profile(&GOOGLE, "lina@example.com").ok(),
+        );
+        assert_eq!(found["settings"]["imap"]["host"], "imap.gmail.com");
+        assert_eq!(found["settings"]["smtp"]["host"], "smtp.gmail.com");
+        assert_eq!(found["settings"]["user"], "lina@example.com");
+        assert_eq!(found["profile"], "google");
+        assert_eq!(found["jmap"], Value::Null);
+    }
+
+    /// A Google app password goes to Google's servers also when the request names others; the
+    /// same request for another provider keeps its servers.
+    #[test]
+    fn a_google_app_password_goes_only_to_googles_servers() {
+        let request = |google: bool| {
+            let server = |host: &str| json!({ "host": host, "port": 993, "security": "tls" });
+            let request = json!({
+                "address": " lina@example.com ", "google": google, "profile": "generic",
+                "settings": {
+                    "imap": server("imap.example.com"), "smtp": server("smtp.example.com"),
+                    "user": "other@example.com", "sent_copy": true,
+                },
+                "fallback_user": "lina",
+                "jmap": "https://jmap.example.com/session",
+                "calendar": { "home_set": "https://dav.example.com/", "discovered": null },
+                "certificate": { "fingerprint": Fingerprint::of(b"other").to_string() },
+            });
+            Request::read(&request.to_string()).expect("the request parses")
+        };
+        let gmail = request(true);
+        assert_eq!(gmail.settings, setup::gmail_settings("lina@example.com"));
+        assert_eq!(gmail.settings.imap.host, "imap.gmail.com");
+        assert_eq!(gmail.settings.smtp.host, "smtp.gmail.com");
+        assert_eq!(gmail.profile, Some(ProfileId::Google));
+        assert_eq!((gmail.jmap, gmail.fallback_user), (None, None));
+        assert!(gmail.calendar.is_none() && gmail.certificate.is_none());
+
+        let other = request(false);
+        assert_eq!(other.settings.imap.host, "imap.example.com");
+        assert!(other.jmap.is_some() && other.calendar.is_some());
+    }
+
     /// A Proton address is Proton Mail Bridge on this computer, saved as `Proton` with the
     /// certificate the person trusted; a damaged certificate value is refused, never dropped.
     #[test]
@@ -1605,6 +1683,31 @@ mod tests {
             };
             find_calendar(fake.clone(), &request, PASSWORD).await;
             assert!(!fake.requests("caldav.aol.com").await.is_empty());
+        }
+
+        /// A Google account's password opens no CalDAV calendar: the address's domain is not
+        /// asked, though it has one.
+        #[tokio::test]
+        async fn a_google_password_asks_no_calendar_server() {
+            let address = "lina@example.com";
+            let mut fake = FakeCalDav::new();
+            let own = DavState {
+                user: address.into(),
+                ..DavState::default()
+            };
+            fake.host("example.com", own).await;
+            let fake = Arc::new(fake);
+            for (profile, asked) in [(ProfileId::Google, false), (ProfileId::Generic, true)] {
+                let request = CalendarRequest {
+                    address: address.into(),
+                    user: address.into(),
+                    profile: Some(profile),
+                    url: None,
+                };
+                find_calendar(fake.clone(), &request, PASSWORD).await;
+                let requests = fake.requests("example.com").await;
+                assert_eq!(!requests.is_empty(), asked, "{profile:?}: {requests:?}");
+            }
         }
 
         /// The states the cards show: a refused password, nothing found, an unverified host, a

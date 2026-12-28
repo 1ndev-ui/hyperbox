@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hyperbox_caldav::{Credentials, Discovery, Found, Net, Quirks, Service, Step};
+use hyperbox_caldav::{Candidate, Credentials, Discovery, Found, Net, Quirks, Service, Step};
 use hyperbox_conformance::caldav::{Collection, DavState, FakeCalDav, credentials};
 use hyperbox_core::contract::Error;
 
@@ -69,7 +69,21 @@ async fn the_password_goes_only_after_a_challenge() {
 
     assert_eq!(
         fake.authorizations("caldav.fastmail.com").await,
-        [false, true, true]
+        [false, false, true, true]
+    );
+}
+
+/// Fastmail's root answers 404: its host alone starts where its discovery does.
+#[tokio::test]
+async fn a_providers_host_typed_alone_finds_the_calendars() {
+    let fake = Arc::new(FakeCalDav::fastmail(FASTMAIL).await);
+    let host = Candidate::typed("https://caldav.fastmail.com/").unwrap();
+
+    let found = discovery(&fake, credentials(FASTMAIL)).connect(host).await;
+
+    assert_eq!(
+        service(found.unwrap()).home.as_str(),
+        "https://caldav.fastmail.com/dav/calendars/user/lina@fastmail.com/"
     );
 }
 
@@ -212,7 +226,7 @@ async fn a_well_known_redirect_off_the_site_is_unverified_until_confirmed() {
             user: ADDRESS.into(),
             redirects: [(
                 "/.well-known/caldav/".to_string(),
-                "https://caldav.fastmail.com/".to_string(),
+                "https://caldav.fastmail.com/dav/calendars".to_string(),
             )]
             .into(),
             ..DavState::default()
@@ -227,7 +241,10 @@ async fn a_well_known_redirect_off_the_site_is_unverified_until_confirmed() {
     };
 
     assert!(!candidate.verified());
-    assert_eq!(candidate.url().as_str(), "https://caldav.fastmail.com/");
+    assert_eq!(
+        candidate.url().as_str(),
+        "https://caldav.fastmail.com/dav/calendars"
+    );
     assert!(fake.requests("caldav.fastmail.com").await.is_empty());
 
     // The person said yes.

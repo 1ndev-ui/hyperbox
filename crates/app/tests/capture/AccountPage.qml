@@ -3,11 +3,12 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for the account page of a Microsoft account (artboard AccountProvider
-// microsoft and signIn: the Sign-in row). The out file's name picks the state:
+// Capture driver for the account page of a Microsoft or a Fastmail account (artboard
+// AccountProvider microsoft and signIn: the Sign-in row). The out file's name picks the state:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/AccountPage.qml /tmp/account/account-<state>-dark.png 1280 800 dark
 // States: account-microsoft (signed in), account-signIn (Microsoft ended the sign-in),
-// account-smtpOff (artboard FixSmtpOff page: on IMAP and SMTP, sending through Microsoft).
+// account-smtpOff (artboard FixSmtpOff page: on IMAP and SMTP, sending through Microsoft),
+// account-fastmail and account-fastmailSignIn (the same two for Fastmail).
 // The other Services rows come with their slices.
 Rectangle {
     id: test
@@ -18,7 +19,11 @@ Rectangle {
 
     readonly property string out: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))[2]
     readonly property string scenario: out.replace(/^.*\//, "").replace(/\.png$/, "").replace(/-(dark|light)$/, "")
-    readonly property var account: ({ id: 7, tone: 3, name: "Work", address: "you@work.example.com",
+    readonly property bool fastmail: scenario.startsWith("account-fastmail")
+    readonly property var account: fastmail ? ({ id: 7, tone: 3, name: "Fastmail", address: "sam@example.net",
+        provider: "fastmail", providerName: "Fastmail", signIn: "fastmail", server: "",
+        mailHost: "api.fastmail.com", sendHost: "api.fastmail.com", calendar: true })
+        : ({ id: 7, tone: 3, name: "Work", address: "you@work.example.com",
         provider: "microsoft", providerName: "Microsoft 365", signIn: "microsoft", server: "",
         mailHost: "outlook.office365.com", sendHost: "smtp.office365.com", calendar: true })
 
@@ -36,7 +41,7 @@ Rectangle {
             Layout.fillHeight: true
             account: test.account
             accounts: [test.account]
-            signInExpired: test.scenario === "account-signIn"
+            signInExpired: ["account-signIn", "account-fastmailSignIn"].includes(test.scenario)
             syncState: test.scenario === "account-smtpOff" ? { state: "idle", fix: "", blocked: {}, graphSend: true } : null
             calendars: 4
         }

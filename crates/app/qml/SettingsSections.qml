@@ -11,7 +11,7 @@ QtObject {
         [qsTr("Import and export")]: "download",
         [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
         [qsTr("About")]: "info" })
-    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup, sender photos, updates and usage data"),
+    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup, reading, sender photos, updates and usage data"),
         [qsTr("Appearance")]: qsTr("Theme, style, layout, mail list and messages"), [qsTr("Keyboard")]: qsTr("Keys for each action, and keys of your own"),
         [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Import and export")]: qsTr("Move Hyperbox to another computer, or keep a copy"),

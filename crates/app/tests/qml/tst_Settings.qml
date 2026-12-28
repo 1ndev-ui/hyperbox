@@ -56,6 +56,7 @@ Item {
     // walk again on every change of any `visible` or `children` it read, so each page change took
     // seconds (the test took 151 s and the runner killed it at 90 s).
     property var undoSend: null
+    property var markRead: null
 
     readonly property var shell: main.contentItem.children[0].children.find(c => c.item && c.item.compose)?.item ?? null
     readonly property var settings: main.contentItem.children[0].children.find(c => c.item && c.item.removeDialog)?.item ?? null
@@ -247,6 +248,20 @@ Item {
               then: () => test.click(test.pages.remoteImages) },
             { what: "remote images are blocked again", until: () => test.settings.privacy.blockRemoteImages,
               then: () => test.nav("General") },
+            { what: "General shows Mark as read", until: () => test.settings.section === "General" && !!test.named("markReadSelect") && !test.pages.stack.busy,
+              then: () => {
+                  test.markRead = test.named("markReadSelect")
+                  check(test.markRead.value === "open" && test.shell.readDelay === 100, "a thread is read as soon as it opens by default")
+                  test.click(test.markRead.trigger)
+              } },
+            { what: "the Mark as read list opens", until: () => test.markRead.list?.opened,
+              then: () => test.click(test.find(test.markRead.list.contentItem, "After 5 seconds")) },
+            { what: "a delay reaches the mail", until: () => test.settings.reading.markRead === "5" && test.shell.readDelay === 5000 && !test.markRead.list.visible,
+              then: () => test.click(test.markRead.trigger) },
+            { what: "the Mark as read list opens again", until: () => test.markRead.list.opened,
+              then: () => test.click(test.find(test.markRead.list.contentItem, "Manually")) },
+            { what: "Manually reaches the mail", until: () => test.shell.readDelay === -1 && !test.markRead.list.visible,
+              then: () => test.settings.reading.markRead = "open" },
             { what: "General shows the sender photos", until: () => test.settings.section === "General" && !!test.named("gravatarSwitch") && !test.pages.stack.busy,
               then: () => {
                   Scroll.reveal(test.named("senderFacesChoice"))

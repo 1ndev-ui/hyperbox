@@ -19,6 +19,7 @@
 //! | `older-offline`, `older-busy`, `older-signin` | as `older`, but every older page fails: no network, a server that asks to wait 60 s, a sign-in that expired |
 //! | `fix-outlook`, `fix-fastmail`, `fix-consent`, `fix-bridge` | one Account needs the person (see [`Fix`]); the others sync as the demo |
 //! | `fix-smtp` | the Work Account is Microsoft 365 on IMAP and SMTP, and sends through Graph: its tenant turned SMTP AUTH off. Every Account syncs |
+//! | `fastmail` | as the demo; the second Account is a Fastmail one on JMAP, signed in in the browser |
 //! | `send-slow` | as the demo; the server takes each send after [`SLOW_SEND`] |
 //! | `send-reject`, `send-signin`, `send-blocked` | as the demo; every send is refused for good (a recipient the server does not know), needs a new sign-in, or meets a submission that waits for an admin's approval (the mail still syncs) |
 //! | `send-offline` | as the demo; every send fails with no network, until a person refreshes (`MailService.retry()`) after the first such failure |
@@ -76,6 +77,8 @@ pub enum Stage {
     Older(OlderEnd),
     Body(BodyEnd),
     Fix(Fix),
+    /// The Account of [`Fix::Fastmail`] is a Fastmail one on JMAP.
+    Fastmail,
     Send(SendEnd),
     Copy(ServerCopy),
 }
@@ -339,6 +342,7 @@ impl Stage {
             "fix-consent" => Some(Stage::Fix(Fix::Consent)),
             "fix-bridge" => Some(Stage::Fix(Fix::Bridge)),
             "fix-smtp" => Some(Stage::Fix(Fix::Smtp)),
+            "fastmail" => Some(Stage::Fastmail),
             "send-slow" => Some(Stage::Send(SendEnd::Slow)),
             "send-reject" => Some(Stage::Send(SendEnd::Reject)),
             "send-signin" => Some(Stage::Send(SendEnd::SignIn)),
@@ -353,11 +357,22 @@ impl Stage {
     }
 
     /// The demo Account `demo` as this stage has it: in a `fix-` stage the Account it names is
-    /// the provider's, and in `send-copy-graph` every Account is a Microsoft one that sends
+    /// the provider's, in `fastmail` the second one is Fastmail's with its Archive folder, and in
+    /// `send-copy-graph` every Account is a Microsoft one that sends
     /// through Graph. The demo's mail rules and settings stay.
     pub fn account(self, demo: Account) -> Account {
         match self {
             Stage::Fix(fix) if fix.tone() == demo.tone => fix.account(demo),
+            Stage::Fastmail if demo.tone == Fix::Fastmail.tone() => Account {
+                settings: demo.settings,
+                ..super::fastmail::fastmail_account(
+                    "sam@example.net".into(),
+                    "Fastmail".into(),
+                    demo.tone,
+                    serde_json::Value::Null,
+                    None,
+                )
+            },
             Stage::Copy(ServerCopy::Graph) => Account {
                 calendar: demo.calendar,
                 semantics: demo.semantics,
@@ -552,6 +567,7 @@ impl MailSource for Staged {
                 | Stage::Search
                 | Stage::SlowFiles
                 | Stage::Fix(_)
+                | Stage::Fastmail
                 | Stage::Send(_)
                 | Stage::Copy(_) => {}
             }
@@ -909,6 +925,7 @@ mod tests {
         assert_eq!(Stage::parse("Busy"), None);
         assert_eq!(Stage::parse(""), None);
         for (value, stage) in [
+            ("fastmail", Stage::Fastmail),
             ("send-slow", Stage::Send(SendEnd::Slow)),
             ("send-reject", Stage::Send(SendEnd::Reject)),
             ("send-signin", Stage::Send(SendEnd::SignIn)),

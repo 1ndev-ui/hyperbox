@@ -99,6 +99,7 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
         },
         "signIn": sign_in,
         "server": server,
+        "jmap": jmap.is_some(),
         "mailHost": hosts.0,
         "sendHost": hosts.1,
         "mailPort": ports.0,
@@ -472,6 +473,8 @@ mod tests {
             ..generic.clone()
         };
         assert_eq!(account_info(&jmap)["archivePicker"], true);
+        assert_eq!(account_info(&jmap)["jmap"], true);
+        assert_eq!(account_info(&generic)["jmap"], false);
         let graph = Account {
             mail: hyperbox_core::contract::model::ServiceConfig::new(
                 MailBackend::Graph,

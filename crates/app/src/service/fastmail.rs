@@ -66,7 +66,7 @@ impl TokenSource for NewToken {
 }
 
 /// A new Fastmail Account (id 0 until the store saves it) with the client of its sign-in.
-fn fastmail_account(
+pub(super) fn fastmail_account(
     address: String,
     name: String,
     tone: u8,

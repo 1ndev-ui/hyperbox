@@ -15,7 +15,7 @@ SettingsPage {
 
     // { id, tone, name, address, provider: google | microsoft | fastmail | icloud | yahoo |
     // proton | generic, providerName, signIn: google | microsoft | fastmail | password,
-    // server, mailHost,
+    // server, jmap (the account reads and sends over JMAP), mailHost,
     // sendHost, mailPort, sendPort, calendar, help: { settings, plans } } (MailService.accountsJson).
     required property var account
     // Every account, for the marks in use.
@@ -392,11 +392,12 @@ SettingsPage {
         title: qsTr("Sign-in")
         SettingCard {
             // IMAP. "Edit" (a new connection test) and "Change password" come with their flows;
-            // until then the rows say where the account connects and where its password is.
+            // until then the rows say where the account connects and where its password is. A JMAP
+            // account has one server for both, also with a sign-in in the browser.
             SettingRow {
-                visible: root.imap && root.fix === ""
+                visible: (root.imap || root.account.jmap === true) && root.fix === ""
                 title: qsTr("Server")
-                description: root.account.mailHost && root.account.sendHost
+                description: !root.account.jmap && root.account.mailHost && root.account.sendHost
                     ? qsTr("Incoming %1 · Outgoing %2").arg(root.account.mailHost).arg(root.account.sendHost)
                     : root.account.server ?? ""
             }

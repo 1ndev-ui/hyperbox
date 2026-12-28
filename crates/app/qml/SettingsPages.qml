@@ -280,12 +280,17 @@ Item {
     onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
-    // The account's "Archive folder" choice: read when its page opens and after each change.
-    function requestArchive(fresh) {
-        if (fresh) accountPage.archiveFacts = null
-        if (account?.archivePicker) MailService.archiveFolders(account.id)
+    // The account's "Archive folder" choice: read when its page opens and after each change. It
+    // follows `account`, not `accountId`: a handler of `accountId` can run before `account` has
+    // its new value, and then nothing was read.
+    readonly property real archiveAccount: account?.archivePicker ? account.id : -1
+    function requestArchive() {
+        if (archiveAccount >= 0) MailService.archiveFolders(archiveAccount)
     }
-    onAccountIdChanged: requestArchive(true)
+    onArchiveAccountChanged: {
+        accountPage.archiveFacts = null
+        requestArchive()
+    }
 
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
@@ -385,7 +390,7 @@ Item {
             if (account === root.accountId) accountPage.archiveFacts = JSON.parse(json)
         }
         function onAccountUpdated(account, error) {
-            if (account === root.accountId) root.requestArchive(false)
+            if (account === root.accountId) root.requestArchive()
             if (account === root.importingFor) {
                 root.importingFor = -1
                 if (error === "") {

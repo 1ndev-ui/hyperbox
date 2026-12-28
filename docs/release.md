@@ -29,7 +29,7 @@ A person chooses in Settings › General › Updates › Version. With no choice
 
 An older version refuses mail data that a newer one changed. So each build says which data it reads: `packaging/data-format` holds the version of the mail store, of the queue of changes, and of the other files, and the pack scripts put it in the release notes of the update package. The app goes back only to a release that reads the data of the running version; else it stays on the nightly and says that it waits (`crates/app/src/updater/choice.rs`). A test fails when `data-format` does not follow the store or the queue. Raise its last number when an older version cannot read another file that this one writes.
 
-`packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both.
+`packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both, and the update check.
 
 ## Updates (Velopack)
 
@@ -41,6 +41,20 @@ The feed is `releases.<channel>.json` in the newest GitHub release of `daedlock/
 - A pre-release is not in the stable feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
 - The app counts how often an install failed (`update-attempt` in its data folder). After two tries it downloads the package again; after five, only "Restart to update" tries. A newer release starts from zero, and the app looks for one also while an update waits.
 - The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
+
+### The update check
+
+An app that cannot update stays broken: no later release can reach it. So nothing is published before `packaging/update_check.py` passed on Linux, macOS and Windows, x86_64 and arm64 (`.github/workflows/update-check.yml`), for a nightly and for a stable release. It uses the installers and the update packages that people get:
+
+1. It installs the last stable release, which updates to the new build. The new build then updates to a next version (the same build with a higher number), so the new build is not a dead end.
+2. It installs the last nightly, which updates to the new build. A new nightly then goes back to the last stable release, or stays when that release cannot read its data.
+
+After each update the right version must be installed and start, run for 15 seconds, and still have its settings and an undamaged mail store.
+
+- **It failed:** the log ends with the installed version, the update packages and the app's log. Do not publish the draft by hand. Correct the code, then make a new release. When GitHub or the network was the cause, use "Re-run failed jobs". When GitHub had no machine for a job (often a Mac), `.github/workflows/release-again.yml` does this by itself, at most three times.
+- **A change of the check:** Actions → **Update check** → **Run workflow** tests a version that is already published.
+- **On your machine (Linux only):** `docker run --rm -v <files>:/files:ro -v "$PWD:/src:ro" ubuntu:24.04 /src/packaging/appimage/update-check.sh /files --version X.Y.Z --channel linux-x86_64`. Never run `update_check.py` outside a container: it replaces the installed Hyperbox.
+- It does not test a power cut in the middle of an install, a full disk, or a folder that the app cannot write.
 
 ### AppImage managers
 
@@ -163,7 +177,8 @@ The run does the rest:
 | `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the nightly's commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
 | `build (x86_64)` (and `build (aarch64)` when it is on) | Build that commit (see above) with `HYPERBOX_VERSION=X.Y.Z`, and upload the files to the draft. |
 | `checks` | The full checks, when no nightly tested the commit. |
-| `publish` | Adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
+| `update-check` | On each system, updates the published versions to this build, and this build to a next one (see [The update check](#the-update-check)). |
+| `publish` | Only when all of these passed: adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
 
 **A nightly now:** run it with `channel` = `nightly`. When the newest commit already has a nightly, the run stops after `prepare`. The run at night starts by itself (the cron line asks for 02:30 UTC; GitHub often starts it hours later).
 

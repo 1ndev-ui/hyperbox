@@ -300,6 +300,11 @@ Item {
                   // Back to the defaults, for the next test in the same settings folder.
                   test.settings.notifications.setScope(JSON.parse(MailService.accountsJson)[0], "same")
                   test.settings.notifications.scope = "people"
+                  check(test.named("signInCodes").checked && test.shell.signInCodes, "sign-in codes start on")
+                  test.click(test.named("signInCodes"))
+                  check(!test.settings.notifications.codes && !test.shell.signInCodes, "the switch takes the codes out of the list")
+                  test.click(test.named("signInCodes"))
+                  check(test.settings.notifications.codes && test.shell.signInCodes, "and brings them back")
                   check(test.named("bookingNotifyHere").checked, "booking notifications start on")
                   test.click(test.named("bookingNotifyHere"))
               } },

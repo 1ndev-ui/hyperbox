@@ -27,6 +27,7 @@ pub mod qobject {
             scope: &QString,
             accounts: &QString,
             twelve_hour: bool,
+            codes: bool,
         );
         #[qinvokable]
         #[cxx_name = "setForeground"]
@@ -99,6 +100,8 @@ struct Preferences {
     calendar_shown: bool,
     /// The locale's clock: "2:00 PM" or "14:00" in reminder summaries.
     twelve_hour: bool,
+    /// "Sign-in codes": a mail with a code notifies with the code.
+    codes: bool,
 }
 
 impl Preferences {
@@ -192,6 +195,7 @@ impl Default for DesktopNotificationsRust {
                 foreground: true,
                 calendar_shown: false,
                 twelve_hour: false,
+                codes: false,
             })
             .0,
             requests: None,
@@ -240,7 +244,7 @@ impl cxx_qt::Initialize for qobject::DesktopNotifications {
 impl qobject::DesktopNotifications {
     /// `scope` is "all", "people" or "nothing"; `accounts` is a JSON list of
     /// `[account id, scope]` for the accounts with their own choice.
-    fn configure(&self, scope: &QString, accounts: &QString, twelve_hour: bool) {
+    fn configure(&self, scope: &QString, accounts: &QString, twelve_hour: bool, codes: bool) {
         let scope = serde_json::Value::String(scope.to_string());
         let (Ok(scope), Ok(accounts)) = (
             serde_json::from_value(scope),
@@ -253,6 +257,7 @@ impl qobject::DesktopNotifications {
             prefs.scope = scope;
             prefs.accounts = accounts.into_iter().collect();
             prefs.twelve_hour = twelve_hour;
+            prefs.codes = codes;
         });
     }
 

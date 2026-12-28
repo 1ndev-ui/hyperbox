@@ -269,8 +269,11 @@ AppFrame {
 
     // Apply the global preference to every mailbox.
     property bool searchOnServer: true
+    // Settings › Notifications › Sign-in codes.
+    property bool signInCodes: true
     ThreadListModel {
         id: inbox
+        codes: root.signInCodes
         // The first rows arrive after the first sync: open the newest Thread.
         onThreadCountChanged: if (!root.draftsView && !root.restoringMailbox && root.pendingThread < 0 && !searching && !root.searchReturn && list.currentIndex < 0 && threadCount > 0 && root.addedAccount === "" && root.viewing === null) list.currentIndex = 0
     }
@@ -2018,6 +2021,7 @@ AppFrame {
             status.askRefresh()
             root.scope < 0 ? MailService.retry() : MailService.retryAccount(root.scope)
         }
+        onCodeCopyRequested: code => root.messageStack.copyText(code)
         enabled: root.mailContentActive
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {

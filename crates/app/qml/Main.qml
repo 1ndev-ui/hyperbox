@@ -301,6 +301,8 @@ Window {
         property string scope: "people"
         // JSON: account key → that account's own choice; "Same as all accounts" has no entry.
         property string accountScopes: "{}"
+        // The code of a new sign-in mail shows in the thread list and in its notification.
+        property bool codes: true
         property bool login: false
         // macOS: where Hyperbox shows (Settings › General): "dockAndMenuBar", "dock" or "menuBar"
         // (the Dock only while a window is open). Apple's guidelines let the person choose.
@@ -355,12 +357,13 @@ Window {
     property QtObject desktop: null
     property bool desktopStarted: false
     function configureNotifications() {
-        if (desktopStarted) desktop.configure(notificationPrefs.scope, notificationScopes, /ap/i.test(Format.locale.timeFormat(Locale.ShortFormat)))
+        if (desktopStarted) desktop.configure(notificationPrefs.scope, notificationScopes, /ap/i.test(Format.locale.timeFormat(Locale.ShortFormat)), notificationPrefs.codes)
     }
     onNotificationScopesChanged: configureNotifications()
     Connections {
         target: notificationPrefs
         function onScopeChanged() { window.configureNotifications() }
+        function onCodesChanged() { window.configureNotifications() }
     }
     readonly property bool lookingAtMail: active && visible && visibility !== Window.Minimized
     // A calendar change cross-fades in the shown Calendar instead of a notification (CR4).
@@ -1020,6 +1023,7 @@ Window {
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
                 markRead: readingSettings.markRead
                 searchOnServer: advancedSettings.searchOnServer
+                signInCodes: notificationPrefs.codes
                 editorSettings: advancedSettings
                 onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
                 markExternal: composeSettings.markExternal

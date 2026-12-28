@@ -55,7 +55,7 @@ Item {
         signal activated(string kind, real account, real target, string detail, string token)
         function setForeground(value) {}
         function setCalendarShown(value) {}
-        function configure(all, json, twelveHour) {}
+        function configure(all, json, twelveHour, codes) {}
         function stillRunning() {}
         function updateAvailable(title, body, button) { updateNotices = updateNotices.concat([[title, body, button].join("|")]) }
     }

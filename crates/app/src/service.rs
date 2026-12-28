@@ -322,13 +322,15 @@ impl Service {
 
     /// The demo: the three demo Accounts, each synced from its `DemoSource`. With
     /// `HYPERBOX_DEMO_COPIES=n` every Account serves its mail `n` times (speed checks); with
-    /// `HYPERBOX_DEMO_STATE` every Account syncs in that state (module `staged`).
+    /// `HYPERBOX_DEMO_STATE` every Account syncs in that state (module `staged`); with
+    /// `HYPERBOX_DEMO_CODE` the first Account has a new sign-in code.
     async fn demo() -> Result<Parts> {
         let stage = staged::Stage::from_env();
         let copies = std::env::var("HYPERBOX_DEMO_COPIES")
             .ok()
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|&n| n > 0);
+        let code = std::env::var_os("HYPERBOX_DEMO_CODE").is_some();
         let store = SqliteStore::in_memory()?;
         // The queue is the engine's own file; the demo keeps it per process, in /tmp.
         let queue =
@@ -348,6 +350,9 @@ impl Service {
             let session = match (stage, copies) {
                 (Some(stage), _) => Session::single(Arc::new(staged::Staged::new(stage, tone))),
                 (None, Some(n)) => Session::single(Arc::new(DemoSource::repeated(tone, n))),
+                (None, None) if code && tone == 1 => {
+                    Session::single(Arc::new(DemoSource::with_code(tone)))
+                }
                 (None, None) => Session::single(Arc::new(DemoSource::new(tone))),
             };
             engine.start(id, session, DEFAULT_POLL)?;

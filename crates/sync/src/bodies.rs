@@ -150,7 +150,7 @@ pub async fn fetch(
     };
     let parsed = Instant::now();
     let id = remote_id.clone();
-    let now = clock.now_ms();
+    let now = clock.mail_now_ms();
     let (attachments, code, body, invitation) =
         tokio::task::spawn_blocking(
             move || match hyperbox_mime::parse(&raw, account, &id, None) {

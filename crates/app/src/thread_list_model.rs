@@ -87,6 +87,8 @@ pub mod qobject {
         // While true, a reload's rows wait (at most `HOLD_CAP`): rows that slide to their new
         // places never meet a second change. `setSending` applies at once.
         #[qproperty(bool, hold, READ, WRITE = set_hold, NOTIFY)]
+        // "Sign-in codes" (Settings, Notifications): the rows show their code (`rows::show_codes`).
+        #[qproperty(bool, codes, READ, WRITE = set_codes, NOTIFY)]
         type ThreadListModel = super::ThreadListModelRust;
     }
 
@@ -241,6 +243,11 @@ pub mod qobject {
         #[cxx_name = "rowOf"]
         fn row_of(self: &ThreadListModel, thread: f64) -> i32;
 
+        /// The sign-in code that the row of this Thread shows, else empty.
+        #[qinvokable]
+        #[cxx_name = "codeOf"]
+        fn code_of(self: &ThreadListModel, thread: f64) -> QString;
+
         /// Archives the Thread: its row goes at once, the engine follows (local-first).
         #[qinvokable]
         fn archive(self: Pin<&mut ThreadListModel>, thread: f64);
@@ -295,6 +302,8 @@ pub mod qobject {
 
         fn set_hold(self: Pin<&mut ThreadListModel>, hold: bool);
 
+        fn set_codes(self: Pin<&mut ThreadListModel>, codes: bool);
+
         /// The rows of the view are on screen: after the first read of a new view, and after
         /// each reload.
         #[qsignal]
@@ -326,13 +335,14 @@ use hyperbox_core::contract::query::{Query, Term};
 use hyperbox_core::contract::store::{Count, Page, Store};
 use hyperbox_sync::{AccountState, Event};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::task::AbortHandle;
 
 use crate::mailbox::{self, Mailbox};
 use crate::service::{Service, service};
 use crate::view;
 use display::{Listed, Sending, SendingThread};
 use paging::FolderWindow;
-use rows::{Edit, Role, Row, edits, rows, selection_text};
+use rows::{Edit, Role, Row, edits, rows, selection_text, show_codes};
 
 /// Rows per page.
 const PAGE: u32 = 50;
@@ -415,6 +425,9 @@ pub struct ThreadListModelRust {
     /// The newest reload that waits for the end of the hold, and when the hold began.
     held: Option<Loaded>,
     held_since: Option<Instant>,
+    codes: bool,
+    /// When the next code on show is too old (ms), and the task that then takes it away.
+    codes_until: Option<(i64, AbortHandle)>,
 }
 
 /// A reload's answer, as `apply_loaded` takes it.
@@ -434,12 +447,20 @@ struct Loaded {
 
 impl Drop for ThreadListModelRust {
     fn drop(&mut self) {
+        if let Some((_, task)) = self.codes_until.take() {
+            task.abort();
+        }
         for (&account, window) in &self.folders {
             if window.remote.is_some() {
                 service().engine.select_folder(account, None);
             }
         }
     }
+}
+
+/// The clock of the mail on show: the demo's own, else the real one.
+fn now_ms() -> i64 {
+    (service().now).map_or_else(crate::mail_service::now_ms, |t| t.saturating_mul(1000))
 }
 
 fn count(n: usize) -> i32 {
@@ -1070,6 +1091,41 @@ impl qobject::ThreadListModel {
         rows
     }
 
+    fn set_codes(mut self: Pin<&mut Self>, codes: bool) {
+        if self.codes == codes {
+            return;
+        }
+        self.as_mut().rust_mut().codes = codes;
+        self.as_mut().codes_changed();
+        let rows = self.rows.clone();
+        self.replace_rows(rows);
+    }
+
+    /// Makes the rows again at `until`, when the next code on show is too old.
+    fn watch_codes(mut self: Pin<&mut Self>, until: Option<i64>) {
+        if self.codes_until.as_ref().map(|(at, _)| *at) == until {
+            return;
+        }
+        if let Some((_, task)) = self.as_mut().rust_mut().codes_until.take() {
+            task.abort();
+        }
+        // The demo's clock stands still.
+        let Some(at) = until.filter(|_| service().now.is_none()) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        let wait = Duration::from_millis(u64::try_from(at - now_ms()).unwrap_or_default());
+        let task = service().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(|mut model| {
+                model.as_mut().rust_mut().codes_until = None;
+                let rows = model.rows.clone();
+                model.replace_rows(rows);
+            });
+        });
+        self.rust_mut().codes_until = Some((at, task));
+    }
+
     fn holding(&self) -> bool {
         self.held_since
             .is_some_and(|since| since.elapsed() < HOLD_CAP)
@@ -1158,7 +1214,9 @@ impl qobject::ThreadListModel {
     /// Makes the rows equal to `new`, grouped and ordered by the view options, with few model
     /// changes (rows keep their place on screen), then publishes the groups.
     fn replace_rows(mut self: Pin<&mut Self>, new: Vec<Row>) {
-        let new = self.as_mut().with_sending(new);
+        let mut new = self.as_mut().with_sending(new);
+        let until = show_codes(&mut new, self.codes, now_ms());
+        self.as_mut().watch_codes(until);
         let grouping = self.grouping();
         let accounts: Vec<AccountId> = service().accounts().iter().map(|a| a.id).collect();
         let new = display::arrange(new, grouping, &accounts);
@@ -1627,6 +1685,13 @@ impl qobject::ThreadListModel {
             .iter()
             .position(|r| r.thread.id == id)
             .map_or(-1, count)
+    }
+
+    fn code_of(&self, thread: f64) -> QString {
+        let id = ThreadId(thread as i64);
+        let row = self.rows.iter().find(|r| r.thread.id == id);
+        row.map(|r| QString::from(r.code.as_str()))
+            .unwrap_or_default()
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {

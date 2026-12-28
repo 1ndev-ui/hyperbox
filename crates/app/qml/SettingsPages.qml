@@ -1633,6 +1633,17 @@ Item {
                         onActivated: v => root.notifications.scope = v
                     }
                 }
+                SettingRow {
+                    title: qsTr("Sign-in codes")
+                    description: qsTr("Show the code in the thread list and in a notification, even if you choose Mail from people.")
+                    Switch {
+                        objectName: "signInCodes"
+                        text: qsTr("Sign-in codes")
+                        hideLabel: true
+                        checked: root.notifications.codes
+                        onToggled: root.notifications.codes = checked
+                    }
+                }
             }
         }
         SettingGroup {

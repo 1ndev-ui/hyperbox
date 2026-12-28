@@ -75,7 +75,13 @@ impl Worker {
                     continue;
                 }
                 let map = self.folders_for(&changes).await?;
-                let steps = parse_page(account, changes, &map, Read::History, self.clock.now_ms());
+                let steps = parse_page(
+                    account,
+                    changes,
+                    &map,
+                    Read::History,
+                    self.clock.mail_now_ms(),
+                );
                 let saved = self
                     .db
                     .call(move |s| save(s, account, steps, None, false, false))
@@ -176,7 +182,7 @@ impl Worker {
             }
             let map = folders.clone();
             let read = if full { Read::History } else { Read::Changes };
-            let now = self.clock.now_ms();
+            let now = self.clock.mail_now_ms();
             let steps = tokio::task::spawn_blocking(move || {
                 parse_page(account, page.changes, &map, read, now)
             })
@@ -478,7 +484,7 @@ impl Worker {
         } else {
             Read::History
         };
-        let now = self.clock.now_ms();
+        let now = self.clock.mail_now_ms();
         let steps = tokio::task::spawn_blocking(move || {
             parse_page(account, page.changes, &folders, read, now)
         })
@@ -545,7 +551,7 @@ impl Worker {
             page => page?,
         };
         let folders = self.folders_for(&page.changes).await?;
-        let now = self.clock.now_ms();
+        let now = self.clock.mail_now_ms();
         let steps = tokio::task::spawn_blocking(move || {
             parse_page(account, page.changes, &folders, Read::History, now)
         })
@@ -651,7 +657,7 @@ impl Worker {
                 .map(Change::Summary)
                 .collect::<Vec<_>>();
             let folders = self.folders_for(&changes).await?;
-            let now = self.clock.now_ms();
+            let now = self.clock.mail_now_ms();
             tokio::task::spawn_blocking(move || {
                 parse_page(account, changes, &folders, Read::History, now)
             })

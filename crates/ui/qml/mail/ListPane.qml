@@ -44,6 +44,8 @@ T.Control {
     signal threadOpened(int index, int previousIndex)
     // An arrow key moved the cursor to another row.
     signal cursorMoved()
+    // A click on the verification code in a row.
+    signal codeCopyRequested(string code)
     // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
     // action ("archive", "delete" or "read") on the thread.
     property bool swipeActions: false
@@ -980,6 +982,8 @@ T.Control {
                 from: model.from ?? ""
                 avatarName: model.avatarName ?? ""
                 subject: model.subject ?? ""
+                code: root.plainRows ? "" : model.code ?? ""
+                onCodeClicked: root.codeCopyRequested(code)
                 snippet: root.previews ? model.snippet ?? "" : ""
                 // A model gives a Unix `date` (formatted here, in the locale) or a ready `time`.
                 time: model.date !== undefined ? Format.displayTime(model.date) : (model.time ?? "")

@@ -17,6 +17,7 @@ mod gate;
 pub mod http;
 mod limiter;
 pub mod public_host;
+mod upload;
 
 pub use backoff::Backoff;
 pub use gate::{Gate, Hold, Pass};

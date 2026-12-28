@@ -23,6 +23,8 @@ AppFrame {
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
+    // { markRead: open | seconds | manual } (QtCore Settings in Main.qml).
+    required property QtObject reading
     // { enabled, tool, model } (QtCore Settings in Main.qml): Settings › AI › AI in Hyperbox.
     required property QtObject ai
     // UpdateFlow (Main.qml): Settings › General.
@@ -139,6 +141,7 @@ AppFrame {
         desktop: root.desktop
         advanced: root.advanced
         compose: root.compose
+        reading: root.reading
         ai: root.ai
         updates: root.updates
         themeState: root.themeState

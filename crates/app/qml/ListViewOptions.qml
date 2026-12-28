@@ -90,7 +90,7 @@ Item {
     function toggle(keyboard = false) {
         if (popover.opened) return popover.close()
         // A press on the button closes the popover before its click: that click must not open it again.
-        if (Date.now() - popover.closedAt < 250) return
+        if (!keyboard && Date.now() - popover.closedAt < 250) return
         popover.keyboard = keyboard
         popover.open()
     }

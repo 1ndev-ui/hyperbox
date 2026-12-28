@@ -56,6 +56,10 @@ extern "C" fn hyperbox_qt_message(level: c_int, category: *const c_char, text: *
     } else {
         log(format_args!("{category}: {text}"));
     }
+    #[cfg(unix)]
+    if level == Level::Warn {
+        crate::session::lost_display(&text);
+    }
 }
 
 /// The file and line a QML message starts with (`qrc:/qt/qml/Hyperbox/qml/ListPane.qml:120:5: …`),

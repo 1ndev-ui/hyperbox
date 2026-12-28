@@ -51,6 +51,7 @@ pub mod platform_qml;
 pub mod qml_dev;
 pub mod sender_photo;
 pub mod service;
+pub mod session;
 mod signature_editor;
 mod signature_view;
 mod source_lines;

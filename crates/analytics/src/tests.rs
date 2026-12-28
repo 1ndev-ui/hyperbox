@@ -143,8 +143,12 @@ async fn advance(by: Duration) {
 }
 
 async fn quit(tx: &UnboundedSender<Command>) {
+    end(tx, true).await;
+}
+
+async fn end(tx: &UnboundedSender<Command>, send: bool) {
     let (reply, _done) = mpsc::channel();
-    tx.send(Command::Quit(reply)).unwrap();
+    tx.send(Command::Quit(send, reply)).unwrap();
     settle().await;
 }
 
@@ -625,6 +629,22 @@ async fn a_quit_sends_what_waits_with_the_minutes_counts() {
         assert_eq!(fake.events(), ["app.quit", "app.mail.render.failed"]);
         let state = State::load(&dir);
         assert!(state.queue.is_empty() && state.counts.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_by_the_system_sends_nothing_and_keeps_the_quit_for_the_next_start() {
+    let (dir, fake) = (dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, dir| async move {
+        tx.send(Command::Record(Event::AppQuit {
+            ran_s: 40,
+            screen: Some(Screen::Mail),
+        }))
+        .unwrap();
+        end(&tx, false).await;
+        assert!(fake.events().is_empty());
+        assert_eq!(State::load(&dir).queue.len(), 1);
     })
     .await;
 }

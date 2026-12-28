@@ -120,6 +120,8 @@ const LAST_VERSION: &str = "analytics-version";
 const UPDATE_APPLYING: &str = "analytics-update-applying";
 
 static START: OnceLock<Instant> = OnceLock::new();
+/// The run's end is recorded and its mark removed.
+static ENDED: AtomicBool = AtomicBool::new(false);
 static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 static SCREEN: AtomicU8 = AtomicU8::new(u8::MAX);
 static STARTED_MS: OnceLock<u64> = OnceLock::new();
@@ -224,12 +226,26 @@ fn blocked() -> bool {
 /// The clean end of a run: `app.quit`, then what waits goes out (for at most 2 s; the rest waits
 /// for the next start), then the mark goes; the analytics thread writes no mark after its quit.
 pub fn quit() {
-    if let Some(analytics) = hyperbox_analytics::global() {
+    end(Service::quit);
+}
+
+/// The system ends the run now: as [`quit`], but nothing is sent, so it takes no longer than a
+/// write to the disk. `app.quit` goes at the next start.
+pub fn ended_by_system() {
+    end(Service::save);
+}
+
+fn end(last: fn(&Service)) {
+    let Some(analytics) = hyperbox_analytics::global() else {
+        return;
+    };
+    // The system can end the run while the app's own quit still sends.
+    if !ENDED.swap(true, Ordering::Relaxed) {
         analytics.record(Event::AppQuit {
             ran_s: START.get().map_or(0, |s| s.elapsed().as_secs()),
             screen: current_screen(),
         });
-        analytics.quit();
+        last(analytics);
     }
     let _ = fs::remove_file(profile::home().join(RUNNING));
 }
@@ -237,6 +253,9 @@ pub fn quit() {
 /// The mark of a running app, written at start and each minute on the analytics thread: when it
 /// started, when it last ran and what was on show. Still there at the next start, it is a crash.
 fn mark_running() {
+    if ENDED.load(Ordering::Relaxed) {
+        return;
+    }
     let started = STARTED_MS.get().copied().unwrap_or_else(now_ms);
     let screen = current_screen().map_or("other", Screen::as_str);
     let _ = fs::write(
@@ -746,6 +765,84 @@ mod tests {
         assert_eq!(read_mark("1000"), Some((1000, None, None)));
         assert_eq!(read_mark("1000 x nope"), Some((1000, None, None)));
         assert_eq!(read_mark(""), None);
+    }
+
+    /// The end of a run by the system, in a process of its own: this test binary again, with
+    /// the part it plays in `HB_TEST_END`.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_that_the_system_ends_is_no_crash() {
+        use std::os::unix::{net::UnixListener, process::ExitStatusExt};
+        use std::process::Command;
+
+        const PART: &str = "HB_TEST_END";
+        if let Ok(part) = std::env::var(PART) {
+            hyperbox_analytics::install(Service::start(Config {
+                dir: profile::home(),
+                setup: Box::new(|| {
+                    mark_running();
+                    Setup {
+                        common: common(),
+                        transport: None,
+                        events: Vec::new(),
+                    }
+                }),
+                active: Box::new(|| Box::pin(std::future::pending())),
+                tick: Box::new(mark_running),
+            }));
+            while !profile::home().join(RUNNING).exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if part == "display" {
+                crate::session::lost_display(
+                    "The Wayland connection broke. Did the Wayland compositor die?",
+                );
+                std::process::exit(1);
+            }
+            crate::session::watch_signals();
+            // SAFETY: a signal to this process.
+            unsafe { libc::kill(libc::getpid(), part.parse().unwrap()) };
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            unreachable!("the signal ends the process");
+        }
+        // Whether the mark is still there, whether the quit waits for the next start, and the
+        // signal that ended the process.
+        let run = |part: &str| {
+            let home = tempfile::tempdir().unwrap();
+            let socket = home.path().join("wayland");
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "analytics::tests::a_run_that_the_system_ends_is_no_crash",
+                ])
+                .env(PART, part.trim_end_matches(" lives"))
+                .env("HYPERBOX_HOME", home.path())
+                .env("WAYLAND_DISPLAY", &socket)
+                .stdout(std::process::Stdio::null());
+            let _compositor = part
+                .ends_with(" lives")
+                .then(|| UnixListener::bind(&socket).unwrap());
+            let status = command.status().unwrap();
+            let quit = fs::read_dir(home.path())
+                .unwrap()
+                .flatten()
+                .any(|f| fs::read_to_string(f.path()).is_ok_and(|text| text.contains("app.quit")));
+            (home.path().join(RUNNING).exists(), quit, status.signal())
+        };
+        for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+            assert_eq!(run(&signal.to_string()), (false, true, Some(signal)));
+        }
+        assert_eq!(run("display"), (false, true, None));
+        assert_eq!(
+            run("display lives"),
+            (true, false, None),
+            "the compositor closed only our connection"
+        );
+        assert_eq!(
+            run(&libc::SIGKILL.to_string()),
+            (true, false, Some(libc::SIGKILL))
+        );
     }
 
     #[test]

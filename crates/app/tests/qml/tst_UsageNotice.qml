@@ -42,7 +42,7 @@ Item {
                   test.notice = test.findBy(flow, c => c.objectName === "usageNotice")
                   check(test.notice, "the notice")
                   check(test.notice.visible, "the first run shows the notice")
-                  check(test.notice.text === "Hyperbox sends anonymous usage data. You can turn it off in Settings.",
+                  check(test.notice.text === "Hyperbox sends anonymous telemetry",
                         "the notice's words, got " + test.notice.text)
                   const top = test.notice.mapToItem(flow, 0, 0).y
                   check(top + test.notice.height <= flow.height && top + test.notice.height >= flow.height - 40, "the notice is held at the bottom")

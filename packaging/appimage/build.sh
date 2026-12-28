@@ -91,8 +91,7 @@ X-AppImage-UpdateURL=https://github.com/$repo" \
   "$appdir/usr/share/applications/email.hyperbox.Hyperbox.desktop"
 # The same for AppImageUpdate: the .zsync file, which the release workflow makes, of the newest
 # release, or of the pre-release `nightly` for a nightly build.
-# These tools and Velopack do not meet: both put a whole AppImage at the same path, and Velopack
-# installs only a version newer than the one that runs.
+# These tools and Velopack do not meet: both put a whole AppImage at the same path.
 release=latest
 [[ $version != *-nightly.* ]] || release=nightly
 packaging/appimage/update-info.py \
@@ -102,8 +101,11 @@ releases="$out/appimage"
 channel="linux-$arch"
 mkdir -p "$releases"
 packaging/previous-package.sh "$version" "$channel" "$releases"
+# The feed tells the app which data this version reads (crates/app/src/updater/choice.rs).
+printf '<!-- data: %s -->\n' "$(cat packaging/data-format)" > "$appdir/../notes.md"
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
-  --channel "$channel" --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
+  --channel "$channel" --packDir "$appdir" --mainExe hyperbox \
+  --releaseNotes "$appdir/../notes.md" --outputDir "$releases"
 # Every file people download names its version (owner, 2026-12-05). vpk names the AppImage
 # without it, and no feed or package refers to that name.
 mv "$releases/Hyperbox-$channel.AppImage" "$releases/Hyperbox-$version-$channel.AppImage"

@@ -42,6 +42,9 @@ pub mod qobject {
         #[qproperty(bool, last_check_failed, READ, NOTIFY, cxx_name = "lastCheckFailed")]
         // A ready update installs when Hyperbox quits (false: only "Restart to update" installs it).
         #[qproperty(bool, installs_on_quit, READ, NOTIFY, cxx_name = "installsOnQuit")]
+        // The person left the nightly builds, and the stable release is too old for the mail data:
+        // the next one installs. The state is "idle".
+        #[qproperty(bool, waits_for_stable, READ, NOTIFY, cxx_name = "waitsForStable")]
         // A package install: the packager's text, the update command, the Version tag, the source.
         #[qproperty(QString, explanation, READ, CONSTANT)]
         #[qproperty(QString, command, READ, CONSTANT)]
@@ -61,6 +64,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setSettings"]
         fn set_settings(self: &Updates, check_automatically: bool, install_automatically: bool);
+        /// The person follows the nightly builds, or the stable releases. The first call gives the
+        /// choice of the last run; a later one is a new choice, and checks its feed at once.
+        #[qinvokable]
+        #[cxx_name = "followNightly"]
+        fn follow_nightly(self: &Updates, nightly: bool);
         #[qinvokable]
         #[cxx_name = "restoreLastChecked"]
         fn restore_last_checked(self: Pin<&mut Updates>, ms: f64);
@@ -104,7 +112,8 @@ const LATEST: &str = "https://api.github.com/repos/daedlock/hyperbox/releases/la
 /// "What's new" shows at most this many lines.
 const NOTE_LINES: usize = 5;
 
-/// "Restart to update" in a package install: start this program again after the quit (P4).
+/// Start this program again after the quit: "Restart to update" in a package install (P4), or one
+/// that could not start the installer.
 static RESTART_SELF: AtomicBool = AtomicBool::new(false);
 
 pub struct UpdatesRust {
@@ -119,6 +128,7 @@ pub struct UpdatesRust {
     next_check: f64,
     last_check_failed: bool,
     installs_on_quit: bool,
+    waits_for_stable: bool,
     explanation: QString,
     command: QString,
     package_label: QString,
@@ -150,6 +160,7 @@ impl Default for UpdatesRust {
             next_check: 0.0,
             last_check_failed: false,
             installs_on_quit: true,
+            waits_for_stable: false,
             explanation: q(package.and_then(|p| p.explanation.as_deref()).unwrap_or("")),
             command: q(package.and_then(|p| p.command.as_deref()).unwrap_or("")),
             package_label: q(package.map(|p| p.label.as_str()).unwrap_or("")),
@@ -167,6 +178,9 @@ enum Command {
     Settings {
         check: bool,
         install: bool,
+    },
+    Follow {
+        nightly: bool,
     },
     RefreshInstalled,
     /// The download thread ended.
@@ -188,6 +202,7 @@ struct Report {
     next_check: Option<f64>,
     last_check_failed: Option<bool>,
     installs_on_quit: Option<bool>,
+    waits_for_stable: Option<bool>,
 }
 
 /// How long the update loop waits before it looks again: until `due`, at most `LOOK`. A clock
@@ -256,6 +271,10 @@ impl qobject::Updates {
         });
     }
 
+    fn follow_nightly(&self, nightly: bool) {
+        self.send(Command::Follow { nightly });
+    }
+
     fn restore_last_checked(mut self: Pin<&mut Self>, ms: f64) {
         if ms > self.last_checked {
             self.as_mut().rust_mut().last_checked = ms;
@@ -267,7 +286,7 @@ impl qobject::Updates {
         match kind() {
             #[cfg(feature = "updater")]
             Kind::SelfUpdating => crate::updater::set_on_quit(crate::updater::OnQuit::Restart),
-            Kind::Package(_) => RESTART_SELF.store(true, Ordering::Relaxed),
+            Kind::Package(_) => start_after_quit(),
             _ => {}
         }
     }
@@ -316,24 +335,31 @@ impl qobject::Updates {
             report.installs_on_quit,
             installs_on_quit_changed
         );
+        set!(
+            waits_for_stable,
+            report.waits_for_stable,
+            waits_for_stable_changed
+        );
         // Last: a new state means the facts above are current.
         set!(state, report.state.map(QString::from), state_changed);
     }
 }
 
-/// After the event loop: a package install whose "Restart to update" was pressed starts this
-/// program again once this process has ended (the D-Bus name is free by then).
+pub fn start_after_quit() {
+    RESTART_SELF.store(true, Ordering::Relaxed);
+}
+
+/// After the event loop: starts this program again once this process has ended (the D-Bus name is
+/// free by then), if it was asked to.
 pub fn after_quit() {
     if !RESTART_SELF.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(exe) = std::env::current_exe().and_then(|e| e.canonicalize()) else {
-        return;
-    };
-    let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"";
-    let spawned = std::process::Command::new("/bin/sh")
-        .args(["-c", script, "sh", &std::process::id().to_string()])
-        .arg(exe)
+    let exe = platform::current().executable();
+    // Linux says this of a program whose file was replaced, as a package manager does.
+    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+    let mut waiter = waiter(exe);
+    let spawned = waiter
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -343,7 +369,38 @@ pub fn after_quit() {
     }
 }
 
-/// A version newer than this one, from either source.
+/// A small program that waits for the end of this process and then starts `exe`.
+#[cfg(unix)]
+fn waiter(exe: &str) -> std::process::Command {
+    let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"";
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", script, "sh", &std::process::id().to_string(), exe]);
+    command
+}
+#[cfg(windows)]
+fn waiter(exe: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    // The path goes in the environment: PowerShell would read it as code in the command.
+    let script = format!(
+        "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Process -FilePath $env:HYPERBOX_START",
+        std::process::id()
+    );
+    let mut command = std::process::Command::new("powershell.exe");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("HYPERBOX_START", exe)
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    command
+}
+
+enum Answer {
+    Newest,
+    /// `waitsForStable`
+    Waits,
+    Found(Found),
+}
+
+/// The version to install next, from either source.
 struct Found {
     version: String,
     size: u64,
@@ -360,8 +417,14 @@ struct Worker {
     asked_install: bool,
     /// The update is on disk (a release that updates itself).
     downloaded: bool,
+    /// The version that downloads to take the place of the one on disk.
+    next: Option<Found>,
     downloading: Arc<AtomicBool>,
     found: Option<String>,
+    /// The feed the person follows; `None` until QML gave the choice of the last run.
+    nightly: Option<bool>,
+    /// The person changed the feed while a version of the old one was downloading.
+    download_is_stale: bool,
 }
 
 impl Worker {
@@ -373,8 +436,11 @@ impl Worker {
             install_automatically: true,
             asked_install: false,
             downloaded: false,
+            next: None,
             downloading: Arc::new(AtomicBool::new(false)),
             found: None,
+            nightly: None,
+            download_is_stale: false,
         }
     }
 
@@ -400,6 +466,7 @@ impl Worker {
                     self.download();
                 }
                 Ok(Command::Settings { check, install }) => self.settings(check, install, &mut due),
+                Ok(Command::Follow { nightly }) => self.follow(nightly),
                 Ok(Command::RefreshInstalled) => self.refresh_installed(),
                 Ok(Command::Downloaded { ok }) => self.downloaded(ok),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -419,13 +486,13 @@ impl Worker {
 
     /// A release that downloaded an update in an earlier run shows it as ready at once.
     fn start(&mut self) {
-        #[cfg(feature = "updater")]
-        if let Some(version) = crate::updater::pending() {
+        if let Some(version) = pending() {
             self.downloaded = true;
             self.found = Some(version.clone());
             self.report(Report {
                 state: Some("ready"),
                 new_version: Some(version),
+                installs_on_quit: Some(self.installs()),
                 ..Report::default()
             });
         }
@@ -446,7 +513,7 @@ impl Worker {
         self.set_on_quit();
         if self.downloaded {
             self.report(Report {
-                installs_on_quit: Some(install || self.asked_install),
+                installs_on_quit: Some(self.installs()),
                 ..Report::default()
             });
         } else if self.downloading.load(Ordering::Relaxed) {
@@ -462,6 +529,49 @@ impl Worker {
         }
     }
 
+    fn follow(&mut self, nightly: bool) {
+        let before = self.nightly.replace(nightly);
+        follow_nightly(nightly);
+        // At the start, a nightly build can wait on disk for a person who chose Stable.
+        let unwanted = |found: &String| !nightly && hyperbox_core::is_nightly(found);
+        let changed = match before {
+            Some(before) => before != nightly,
+            None => self.downloaded && self.found.as_ref().is_some_and(unwanted),
+        };
+        if !changed || !matches!(kind(), Kind::SelfUpdating) {
+            return;
+        }
+        if self.downloading.load(Ordering::Relaxed) {
+            // Velopack cannot stop a download: `downloaded` starts again with the new feed.
+            self.download_is_stale = true;
+            self.report(Report {
+                state: Some("checking"),
+                ..Report::default()
+            });
+        } else {
+            self.start_again();
+        }
+    }
+
+    /// Forgets what the old feed gave, and checks the new one.
+    fn start_again(&mut self) {
+        discard_pending();
+        self.download_is_stale = false;
+        self.downloaded = false;
+        self.next = None;
+        self.asked_install = false;
+        self.found = None;
+        self.set_on_quit();
+        self.check(true);
+    }
+
+    /// The update on disk installs when Hyperbox quits.
+    fn installs(&self) -> bool {
+        let gave_up = |version: &String| installs_only_when_asked(version);
+        (self.install_automatically || self.asked_install)
+            && !self.found.as_ref().is_some_and(gave_up)
+    }
+
     #[cfg(feature = "updater")]
     fn set_on_quit(&self) {
         use crate::updater::{OnQuit, set_on_quit};
@@ -475,8 +585,11 @@ impl Worker {
     fn set_on_quit(&self) {}
 
     fn check(&mut self, asked: bool) {
-        if self.downloading.load(Ordering::Relaxed) || self.downloaded {
+        if self.downloading.load(Ordering::Relaxed) {
             return;
+        }
+        if self.downloaded {
+            return self.check_for_next();
         }
         let started = Instant::now();
         if asked {
@@ -487,23 +600,24 @@ impl Worker {
         }
         let result = match kind() {
             Kind::SelfUpdating => check_self_update(),
-            Kind::Package(_) => check_github(),
+            Kind::Package(_) => check_github().map(|f| f.map_or(Answer::Newest, Answer::Found)),
             Kind::Source => return,
         };
         if asked {
             std::thread::sleep(MIN_BUSY.saturating_sub(started.elapsed()));
         }
         match result {
-            Ok(None) => {
+            Ok(answer @ (Answer::Newest | Answer::Waits)) => {
                 self.found = None;
                 self.report(Report {
                     state: Some("idle"),
                     last_checked: Some(now_ms()),
                     last_check_failed: Some(false),
+                    waits_for_stable: Some(matches!(answer, Answer::Waits)),
                     ..Report::default()
                 });
             }
-            Ok(Some(found)) => {
+            Ok(Answer::Found(found)) => {
                 if self.found.as_ref() != Some(&found.version) {
                     hyperbox_analytics::record(hyperbox_analytics::Event::Update {
                         step: hyperbox_analytics::UpdateStep::Found,
@@ -519,6 +633,7 @@ impl Worker {
                     notes: Some(found.notes),
                     last_checked: Some(now_ms()),
                     last_check_failed: Some(false),
+                    waits_for_stable: Some(false),
                     ..Report::default()
                 };
                 let self_updating = matches!(kind(), Kind::SelfUpdating);
@@ -553,6 +668,22 @@ impl Worker {
         }
     }
 
+    /// A downloaded update can wait for days, and it can be the one that does not install. A newer
+    /// one takes its place; until it is complete, the page shows the one on disk.
+    fn check_for_next(&mut self) {
+        if !(self.install_automatically || self.asked_install) || metered() {
+            return;
+        }
+        match check_self_update() {
+            Ok(Answer::Found(next)) if self.found.as_ref() != Some(&next.version) => {
+                self.next = Some(next);
+                self.fetch();
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("update check failed: {e}"),
+        }
+    }
+
     /// The download runs on its own thread, so the switches still answer while it runs.
     fn download(&mut self) {
         if !matches!(kind(), Kind::SelfUpdating) || self.downloading.load(Ordering::Relaxed) {
@@ -562,17 +693,21 @@ impl Worker {
             self.set_on_quit();
             self.report(Report {
                 state: Some("ready"),
-                installs_on_quit: Some(true),
+                installs_on_quit: Some(self.installs()),
                 ..Report::default()
             });
             return;
         }
-        self.downloading.store(true, Ordering::Relaxed);
         self.report(Report {
             state: Some("downloading"),
             progress: Some(0.0),
             ..Report::default()
         });
+        self.fetch();
+    }
+
+    fn fetch(&mut self) {
+        self.downloading.store(true, Ordering::Relaxed);
         let qt = self.qt.clone();
         let downloading = self.downloading.clone();
         let done = self.commands.clone();
@@ -591,6 +726,27 @@ impl Worker {
     /// switch turned off meanwhile: it waits on disk and the page keeps "available" (U15). A failed
     /// download is quiet: it shows as U9 and starts again at the next check.
     fn downloaded(&mut self, ok: bool) {
+        if self.download_is_stale {
+            return self.start_again();
+        }
+        let mut report = Report::default();
+        if let Some(next) = self.next.take() {
+            if ok {
+                self.found = Some(next.version.clone());
+                report = Report {
+                    new_version: Some(next.version),
+                    new_size: Some(next.size as f64),
+                    notes: Some(next.notes),
+                    ..report
+                };
+            } else if pending().is_some() {
+                // The one on disk still installs.
+                return;
+            } else {
+                self.downloaded = false;
+                self.found = None;
+            }
+        }
         if !ok {
             hyperbox_analytics::record(hyperbox_analytics::Event::Update {
                 step: hyperbox_analytics::UpdateStep::Failed,
@@ -618,8 +774,8 @@ impl Worker {
         self.report(Report {
             state: Some(if install { "ready" } else { "available" }),
             progress: Some(1.0),
-            installs_on_quit: Some(install),
-            ..Report::default()
+            installs_on_quit: Some(self.installs()),
+            ..report
         });
     }
 
@@ -648,17 +804,37 @@ fn metered() -> bool {
 }
 
 #[cfg(feature = "updater")]
-fn check_self_update() -> Result<Option<Found>, String> {
-    Ok(crate::updater::check()?.map(|f| Found {
-        version: f.version,
-        size: f.size,
-        released: String::new(),
-        notes: install::note_lines(&f.notes, NOTE_LINES),
-    }))
+use crate::updater::{discard_pending, follow_nightly, installs_only_when_asked, pending};
+#[cfg(not(feature = "updater"))]
+fn discard_pending() {}
+#[cfg(not(feature = "updater"))]
+fn follow_nightly(_nightly: bool) {}
+#[cfg(not(feature = "updater"))]
+fn installs_only_when_asked(_version: &str) -> bool {
+    false
 }
 #[cfg(not(feature = "updater"))]
-fn check_self_update() -> Result<Option<Found>, String> {
-    Ok(None)
+fn pending() -> Option<String> {
+    None
+}
+
+#[cfg(feature = "updater")]
+fn check_self_update() -> Result<Answer, String> {
+    use crate::updater::Checked;
+    Ok(match crate::updater::check()? {
+        Checked::Newest => Answer::Newest,
+        Checked::Waits => Answer::Waits,
+        Checked::Found(f) => Answer::Found(Found {
+            version: f.version,
+            size: f.size,
+            released: String::new(),
+            notes: install::note_lines(&f.notes, NOTE_LINES),
+        }),
+    })
+}
+#[cfg(not(feature = "updater"))]
+fn check_self_update() -> Result<Answer, String> {
+    Ok(Answer::Newest)
 }
 
 #[cfg(feature = "updater")]

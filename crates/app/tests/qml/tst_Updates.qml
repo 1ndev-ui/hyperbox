@@ -10,6 +10,7 @@ import "../../../ui/tests/support"
 // Runs the Updates UI journey on Main.qml with a fake Updates bridge:
 // More › Update now opens Settings › General and downloads, switches persist and forward settings,
 // checking disables both switches, Check for updates calls checkNow, Copy version shows Copied,
+// the update channel persists and reaches the bridge, each step sends one desktop notification with its version,
 // source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
 Item {
     id: test
@@ -24,9 +25,11 @@ Item {
         look.sync()
         updatePrefs.setValue("checkAutomatically", true)
         updatePrefs.setValue("installAutomatically", false)
+        updatePrefs.setValue("channel", "")
         updatePrefs.setValue("lastChecked", Date.now() - 12 * 60000)
         updatePrefs.setValue("lastRunVersion", AppInfo.version)
         updatePrefs.setValue("restartVersion", "")
+        updatePrefs.setValue("restartFrom", "")
         updatePrefs.setValue("failToastFor", "")
         updatePrefs.setValue("notesJson", "{}")
         updatePrefs.sync()
@@ -36,11 +39,26 @@ Item {
     Loader {
         id: mainLoader
         active: false
-        sourceComponent: Main { width: 1280; height: 800 }
+        sourceComponent: Main { width: 1280; height: 800; desktop: portal }
     }
     readonly property var main: mainLoader.item
 
     TestEvent { id: input }
+
+    QtObject {
+        id: portal
+        property bool liveProfile: false
+        property bool backgroundAllowed: true
+        property bool backgroundReady: true
+        property bool autostart: false
+        property var updateNotices: []
+        signal activated(string kind, real account, real target, string detail, string token)
+        function setForeground(value) {}
+        function setCalendarShown(value) {}
+        function configure(all, json, twelveHour) {}
+        function stillRunning() {}
+        function updateAvailable(title, body, button) { updateNotices = updateNotices.concat([[title, body, button].join("|")]) }
+    }
 
     QtObject {
         id: fake
@@ -56,6 +74,7 @@ Item {
         property real nextCheck: new Date(2026, 10, 29, 18, 40).getTime()
         property bool lastCheckFailed: false
         property bool installsOnQuit: true
+        property bool waitsForStable: false
         property string explanation: ""
         property string command: ""
         property string packageLabel: ""
@@ -76,6 +95,8 @@ Item {
             setSettingsCalls++
             lastSetSettings = { check: check, install: install }
         }
+        property var followed: []
+        function followNightly(nightly) { followed = followed.concat(nightly) }
         function restoreLastChecked(ms) {
             restoreLastCheckedCalls++
             lastRestoredLastChecked = ms
@@ -230,6 +251,56 @@ Item {
                   test.checkButtonRef = named("checkForUpdates")
                   click(test.checkButtonRef, "checkForUpdates")
                   check(fake.checkNowCalls === 1, "expected 1 checkNow call, got " + fake.checkNowCalls)
+                  const channel = named("updateChannel")
+                  check(channel.value === "stable", "a stable build follows the stable releases, got " + channel.value)
+                  check(fake.followed.length === 0, "nobody chose a channel yet")
+                  reveal(channel)
+                  channel.trigger.forceActiveFocus(Qt.TabFocusReason)
+                  input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
+              } },
+
+            { what: "the channel list is open",
+              until: () => named("updateChannel").open,
+              then: () => {
+                  input.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+                  input.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+              } },
+
+            { what: "Nightly is saved and followed",
+              until: () => main.updates.prefs.channel === "nightly",
+              then: () => {
+                  check(String(fake.followed) === "true", "expected followNightly(true), got: " + fake.followed)
+                  check(named("updateChannel").value === "nightly", "the list shows Nightly")
+                  main.updates.prefs.channel = "stable"
+                  check(String(fake.followed) === "true,false", "expected followNightly(false), got: " + fake.followed)
+
+                  // A nightly build with no choice follows the nightly builds, and it is older than
+                  // the release that it leads to.
+                  main.updates.version = "0.2.0-nightly.3"
+                  check(!main.updates.nightly && main.updates.nightlyBuild, "Stable stays the choice in a nightly build")
+                  main.updates.prefs.channel = ""
+                  check(main.updates.nightly, "a nightly build follows the nightly builds")
+                  check(main.updates.upToDateWith("0.2.0-nightly.3") && main.updates.upToDateWith("0.1.9"), "newer than older versions")
+                  check(!main.updates.upToDateWith("0.2.0-nightly.4") && !main.updates.upToDateWith("0.2.0"), "older than newer versions")
+
+                  // Back from a nightly build to an older stable release.
+                  const prefs = main.updates.prefs
+                  prefs.lastRunVersion = "0.2.0-nightly.3"
+                  prefs.restartVersion = "0.1.9"
+                  prefs.restartFrom = "0.2.0-nightly.3"
+                  check(main.updates.installFailed, "the nightly build still runs: the install failed")
+                  check(main.updates.startToast === "installFailed", "expected installFailed, got " + main.updates.startToast)
+                  main.updates.version = "0.1.9"
+                  check(!main.updates.installFailed && main.updates.startToast === "back", "expected back, got " + main.updates.startToast)
+                  main.updates.startToastShown()
+                  check(prefs.restartVersion === "" && prefs.restartFrom === "" && main.updates.startToast === "", "the toast shows once")
+                  prefs.lastRunVersion = AppInfo.version
+                  main.updates.version = Qt.binding(() => AppInfo.version)
+
+                  fake.waitsForStable = true
+                  const waiting = settings().pages.updateStatus.view
+                  check(waiting.title === "Waiting for the next stable version" && waiting.slot === "check", "got: " + waiting.title)
+                  fake.waitsForStable = false
                   // The version and its copy button are in Settings › About.
                   settings().pages.openSection(qsTr("About"))
               } },
@@ -261,6 +332,9 @@ Item {
                         "installAutomaticallySwitch should not be visible for source build")
                   check(!test.checkButtonRef.visible && named("checkForUpdates") === null,
                         "checkForUpdates should not be visible for source build")
+                  check(named("updateChannel") === null, "a source build has no version to choose")
+                  fake.kind = "package"
+                  check(named("updateChannel") === null, "a package install has no version to choose")
 
                   fake.kind = "selfUpdating"
                   fake.newVersion = "9.9.9"
@@ -270,8 +344,10 @@ Item {
 
             { what: "ready state updates More Accessible.name and opens More menu",
               until: () => !main.settingsOpen && !!shell() && shell().visible
-                  && moreButton().Accessible.name.includes("update ready"),
+                  && moreButton().Accessible.name.includes("update ready") && portal.updateNotices.length > 1,
               then: () => {
+                  check(portal.updateNotices.join(" ") === "Hyperbox 9.9.9 is available|Update now to download it.|Update now"
+                        + " Hyperbox 9.9.9 is ready|Restart Hyperbox to use it.|Restart to update", "got: " + portal.updateNotices)
                   check(moreButton().Accessible.name.includes("update ready"),
                         "More Accessible.name expected 'update ready', got: " + moreButton().Accessible.name)
                   main.quitApp = () => { test.menuOpenAtQuit = !!test.shell()?.globalMenusOpen; test.quitAsked = true }

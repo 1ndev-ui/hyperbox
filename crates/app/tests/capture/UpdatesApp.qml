@@ -13,7 +13,9 @@ import "../../../ui/tests/support"
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/UpdatesApp.qml <dir>/ready-dark-1440x900.png 1440 900 dark
 // States: the artboard's state names (about, checking, downloading, ready, ready-menu, available,
 // package-available, source, …). offer-available, offer-ready and package-offer show the inverted
-// toast of a new version over the mail.
+// toast of a new version over the mail. channel-open shows the list of the update channel, nightly-*
+// the switch to Nightly, nightly a nightly build, and channel-back* Stable chosen in a
+// nightly build, and channel-waits the same when the stable release cannot read its data.
 Item {
     id: test
     readonly property bool busy: true
@@ -35,6 +37,7 @@ Item {
         const s = test.state
         updatePrefs.setValue("checkAutomatically", !s.endsWith("check-off"))
         updatePrefs.setValue("installAutomatically", !["available", "offer-available", "package-offer", "available-menu", "palette-available", "switch-focus"].includes(s))
+        updatePrefs.setValue("channel", s.startsWith("nightly") ? "nightly" : ["channel-back", "channel-back-ready", "channel-waits"].includes(s) ? "stable" : "")
         updatePrefs.setValue("lastChecked", Date.now() - 12 * 60000)
         updatePrefs.setValue("lastRunVersion", s === "updated" ? "0.0.9" : AppInfo.version)
         updatePrefs.setValue("restartVersion", s.startsWith("install-failed") ? "9.9.9" : "")
@@ -60,7 +63,7 @@ Item {
     QtObject {
         id: fake
         readonly property bool pkg: test.state.startsWith("package")
-        property string kind: test.state === "source" ? "source" : pkg ? "package" : "appimage"
+        property string kind: test.state === "source" ? "source" : pkg ? "package" : "selfUpdating"
         property string state: ({
             about: "idle", "switch-focus": "idle", "check-off": "idle", checking: "checking", available: "available",
             "available-focus": "available", "available-menu": "available", "palette-available": "available",
@@ -70,9 +73,10 @@ Item {
             offline: "idle", "version-copied": "idle", "package-current": "idle", "package-available": "available",
             "package-copied": "available", "package-explained": "available", "package-installed": "installed",
             "package-check-off": "idle", source: "unsupported", "offer-available": "available", "offer-ready": "ready",
-            "package-offer": "available"
+            "package-offer": "available", "nightly-checking": "checking", "nightly-downloading": "downloading",
+            "nightly-ready": "ready", "channel-back-ready": "ready"
         })[test.state] ?? "idle"
-        property string newVersion: ["idle", "checking", "failed", "unsupported"].includes(state) ? "" : "9.9.9"
+        property string newVersion: ["idle", "checking", "failed", "unsupported"].includes(state) ? "" : test.state.startsWith("nightly") ? "9.9.9-nightly.3" : test.state === "channel-back-ready" ? "9.9.8" : "9.9.9"
         property real newSize: 12373196
         property string released: "2026-11-28T10:00:00Z"
         property string newNotesJson: "[]"
@@ -82,6 +86,7 @@ Item {
         property real nextCheck: new Date(2026, 10, 29, 18, 40).getTime()
         property bool lastCheckFailed: test.state === "failed-auto"
         property bool installsOnQuit: true
+        property bool waitsForStable: test.state === "channel-waits"
         property string explanation: test.state === "package-explained" ? "Update Hyperbox with your package manager: sudo dnf upgrade hyperbox" : ""
         property string command: pkg && test.state !== "package-explained" ? "yay -Syu hyperbox-bin" : ""
         property string packageLabel: test.state === "package-explained" ? "" : pkg ? "AUR" : ""
@@ -89,6 +94,7 @@ Item {
         function checkNow() {}
         function downloadNow() {}
         function setSettings(check, install) {}
+        function followNightly(nightly) {}
         function restoreLastChecked(ms) {}
         function prepareRestart() {}
         function refreshInstalled() {}
@@ -121,6 +127,7 @@ Item {
         const u = main.updates
         u.source = fake
         if (state === "offline" || state === "downloading-offline") u.offline = true
+        if (state === "nightly" || state.startsWith("channel-back") || state === "channel-waits") u.version = "9.9.9-nightly.3"
         if (state === "restarting") u.restarting = true
         if (!mail) main.openSettingsSection(qsTr("General"))
         // The states below show the mouse path: the nav keeps no keyboard ring.
@@ -141,6 +148,9 @@ Item {
             shell().compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(AppInfo.version), action: qsTr("What is new") }, () => {})
         } else if (s === "install-failed") {
             shell().compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg("9.9.9"), action: qsTr("Details"), tone: "error" }, () => {})
+        } else if (s === "channel-open") {
+            named("updateChannel").trigger.forceActiveFocus(Qt.TabFocusReason)
+            input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
         } else if (s === "switch-focus") {
             named("installAutomaticallySwitch").forceActiveFocus(Qt.TabFocusReason)
         } else if (s === "checking" || s === "failed") {

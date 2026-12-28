@@ -26,7 +26,7 @@ use hyperbox_desktop::launch::Launch;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{Instance, notify_existing_activation};
+pub use windows::{Instance, is_running, notify_existing_activation};
 
 /// The launcher socket's file name in the profile's data folder (on Windows, the name of its
 /// pipe, `ipc::pipe_name`).
@@ -89,6 +89,13 @@ pub struct Instance {
     _directory: File,
     socket: UnixDatagram,
     endpoint: SocketPath,
+}
+
+/// Whether a Hyperbox runs with this profile now. It takes nothing: `Instance::acquire` decides.
+#[cfg(unix)]
+pub fn is_running(data: &Path) -> bool {
+    File::open(data)
+        .is_ok_and(|folder| matches!(folder.try_lock(), Err(fs::TryLockError::WouldBlock)))
 }
 
 #[cfg(unix)]
@@ -161,6 +168,24 @@ impl Instance {
         if let Err(e) = fs::remove_file(&self.endpoint.path) {
             log::warn!("could not remove the launcher socket: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_is_in_use_until_its_instance_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_running(&dir.path().join("missing")));
+        assert!(!is_running(dir.path()));
+        let owner = Instance::acquire(dir.path(), &Launch::Open)
+            .unwrap()
+            .expect("the first start owns the profile");
+        assert!(is_running(dir.path()));
+        drop(owner);
+        assert!(!is_running(dir.path()));
     }
 }
 

@@ -12,6 +12,8 @@ use hyperbox_core::contract::source::MailSource;
 use hyperbox_core::contract::{Error, Result};
 
 use crate::account::Worker;
+use crate::clock::Clock;
+use crate::codes;
 use crate::db::Db;
 use crate::invitations::Mail;
 use crate::{AccountState, Event};
@@ -97,6 +99,7 @@ pub async fn fetch(
     db: &Db,
     source: &dyn MailSource,
     in_flight: &InFlight,
+    clock: &Clock,
     account: AccountId,
     remote_id: String,
     priority: Priority,
@@ -147,17 +150,19 @@ pub async fn fetch(
     };
     let parsed = Instant::now();
     let id = remote_id.clone();
-    let (attachments, body, invitation) =
+    let now = clock.now_ms();
+    let (attachments, code, body, invitation) =
         tokio::task::spawn_blocking(
             move || match hyperbox_mime::parse(&raw, account, &id, None) {
                 Ok((meta, body)) => {
                     let message_id = meta.message_id.as_deref();
                     let invitation = Mail::of(&raw, message_id, &meta.from.email, &id);
-                    (meta.attachments, body, invitation)
+                    let code = codes::code(&meta, &body, now);
+                    (meta.attachments, code, body, invitation)
                 }
                 Err(e) => {
                     log::warn!("account {}: a body did not parse: {e}", account.0);
-                    (Vec::new(), MessageBody::default(), None)
+                    (Vec::new(), None, MessageBody::default(), None)
                 }
             },
         )
@@ -168,7 +173,8 @@ pub async fn fetch(
             // If the async owner is canceled here, keep the claim on the blocking
             // worker until the write is durable. A waiter then reads that result.
             let _claim = claim;
-            s.store.set_body(account, &remote_id, &attachments, &body)?;
+            s.store
+                .set_body(account, &remote_id, &attachments, code.as_deref(), &body)?;
             // The body is saved: an invitation that cannot be stored does not undo it.
             if let Some(mail) = invitation {
                 // A calendar change it queues goes with the next send of the calendar loop.
@@ -277,6 +283,7 @@ impl Worker {
                     &self.db,
                     source,
                     &self.in_flight,
+                    &self.clock,
                     account,
                     remote_id,
                     Priority::Reader,
@@ -352,6 +359,7 @@ impl Worker {
                     &self.db,
                     self.source.as_ref(),
                     &self.in_flight,
+                    &self.clock,
                     account,
                     id.clone(),
                     Priority::Background,

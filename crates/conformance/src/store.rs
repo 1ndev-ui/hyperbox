@@ -186,9 +186,10 @@ impl Store for FailingStore {
         a: AccountId,
         r: &str,
         files: &[AttachmentInfo],
+        code: Option<&str>,
         b: &MessageBody,
     ) -> Result<()> {
-        self.inner.set_body(a, r, files, b)
+        self.inner.set_body(a, r, files, code, b)
     }
     fn missing_thread_bodies(
         &self,

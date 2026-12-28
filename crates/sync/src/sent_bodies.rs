@@ -290,6 +290,7 @@ mod tests {
             attachments: Vec::new(),
             automated: false,
             list_post: None,
+            code: None,
             size: 0,
         }
     }

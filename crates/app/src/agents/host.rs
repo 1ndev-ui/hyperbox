@@ -1685,6 +1685,7 @@ mod tests {
                 attachments: Vec::new(),
                 automated: false,
                 list_post: None,
+                code: None,
                 size: 1,
             };
             store.upsert_message(&meta, &body).unwrap();
@@ -1802,6 +1803,7 @@ mod tests {
             attachments: Vec::new(),
             automated: false,
             list_post: None,
+            code: None,
             size: 1,
         };
         let original_body = MessageBody {

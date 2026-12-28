@@ -212,6 +212,7 @@ fn fill(store: &mut SqliteStore) {
                 },
                 automated: rng.chance(30),
                 list_post: None,
+                code: None,
                 size: 4000,
             };
             let body = MessageBody {

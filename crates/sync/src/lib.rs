@@ -32,6 +32,7 @@ mod account;
 mod bodies;
 pub mod calendar;
 mod clock;
+mod codes;
 mod db;
 mod delta;
 mod draft_mirror;
@@ -745,10 +746,11 @@ impl Engine {
                 let Some(remote_id) = missing.next() else {
                     break;
                 };
-                let (db, source, in_flight) = (
+                let (db, source, in_flight, clock) = (
                     self.inner.db.clone(),
                     Arc::clone(&source),
                     self.inner.in_flight.clone(),
+                    self.inner.clock.clone(),
                 );
                 let slots = Arc::clone(&self.inner.reader_slots);
                 tasks.spawn(async move {
@@ -763,6 +765,7 @@ impl Engine {
                         &db,
                         source.as_ref(),
                         &in_flight,
+                        &clock,
                         account,
                         remote_id,
                         bodies::Priority::Reader,

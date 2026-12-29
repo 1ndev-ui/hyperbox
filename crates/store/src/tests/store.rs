@@ -976,3 +976,26 @@ fn draft_headers_page_each_message_within_its_account() {
     assert_eq!(counts, [(expected[0].0, 1), (expected[2].0, 1)]);
     assert_eq!(scoped[0].to, vec![person("Me", "me1@example.com")]);
 }
+
+/// Gmail keeps the Draft label on a discarded draft: only the Trash has it then.
+#[test]
+fn a_discarded_draft_with_its_draft_label_is_not_in_drafts() {
+    let mut db = SqliteStore::in_memory().unwrap();
+    let account = db.add_account(&imap_account(1)).unwrap();
+    let roles = [
+        folder("DRAFT", "Drafts", Some(FolderRole::Drafts)),
+        folder("TRASH", "Trash", Some(FolderRole::Trash)),
+    ];
+    let set = db.set_folders(account, &roles).unwrap();
+    let (drafts, trash) = (set[0].id, set[1].id);
+    let mut add = |id: &str, folders: Vec<_>| {
+        let mut meta = message(account, id);
+        meta.folders = folders;
+        db.upsert_message(&meta, &text("Hello")).unwrap()
+    };
+    let kept = add("kept", vec![drafts]);
+    add("discarded", vec![drafts, trash]);
+    let listed = db.draft_headers(None, 1).unwrap();
+    assert_eq!(listed.iter().map(|d| d.id).collect::<Vec<_>>(), [kept]);
+    assert_eq!(db.draft_counts(&[]).unwrap(), [(account, 1)]);
+}

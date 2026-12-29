@@ -562,12 +562,23 @@ fn opened(qt: &CxxQtThread<qobject::Composer>, asked: String, result: Result<Str
         let asked = QString::from(asked.as_str());
         match result {
             Ok(json) => c.draft_opened(QString::from(json.as_str()), asked),
-            Err(e) => c.draft_open_failed(
-                QString::from(format!("Hyperbox could not open the draft: {e}").as_str()),
-                asked,
-            ),
+            Err(e) => {
+                log::warn!("a draft did not open: {e}");
+                c.draft_open_failed(QString::from(not_opened(&e).as_str()), asked)
+            }
         }
     });
+}
+
+/// Why a draft did not open, for the person. The keyring's own text is only for the log.
+fn not_opened(e: &Error) -> String {
+    match e {
+        Error::Storage(m) if m.starts_with("the keyring failed") => {
+            "Hyperbox could not open the draft, because the system keyring did not give the sign-in"
+                .into()
+        }
+        e => format!("Hyperbox could not open the draft: {e}"),
+    }
 }
 
 impl qobject::Composer {
@@ -798,6 +809,15 @@ mod tests {
             restore_one(s, &again).await.unwrap();
             assert_eq!(left().await, [true, true, true]);
         });
+    }
+
+    #[test]
+    fn a_keyring_failure_shows_no_raw_error() {
+        let raw = "the keyring failed: DBus error org.freedesktop.zbus.Error:";
+        let text = not_opened(&Error::Storage(raw.into()));
+        assert!(text.contains("keyring") && !text.contains("DBus"), "{text}");
+        let text = not_opened(&Error::Storage("disk I/O error".into()));
+        assert!(text.ends_with("storage: disk I/O error"), "{text}");
     }
 
     #[test]

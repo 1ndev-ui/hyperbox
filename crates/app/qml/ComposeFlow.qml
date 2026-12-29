@@ -224,28 +224,38 @@ Item {
         if (saved) resumeDraft(saved.id)
         else askServerDraft(m.id)
     }
-    // A draft card's Discard: it opens the draft out of sight and discards it, with the toast's
-    // Undo, as Discard on a draft line does.
+    // A draft card's Discard, with the toast's Undo. A saved draft opens out of sight first, as
+    // Discard on a draft line does. A server draft goes to the trash without a download, as in a
+    // bulk discard, so this works offline and with no sign-in.
     function discardDraftMessage(m) {
         const saved = savedDraft(m.draft_key)
         if (saved) {
             discardSaved(saved.id)
+        } else if (!asking.includes(String(m.id))) {
+            dropServerDraft(m.id)
         } else if (!discarding.includes(String(m.id))) {
-            // Once: the answer to a second press would open the discarded draft again.
             discarding = discarding.concat([String(m.id)])
-            askServerDraft(m.id)
         }
     }
+    // Discards the server draft of message `id` unopened, once until Composer answers. Its batch
+    // has a name that no bulk discard has.
+    function dropServerDraft(id) {
+        const batch = "message:" + id
+        if (discarding.includes(batch)) return
+        discarding = discarding.concat([batch])
+        Composer.discardDrafts(batch, JSON.stringify([{ draft: "", message: Number(id) }]))
+    }
     // The server drafts asked for, by message id, until they come. Discard after Edit draft waits for
-    // the same answer: a second one would open the discarded draft again.
+    // that answer: it would open the discarded draft again.
     property var asking: []
     function askServerDraft(id) {
         if (asking.includes(String(id))) return
         asking = asking.concat([String(id)])
         Composer.openServerDraft(id)
     }
-    // The drafts asked for only to be discarded: a draft's id, or a server draft's message id, as
-    // Composer answers it (`asked`). Another draft or a new message can open before they come.
+    // The drafts to discard when Composer answers: a draft's id, or a server draft's message id, as
+    // it was asked for (`asked`), or the batch of dropServerDraft. Another draft or a new message can
+    // open before they come.
     property var discarding: []
     function discardSaved(id) {
         if (discarding.includes(id)) return
@@ -2246,13 +2256,16 @@ Item {
         }
         function onDraftOpenFailed(text, asked) {
             flow.asking = flow.asking.filter(x => x !== asked)
-            if (!flow.takeDiscarding(asked) && flow.awaits(asked)) flow.awaiting = null
-            flow.notify(text)
+            if (flow.awaits(asked)) flow.awaiting = null
+            // Discard after Edit draft, and the server draft did not come: it goes unopened.
+            if (flow.takeDiscarding(asked) && /^\d+$/.test(asked)) flow.dropServerDraft(asked)
+            else flow.notify(text)
         }
         function onDraftsDiscarded(batch, done, failed, reason) {
-            if (flow.bulk?.id !== batch) return
-            const kept = flow.bulk.kept, stayed = kept + failed
-            flow.bulk = null
+            const single = flow.takeDiscarding(batch)
+            if (!single && flow.bulk?.id !== batch) return
+            const kept = single ? 0 : flow.bulk.kept, stayed = kept + failed
+            if (!single) flow.bulk = null
             if (!done) {
                 if (stayed) flow.notify(failed ? reason : flow.openReason(kept))
                 return

@@ -309,7 +309,7 @@ The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit 
 
 ## Discord
 
-The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. A nightly build gets a post too, from "Hyperbox Nightly" with the yellow icon (`packaging/discord-nightly.svg`, drawn to the `.png`, which is also the server emoji `hyperbox_nightly`): it lists the changes since the nightly before it. The job runs after `publish` or `publish-nightly`, never in a dry run. A failed post fails only this job: the release stays published.
+The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. A nightly build gets a post too, from "Hyperbox Nightly" with the same purple picture. Only the emoji in its title is yellow (`hyperbox_nightly`, from `packaging/discord-nightly.svg` and `.png`). It lists the changes since the nightly before it. The job runs after `publish` or `publish-nightly`, never in a dry run. A failed post fails only this job: the release stays published.
 
 | Name | Kind | Value |
 | --- | --- | --- |

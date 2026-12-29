@@ -102,9 +102,16 @@ pub(super) async fn send(
                 source.delete(calendar, &copy.uid, revision).await
             }
         };
-        // A copy that is gone takes nothing.
         match written {
-            Err(Error::NotFound(_)) => return Ok(Taken::Applied(None)),
+            // A copy that is gone takes nothing.
+            Err(Error::NotFound(_)) if copy.is_some() => return Ok(Taken::Applied(None)),
+            // A new event has no copy: the calendar itself is gone.
+            Err(Error::NotFound(_)) => {
+                not_written(worker, queued, method, sender).await?;
+                return Err(Error::Rejected(
+                    "Hyperbox could not add this event: the calendar is not on the server.".into(),
+                ));
+            }
             Ok(WriteResult::Applied(written)) => return Ok(Taken::Applied(Some(written))),
             Ok(WriteResult::Conflict(newer)) => copy = Some(*newer),
             Err(error) => return Err(error),

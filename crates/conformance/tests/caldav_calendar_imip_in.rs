@@ -753,6 +753,29 @@ ATTENDEE;PARTSTAT=DECLINED:mailto:{BOSS}\r\n"
     run.stop().await;
 }
 
+/// The calendar was deleted on the server: the event of a Yes is nowhere, and the person hears
+/// of it.
+#[tokio::test]
+async fn a_yes_on_a_calendar_that_is_gone_is_told() {
+    let f = google(CalDavFixture::nextcloud().await.writing());
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.deliver("m1", mail("request-1", BOSS, true, &request(tomorrow())));
+    let id = taken(&run, "m1").await.id.unwrap();
+    f.state().faults.extend([(404, None); 4]);
+    (run.engine())
+        .answer_invitation(run.account, id, Rsvp::Yes, "yes-1".into())
+        .await
+        .unwrap();
+    let ends = outcomes(&mut run, 1).await;
+    assert!(
+        matches!(&ends[0], CalendarOutcome::Failed { requests, .. } if requests == &["yes-1"]),
+        "{ends:?}"
+    );
+    assert_eq!(taken(&run, "m1").await.calendar, None);
+    run.stop().await;
+}
+
 /// A Yes to an invitation from mail says which calendar holds the copy
 /// only when the calendar took it: a server that schedules itself (Fastmail) writes nothing,
 /// and the invitation names no calendar after the send.

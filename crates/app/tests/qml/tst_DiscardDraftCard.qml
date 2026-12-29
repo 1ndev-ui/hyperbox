@@ -2,11 +2,11 @@ import QtQuick
 import Hyperbox
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Discard on a draft card opens that draft out of sight and
-// discards it, whatever the person does before it arrives: another draft that opens first opens on
-// screen, and a new message does not bring the discarded one back. The demo has no server draft, so
-// the test gives the composer's answers for one (Composer.draftOpened), with real saved drafts. A
-// second press asks for nothing more: its answer would open the discarded draft.
+// Run by crates/app/tests/qml.rs. Discard on the card of a saved draft opens that draft out of sight
+// and discards it, whatever the person does before it arrives: a new message does not bring the
+// discarded one back, and a second press asks for nothing more. Discard on the card of a server draft
+// never opens it, so it needs no download and no sign-in. The demo has no server draft, so the test
+// gives the composer's answer for one (Composer.draftsDiscarded) before the real one, a failure.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -20,11 +20,19 @@ Item {
     property var made: ({})
     property string asked: ""
     property string answer: ""
-    property string other: ""
+    property int opens: 0
+    property int answers: 0
+    property var toasts: []
 
     Connections {
         target: Composer
         function onDraftOpened(json) { test.answer = json }
+        function onDraftOpenFailed() { test.opens++ }
+        function onDraftsDiscarded() { test.answers++ }
+    }
+    Connections {
+        target: compose.toast
+        function onOpened() { test.toasts.push(compose.toast.message) }
     }
     AppShell { id: shell; anchors.fill: parent }
 
@@ -58,19 +66,53 @@ Item {
         timeout: 4000
         steps: [
             { what: "the shell loads", until: () => shell.nav.accounts.length > 0 },
-            ...make("on the server"), ...make("the other one"), ...make("a third"),
-            { what: "Discard on a server draft, then another draft opens first", then: () => {
+            ...make("the other one"), ...make("a third"),
+            // The two drafts leave "Draft saved" on screen.
+            { what: "no toast is left before the discards", until: () => {
+                if (compose.toast.opened) compose.toast.close()
+                return !compose.toast.visible && compose.waitingToast === null
+            } },
+            { what: "Discard twice on a server draft, during a bulk discard", then: () => {
+                test.toasts = []
+                compose.bulk = { id: "0", kept: 0 }
                 compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
                 compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
-                Composer.draftOpened(test.made["the other one"].json, test.made["the other one"].id)
-                Composer.draftOpened(test.made["on the server"].json, "999999")
+                Composer.draftsDiscarded("message:999999", 1, 0, "")
+                check(compose.bulk !== null, "the bulk discard still runs")
+                compose.bulk = null
             } },
-            { what: "the server draft is discarded", until: () => sheet.opened && !test.saved(test.made["on the server"].id), then: () => {
-                check(compose.sheetState?.draftId === test.made["the other one"].id && test.body() === "the other one", "the other draft is on screen, got " + test.body())
-                check(test.saved(test.made["the other one"].id), "the other draft is kept")
-                sheet.close()
+            { what: "one toast, with Undo", until: () => compose.toast.opened && test.answers >= 2, then: () => {
+                check(compose.undoAction !== null, "Undo is there")
             } },
-            { what: "Discard on a saved draft, then a new message", until: () => !sheet.visible, then: () => {
+            { what: "time for more answers", until: () => driver.waited >= 500, then: () => {
+                check(test.toasts.join() === "Draft discarded", "the toast: " + test.toasts)
+                check(compose.toast.message === "Draft discarded", "no other text takes its place: " + compose.toast.message)
+                check(test.answers === 2, "Composer is asked once, got " + (test.answers - 1))
+                check(test.opens === 0, "the server draft is not opened")
+                check(!sheet.visible, "nothing opens")
+                compose.toast.close()
+            } },
+            { what: "Discard on a server draft that is gone", until: () => !compose.toast.visible, then: () => {
+                test.toasts = []
+                compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
+            } },
+            { what: "the person is told", until: () => compose.toast.opened, then: () => {
+                check(compose.toast.error && test.opens === 0, "an error, and nothing opens: " + test.toasts)
+                compose.toast.close()
+            } },
+            { what: "Edit draft, then Discard, and the server draft does not come", until: () => !compose.toast.visible, then: () => {
+                test.toasts = []
+                test.answers = 0
+                compose.editDraftMessage({ id: 999999, draft: true, draft_key: "" })
+                compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
+                check(test.answers === 0 && compose.discarding.join() === "999999", "Discard waits for the open")
+            } },
+            { what: "it is discarded unopened", until: () => test.opens === 1 && test.answers === 1 && compose.toast.opened, then: () => {
+                check(!test.toasts.some(t => t.includes("could not open")), "no error about the open: " + test.toasts)
+                check(!compose.discarding.length && !compose.asking.length, "nothing is left to wait for")
+                compose.toast.close()
+            } },
+            { what: "Discard on a saved draft, then a new message", until: () => !sheet.visible && !compose.toast.visible, then: () => {
                 compose.discardDraftMessage({ id: 7, draft: true, draft_key: test.made["a third"].id })
                 compose.discardDraftMessage({ id: 7, draft: true, draft_key: test.made["a third"].id })
                 compose.newMessage()

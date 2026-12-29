@@ -990,7 +990,7 @@ AppFrame {
         if (!row) return
         draftReaderThread = -1
         if (row.draftId) compose.resumeDraft(row.draftId)
-        else Composer.openServerDraft(row.serverMessage)
+        else compose.editDraftMessage({ id: row.serverMessage, draft_key: "" })
     }
     function discardDraftRow(key) {
         const row = draftRows.entries.find(r => r.entryKey === key)

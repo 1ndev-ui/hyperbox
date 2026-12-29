@@ -140,6 +140,8 @@ pub struct Worker {
     /// `flush_queue` of this round stopped at a server error that did not count: a sync that
     /// works after it shows that the server works, and the job's next error counts.
     pub(crate) jobs_wait_for_sync: AtomicBool,
+    /// A queued job waits because the keyring did not give the sign-in (`flush_queue`).
+    pub(crate) jobs_wait_for_keyring: AtomicBool,
 }
 
 impl Worker {
@@ -308,6 +310,16 @@ impl Worker {
     /// refused sign-in or a blocked mail service stops everything.
     async fn round(&self, sync_due: bool) -> Result<()> {
         self.jobs_wait_for_sync.store(false, Ordering::SeqCst);
+        // Connect before the jobs then: a keyring that is still locked asks the person once in
+        // this round, not for the job and again for the sync.
+        if sync_due
+            && self.jobs_wait_for_keyring.swap(false, Ordering::SeqCst)
+            && let Err(e @ Error::Storage(_)) = self.connect().await
+        {
+            self.jobs_wait_for_keyring.store(true, Ordering::SeqCst);
+            self.sync_works.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
         let local = self.local_work().await;
         if matches!(local, Err(Error::Auth(_) | Error::Blocked { .. })) {
             return local;
@@ -480,6 +492,8 @@ impl Worker {
     /// Sends the queued jobs that may go, in order (`jobs.rs`). What an error does:
     /// - offline, sign-in, blocked, or a server that asked to wait (`retry_after`): the
     ///   account waits, not the job. The batch stops here and the job keeps its count.
+    /// - a local failure (the keyring did not give the sign-in): the server never saw the job,
+    ///   so it waits in the same way.
     /// - another server error while the account works: the job's own problem (one Message the
     ///   server cannot change). It counts, the job waits, and the batch goes on with the jobs of
     ///   other Messages; it is not the account's error, so a sync that works shows the account
@@ -551,8 +565,15 @@ impl Worker {
                     }
                 }
                 Err(e)
-                    if e.is_transient() || matches!(e, Error::Auth(_) | Error::Blocked { .. }) =>
+                    if e.is_transient()
+                        || matches!(
+                            e,
+                            Error::Auth(_) | Error::Blocked { .. } | Error::Storage(_)
+                        ) =>
                 {
+                    if matches!(e, Error::Storage(_)) {
+                        self.jobs_wait_for_keyring.store(true, Ordering::SeqCst);
+                    }
                     if matches!(
                         e,
                         Error::Server {

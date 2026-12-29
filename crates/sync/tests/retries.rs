@@ -1,6 +1,6 @@
 //! Queued jobs that the server fails: each waits on its own, the account's other changes go on,
 //! and after `MAX_ATTEMPTS` server errors a job is failed until the person retries or discards
-//! it. Offline tries, a server outage and a refused sign-in do not count.
+//! it. Offline tries, a server outage, a refused sign-in and a locked keyring do not count.
 
 use hyperbox_conformance::engine::*;
 use hyperbox_conformance::mail::*;
@@ -250,6 +250,41 @@ async fn a_refused_sign_in_stops_the_batch_at_once_and_does_not_count() {
     run_for(1).await;
     assert_eq!(t.fake.script().applied, vec![archive("m1"), archive("m2")]);
     assert!(t.engine.failed_actions(t.account).await.unwrap().is_empty());
+}
+
+/// The keyring is locked, so no connection opens. The server never saw the changes: they stay
+/// as the person made them, nothing is reported as failed, and they go when it is unlocked.
+#[tokio::test(start_paused = true)]
+async fn a_locked_keyring_keeps_the_changes() {
+    let mut t = synced_with_a_bad_message().await;
+    let locked = Error::Storage("the keyring failed: the prompt was dismissed".into());
+    {
+        let mut s = t.fake.script();
+        s.apply_errors.clear();
+        s.down = Some(locked.clone());
+    }
+    t.events();
+    archive_message(&t, 1).await;
+    archive_message(&t, 2).await;
+    run_for(1).await;
+    let applies = t.fake.calls("apply").len();
+    run_for(3 * 60 * 60).await;
+    assert!(t.find(1).await.1.folders.is_empty());
+    assert!(t.find(2).await.1.folders.is_empty());
+    assert!(!action_failed(&t.events()));
+    assert!(t.engine.failed_actions(t.account).await.unwrap().is_empty());
+    assert_eq!(
+        t.engine.account_state(t.account),
+        Some(AccountState::Failed(locked))
+    );
+    // One question to the person in a round: the connection, not the changes too.
+    assert!(t.fake.calls("apply").len() <= applies + 1);
+
+    t.fake.script().down = None;
+    t.engine.wake(t.account);
+    run_for(1).await;
+    assert_eq!(t.fake.script().applied, vec![archive("m1"), archive("m2")]);
+    assert_eq!(t.engine.account_state(t.account), Some(AccountState::Idle));
 }
 
 /// Hyperbox stops between two tries: the next start goes on with the count, not from 0.

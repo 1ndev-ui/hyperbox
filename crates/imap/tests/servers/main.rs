@@ -8,6 +8,7 @@ mod kept;
 mod limits;
 mod message_id_index;
 mod moves;
+mod no_uidnext;
 mod notify;
 mod pin;
 mod setup;

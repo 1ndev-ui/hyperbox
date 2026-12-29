@@ -2,6 +2,25 @@
 
 use std::fmt;
 
+/// The longest set in one command, in bytes. RFC 7162 §4 asks clients to keep a command line
+/// under 8192 bytes; Mailo reads the part of a line after 16384 bytes as a new command.
+const MAX_SET: usize = 8000;
+
+/// Splits the text of a set at its commas, so that each part fits in one command.
+pub(crate) fn parts(mut set: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if set.is_empty() {
+            return None;
+        }
+        let comma = (set.len() > MAX_SET)
+            .then(|| set.as_bytes()[..=MAX_SET].iter().rposition(|&b| b == b','))
+            .flatten();
+        let (part, rest) = comma.map_or((set, ""), |at| (&set[..at], &set[at + 1..]));
+        set = rest;
+        Some(part)
+    })
+}
+
 /// Sorted, merged, inclusive ranges of UIDs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct UidSet(Vec<(u32, u32)>);
@@ -98,6 +117,18 @@ mod tests {
         let set: UidSet = [9, 1, 2, 3, 7, 3, 10, 11].into_iter().collect();
         assert_eq!(set.to_string(), "1:3,7,9:11");
         assert_eq!(set.iter().collect::<Vec<_>>(), [1, 2, 3, 7, 9, 10, 11]);
+    }
+
+    #[test]
+    fn splits_a_long_set_at_commas() {
+        assert_eq!(parts("").count(), 0);
+        assert_eq!(parts("1:3,7,9:*").collect::<Vec<_>>(), ["1:3,7,9:*"]);
+        let sparse: UidSet = (1..5000).map(|n| n * 2).collect();
+        let text = format!("{sparse},10001:*");
+        let split: Vec<&str> = parts(&text).collect();
+        assert!(split.len() > 1);
+        assert!(split.iter().all(|part| part.len() <= MAX_SET));
+        assert_eq!(split.join(","), text);
     }
 
     #[test]

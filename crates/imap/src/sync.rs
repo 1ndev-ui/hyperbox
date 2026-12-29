@@ -793,6 +793,15 @@ async fn scan(
             mailbox.uidnext,
         ),
     };
+    let folder = state.folder_mut(id).expect("added above");
+    // A cursor saved without UIDNEXT (0) has no lower edge for new mail: read the window again
+    // from the real UIDNEXT. Known messages stay as they are.
+    if folder.uidnext == 0
+        && mailbox.uidnext > 0
+        && ((since.is_some() && folder.below == 1) || folder.below > mailbox.uidnext)
+    {
+        folder.below = mailbox.uidnext;
+    }
     let folder = state.folder(id).expect("added above");
     if check_examine && let Some(scan) = unchanged(folder, mailbox) {
         return Ok(Some(scan));

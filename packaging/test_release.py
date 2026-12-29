@@ -56,6 +56,12 @@ class Plan(unittest.TestCase):
         out = self.plan(tags={**self.tags, "v0.1.86": "d"})
         self.assertEqual((out["version"], out["sha"], out["tested"]), ("0.1.87", "new", "false"))
 
+    def test_the_changes_start_at_the_last_published_release(self):
+        tags = {**self.tags, "v0.1.86": "d"}  # its run stopped before it was public
+        for channel, version in (("stable", "0.1.87"), ("nightly", "0.1.87-nightly.1")):
+            out = self.plan(channel=channel, tags=tags, published="v0.1.85")
+            self.assertEqual((out["version"], out["previous"]), (version, "0.1.85"))
+
     def test_a_dry_run_builds_its_own_commit(self):
         self.assertEqual(self.plan(dry_run=True)["sha"], "new")
 

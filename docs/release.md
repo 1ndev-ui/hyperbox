@@ -12,7 +12,7 @@ The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distr
 
 Every file that people download names its version (owner, 2026-12-05), so a download says what it installs. Only the files that must keep one name do not: `install.sh` (its stable URL), `SHA256SUMS` and the Velopack feed files (`releases.*.json`, `assets.*.json`, `RELEASES-*`), whose names the installed apps look for. vpk names the AppImage without the version, and `build.sh` renames it; nothing refers to its name. The installer finds the versioned file in `SHA256SUMS` and still installs the older releases, whose files have no version. The download page reads the latest version from GitHub's API to link the versioned files.
 
-It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
+It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the pull requests merged since the last published stable release (all its nightlies together). Installed AppImages see the release when it is published, so they update at once.
 
 ## Stable and nightly
 

@@ -118,14 +118,15 @@ impl SqliteStore {
             .db()
     }
 
-    /// Notes that these reminders fired at `now_ms`, and forgets the marks of 30 days ago: a
-    /// reminder that old belongs to an event that ended (a long all-day event keeps its mark
-    /// while it lasts).
+    /// Notes that these reminders fired, and forgets the marks that nobody named for 30 days:
+    /// their events ended. The caller names the marks of the events that still run too, so a
+    /// long all-day event keeps its mark while it lasts.
     pub fn mark_reminders_fired(&mut self, reminders: &[String], now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction().db()?;
         tx.execute(
-            "INSERT OR IGNORE INTO calendar_reminders_fired (reminder, fired_ms)
-             SELECT value, ?2 FROM json_each(?1)",
+            "INSERT INTO calendar_reminders_fired (reminder, fired_ms)
+             SELECT value, ?2 FROM json_each(?1) WHERE true
+             ON CONFLICT(reminder) DO UPDATE SET fired_ms = excluded.fired_ms",
             params![codec::json(&reminders)?, now_ms],
         )
         .db()?;

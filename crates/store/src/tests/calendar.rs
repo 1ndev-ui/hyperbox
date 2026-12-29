@@ -1351,6 +1351,24 @@ fn a_fired_reminder_stays_fired_and_old_marks_go() {
     );
 }
 
+/// An event of six weeks: each pass names its mark again, and it stays while the event runs.
+#[test]
+fn a_mark_stays_while_its_event_runs() {
+    const DAY: i64 = 86_400_000;
+    let mut store = SqliteStore::in_memory().unwrap();
+    let long = "7:100:start".to_owned();
+    for (day, other) in [(0, "8:1:start"), (20, "8:2:start"), (40, "8:3:start")] {
+        store
+            .mark_reminders_fired(&[other.to_owned(), long.clone()], day * DAY)
+            .unwrap();
+    }
+    store
+        .mark_reminders_fired(&["8:4:start".to_owned()], 60 * DAY)
+        .unwrap();
+    let asked = [long.clone(), "8:1:start".to_owned()];
+    assert_eq!(store.fired_reminders(&asked).unwrap(), [long].into());
+}
+
 #[test]
 fn the_seen_calendar_is_replaced_whole() {
     let mut store = SqliteStore::in_memory().unwrap();

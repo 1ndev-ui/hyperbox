@@ -917,6 +917,8 @@ impl<N: Notifier> Delivery<N> {
         }
         if !spent.is_empty() {
             debug(|| format!("calendar: {} reminder marks fired", spent.len()));
+            // The earlier marks of events that still run stay too.
+            spent.extend(fired);
             if let Err(e) = service()
                 .calendar_write(move |store| store.mark_reminders_fired(&spent, now))
                 .await

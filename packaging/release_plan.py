@@ -9,7 +9,8 @@ It prints `name=value` lines, the outputs of the release workflow's `prepare` jo
 
   version   the version to build
   sha       the commit to build
-  previous  the last stable version
+  previous  the last stable version that people got (--published): the changes start there. A run
+            that stopped leaves the tag of a version that nobody got.
   tested    true when the commit is a published nightly: it passed the full checks
   skip      true when there is nothing to do: the commit already has a nightly
 
@@ -40,10 +41,10 @@ def bumped(version, part):
     return {"major": (x + 1, 0, 0), "minor": (x, y + 1, 0), "patch": (x, y, z + 1)}[part]
 
 
-def plan(tags, head, channel, source="", bump="patch", version="", dry_run=False):
+def plan(tags, head, channel, source="", bump="patch", version="", published="", dry_run=False):
     """`tags`: tag name → commit; `head`: the commit of this run."""
     last = newest(tags, STABLE) or (0, 0, 0)
-    out = {"sha": head, "previous": text(last), "tested": "false", "skip": "false"}
+    out = {"sha": head, "previous": published.removeprefix("v") or text(last), "tested": "false", "skip": "false"}
     if channel == "nightly":
         base = bumped(last, "patch")
         numbers = [n[3] for t in tags if (m := NIGHTLY.fullmatch(t)) and (n := tuple(map(int, m.groups())))[:3] == base]
@@ -89,10 +90,11 @@ def main():
     parser.add_argument("--from", dest="source", default="", help="stable: the nightly to release, or main")
     parser.add_argument("--bump", choices=("patch", "minor", "major"), default="patch")
     parser.add_argument("--version", default="", help="stable: the exact version")
+    parser.add_argument("--published", default="", help="the last published stable release")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
-        out = plan(repo_tags(), git("rev-parse", "HEAD"), args.channel, args.source, args.bump, args.version, args.dry_run)
+        out = plan(repo_tags(), git("rev-parse", "HEAD"), args.channel, args.source, args.bump, args.version, args.published, args.dry_run)
     except ValueError as e:
         sys.exit(f"::error::{e}")
     for name, value in out.items():

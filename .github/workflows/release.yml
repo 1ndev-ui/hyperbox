@@ -113,7 +113,8 @@ jobs:
           if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::a release runs on main; this run is on $GITHUB_REF_NAME (a dry run may run anywhere)"; exit 1
           fi
-          args=(--channel "$CHANNEL")
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)
+          args=(--channel "$CHANNEL" --published "$published")
           if [ "$CHANNEL" = stable ]; then
             args+=(--from "$FROM" --bump "$BUMP" --version "$VERSION")
           fi

@@ -309,6 +309,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     bool event(QEvent* event) override;
@@ -344,6 +345,7 @@ private:
     std::pair<Hit, Hit> unitAround(const Hit& at, Unit unit) const;
     // The block element (a paragraph, a cell) that holds the text run, null when not known.
     const litehtml::element* blockOf(int run) const;
+    void holdFinger(const QMouseEvent* event);
     // The selection from the anchor to `now`, grown to whole units.
     void selectTo(const Hit& now);
     void setSelection(const Hit& from, const Hit& to);
@@ -450,6 +452,8 @@ private:
     Hit m_pressed;
     QPointF m_pressPoint;
     bool m_dragging = false;
+    // The finger that is down moved too far for a tap.
+    bool m_fingerMoved = false;
     // The unit a drag selects in, and the unit (or the point) it started from: the selection always
     // holds it, as in a browser.
     Unit m_unit = Unit::Letter;

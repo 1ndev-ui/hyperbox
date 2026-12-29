@@ -13,6 +13,7 @@ pub mod qobject {
         type QUrl = cxx_qt_lib::QUrl;
         include!("clipboard_file.h");
         fn hyperbox_app_copy_text(text: &QString);
+        fn hyperbox_app_owns_clipboard() -> bool;
     }
 
     extern "RustQt" {

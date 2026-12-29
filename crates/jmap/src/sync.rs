@@ -143,8 +143,8 @@ async fn start(api: &Api, account: &str, days: Option<u32>) -> Result<State> {
         },
     ];
     let mut answers = api.call(&calls).await?.into_iter();
-    let got = answers.next().ok_or_else(error::unreadable)?;
-    let inbox = answers.next().ok_or_else(error::unreadable)?;
+    let got = answers.next().ok_or_else(|| error::unreadable())?;
+    let inbox = answers.next().ok_or_else(|| error::unreadable())?;
     let inbox = match inbox.get("ids").and_then(Value::as_array) {
         Some(ids) => ids.first().map(id).transpose()?,
         None => return Err(error::unreadable()),
@@ -212,15 +212,15 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
         of("/updated", email::STATE),
     ];
     let mut answers = api.linked(&calls, Lane::Sync).await?.into_iter();
-    let answer = answers.next().ok_or_else(error::unreadable)?;
+    let answer = answers.next().ok_or_else(|| error::unreadable())?;
     let new_state = state_of(&answer, "newState")?;
     let more = answer
         .get("hasMoreChanges")
         .and_then(Value::as_bool)
-        .ok_or_else(error::unreadable)?;
+        .ok_or_else(|| error::unreadable())?;
     let list = |key: &str| -> Result<Vec<String>> {
         let ids = answer.get(key).and_then(Value::as_array);
-        let ids = ids.ok_or_else(error::unreadable)?.iter().map(id);
+        let ids = ids.ok_or_else(|| error::unreadable())?.iter().map(id);
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for id in ids {
@@ -232,8 +232,9 @@ async fn changes(api: &Api, mut state: State, limit: usize) -> Result<Changes> {
         Ok(out)
     };
     let (created, updated, destroyed) = (list("created")?, list("updated")?, list("destroyed")?);
-    let mut next =
-        |ids: &[String]| -> Result<Got> { got(answers.next().ok_or_else(error::unreadable)?, ids) };
+    let mut next = |ids: &[String]| -> Result<Got> {
+        got(answers.next().ok_or_else(|| error::unreadable())?, ids)
+    };
     let (new, changed) = (next(&created)?, next(&updated)?);
     let gone = get(api, &state.account, &[(&destroyed, email::STATE)])
         .await?
@@ -461,7 +462,7 @@ async fn query(
     let listed = answer.get("ids").and_then(Value::as_array);
     let mut seen = HashSet::new();
     let mut ids = Vec::new();
-    for value in listed.ok_or_else(error::unreadable)? {
+    for value in listed.ok_or_else(|| error::unreadable())? {
         let id = id(value)?;
         if seen.insert(id.clone()) {
             ids.push(id);
@@ -505,7 +506,7 @@ impl<'a> Reading<'a> {
 
     fn add(&mut self, answer: &Value) -> Result<()> {
         let list = answer.get("list").and_then(Value::as_array);
-        for value in list.ok_or_else(error::unreadable)? {
+        for value in list.ok_or_else(|| error::unreadable())? {
             let email = Email::parse(value)?;
             if !self.asked.contains(&email.id) || !self.answered.insert(email.id.clone()) {
                 return Err(error::unreadable());
@@ -580,7 +581,7 @@ fn id(value: &Value) -> Result<String> {
         .as_str()
         .filter(|id| is_id(id))
         .map(str::to_owned)
-        .ok_or_else(error::unreadable)
+        .ok_or_else(|| error::unreadable())
 }
 
 fn state_of(answer: &Value, key: &str) -> Result<String> {
@@ -589,7 +590,7 @@ fn state_of(answer: &Value, key: &str) -> Result<String> {
         .and_then(Value::as_str)
         .filter(|s| (1..=MAX_STATE).contains(&s.len()))
         .map(str::to_owned)
-        .ok_or_else(error::unreadable)
+        .ok_or_else(|| error::unreadable())
 }
 
 /// The window edge of `days`, in Unix seconds.

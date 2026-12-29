@@ -166,7 +166,7 @@ pub(super) mod tests {
     };
     use std::collections::HashMap;
 
-    use hyperbox_backends::{Google, Microsoft, signs_in_with_google};
+    use hyperbox_backends::{Backends, Google, Microsoft, signs_in_with_google};
     use hyperbox_core::contract::Error;
     use hyperbox_core::contract::model::{
         Endpoint, MailBackend, Security, ServiceConfig, Smtp, SubmitBackend,
@@ -400,7 +400,23 @@ pub(super) mod tests {
             timeout: Duration,
             before: impl FnOnce(&Runtime, &MockServer, &Path, &Arc<MemorySecrets>),
         ) -> Self {
-            Self::start_with(name, timeout, |secrets| secrets, before)
+            Self::start_with(
+                name,
+                timeout,
+                |secrets| secrets,
+                |backends| backends,
+                before,
+            )
+        }
+
+        /// [`Test::start`] with more fake servers in the backends.
+        pub fn start_on(
+            name: &str,
+            timeout: Duration,
+            servers: impl FnOnce(Backends) -> Backends,
+            before: impl FnOnce(&Runtime, &MockServer, &Path, &Arc<MemorySecrets>),
+        ) -> Self {
+            Self::start_with(name, timeout, |secrets| secrets, servers, before)
         }
 
         /// [`Test::start`] with the service's keyring made from the MemorySecrets.
@@ -408,6 +424,7 @@ pub(super) mod tests {
             name: &str,
             timeout: Duration,
             keyring: fn(Arc<MemorySecrets>) -> Arc<dyn Secrets>,
+            servers: impl FnOnce(Backends) -> Backends,
             before: impl FnOnce(&Runtime, &MockServer, &Path, &Arc<MemorySecrets>),
         ) -> Self {
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -427,14 +444,11 @@ pub(super) mod tests {
             let secrets = Arc::new(MemorySecrets::new());
             before(&runtime, &server, &dir, &secrets);
             let keyring = keyring(Arc::clone(&secrets));
+            let backends = Backends::new(Some(Arc::clone(&keyring)), Some(google(&server)))
+                .with_microsoft(microsoft(&server));
+            let backends = servers(backends);
             let parts = runtime
-                .block_on(Service::open_real_with(
-                    &dir,
-                    keyring,
-                    Some(google(&server)),
-                    Some(microsoft(&server)),
-                    true,
-                ))
+                .block_on(Service::open_real_with(&dir, keyring, backends, true))
                 .unwrap();
             let service = Service {
                 runtime,
@@ -693,15 +707,11 @@ pub(super) mod tests {
 
         test.block_on(async {
             test.service.engine.shutdown().await;
-            let restored = Service::open_real_with(
-                &test.dir,
-                test.secrets.clone(),
-                Some(google(&test.server)),
-                None,
-                false,
-            )
-            .await
-            .unwrap();
+            let secrets: Arc<dyn Secrets> = test.secrets.clone();
+            let backends = Backends::new(Some(Arc::clone(&secrets)), Some(google(&test.server)));
+            let restored = Service::open_real_with(&test.dir, secrets, backends, false)
+                .await
+                .unwrap();
             assert_eq!(restored.accounts.len(), 2);
             let credentials = restored.secrets.as_ref().unwrap();
             for (account, (_, _, _, grant)) in added.iter().zip(identities) {
@@ -981,12 +991,18 @@ pub(super) mod tests {
     fn a_failed_keyring_save_adds_nothing() {
         let keyring =
             |secrets: Arc<MemorySecrets>| -> Arc<dyn Secrets> { Arc::new(LockedKeyring(secrets)) };
-        let test = Test::start_with("locked", LONG, keyring, |rt, server, _, _| {
-            rt.block_on(async {
-                code_exchange(server, "refresh-1").await;
-                userinfo(server, ADDRESS).await;
-            });
-        });
+        let test = Test::start_with(
+            "locked",
+            LONG,
+            keyring,
+            |backends| backends,
+            |rt, server, _, _| {
+                rt.block_on(async {
+                    code_exchange(server, "refresh-1").await;
+                    userinfo(server, ADDRESS).await;
+                });
+            },
+        );
         let s = &test.service;
 
         let (open, opened) = opener();
@@ -1330,6 +1346,11 @@ pub(super) mod tests {
     /// Removes a saved Gmail Account (mail grant `saved`, calendar grant `calendar`) while the
     /// revocation endpoint answers `status` after `delay`.
     fn remove_with_revoke(name: &str, status: u16, delay: Duration) -> Removal {
+        remove_from(name, status, delay, |_| {})
+    }
+
+    /// [`remove_with_revoke`] on the data folder that `before` changed.
+    fn remove_from(name: &str, status: u16, delay: Duration, before: impl Fn(&Path)) -> Removal {
         let account = Arc::new(std::sync::Mutex::new(AccountId(0)));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let test = Test::start(name, LONG, |rt, server, dir, secrets| {
@@ -1341,6 +1362,7 @@ pub(super) mod tests {
                 Some("saved"),
             );
             *account.lock().unwrap() = id;
+            before(dir);
             rt.block_on(async {
                 secrets
                     .store(id, SecretKind::CalendarRefreshToken, "calendar")
@@ -1406,6 +1428,23 @@ pub(super) mod tests {
         assert_eq!(removal.test.refresh_token(removal.id), None);
     }
 
+    /// The account stays, so its sign-in must still work.
+    #[test]
+    fn a_removal_that_the_store_refuses_revokes_nothing() {
+        let refuse = |dir: &Path| {
+            let store = rusqlite::Connection::open(dir.join("mail.sqlite")).unwrap();
+            let trigger = "CREATE TRIGGER refuse BEFORE DELETE ON accounts
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END";
+            store.execute_batch(trigger).unwrap();
+        };
+        let removal = remove_from("remove-refused", 200, Duration::ZERO, refuse);
+        assert!(removal.removed.is_err());
+        assert!(removal.test.service.account(removal.id).is_some());
+        assert_eq!(removal.revoked(1), Vec::<String>::new());
+        let kept = removal.test.refresh_token(removal.id);
+        assert_eq!(kept.as_deref(), Some("saved"));
+    }
+
     #[test]
     fn a_refused_revoke_still_removes_the_account() {
         let removal = remove_with_revoke("revoke-refused", 400, Duration::ZERO);
@@ -1444,6 +1483,7 @@ pub(super) mod tests {
             .block_on(hyperbox_auth::revoke_token(
                 &endpoints,
                 "Google",
+                None,
                 "secret-grant",
             ))
             .unwrap_err();

@@ -13,6 +13,7 @@ use hyperbox_core::contract::{Error, Result};
 use crate::account::Worker;
 use crate::{Event, OutboxId, SyncedCopy};
 
+use crate::codes;
 use crate::db::State;
 use crate::delta;
 use crate::jobs::Marker;
@@ -74,7 +75,13 @@ impl Worker {
                     continue;
                 }
                 let map = self.folders_for(&changes).await?;
-                let steps = parse_page(account, changes, &map, Read::History);
+                let steps = parse_page(
+                    account,
+                    changes,
+                    &map,
+                    Read::History,
+                    self.clock.mail_now_ms(),
+                );
                 let saved = self
                     .db
                     .call(move |s| save(s, account, steps, None, false, false))
@@ -175,10 +182,12 @@ impl Worker {
             }
             let map = folders.clone();
             let read = if full { Read::History } else { Read::Changes };
-            let steps =
-                tokio::task::spawn_blocking(move || parse_page(account, page.changes, &map, read))
-                    .await
-                    .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?;
+            let now = self.clock.mail_now_ms();
+            let steps = tokio::task::spawn_blocking(move || {
+                parse_page(account, page.changes, &map, read, now)
+            })
+            .await
+            .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?;
             let next = page.cursor.clone();
             let mut saved = self
                 .db
@@ -475,10 +484,12 @@ impl Worker {
         } else {
             Read::History
         };
-        let steps =
-            tokio::task::spawn_blocking(move || parse_page(account, page.changes, &folders, read))
-                .await
-                .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?;
+        let now = self.clock.mail_now_ms();
+        let steps = tokio::task::spawn_blocking(move || {
+            parse_page(account, page.changes, &folders, read, now)
+        })
+        .await
+        .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?;
         let check_history = from.is_none() && replacement.is_none() && current.is_some();
         let events = self.events.clone();
         let (changed, copies) = self
@@ -540,8 +551,9 @@ impl Worker {
             page => page?,
         };
         let folders = self.folders_for(&page.changes).await?;
+        let now = self.clock.mail_now_ms();
         let steps = tokio::task::spawn_blocking(move || {
-            parse_page(account, page.changes, &folders, Read::History)
+            parse_page(account, page.changes, &folders, Read::History, now)
         })
         .await
         .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?;
@@ -645,8 +657,9 @@ impl Worker {
                 .map(Change::Summary)
                 .collect::<Vec<_>>();
             let folders = self.folders_for(&changes).await?;
+            let now = self.clock.mail_now_ms();
             tokio::task::spawn_blocking(move || {
-                parse_page(account, changes, &folders, Read::History)
+                parse_page(account, changes, &folders, Read::History, now)
             })
             .await
             .map_err(|e| Error::Storage(format!("a parse task stopped: {e}")))?
@@ -818,6 +831,7 @@ fn parse_page(
     changes: Vec<Change>,
     folders: &HashMap<String, FolderId>,
     read: Read,
+    now_ms: i64,
 ) -> ParsedPage {
     let ids = |names: &[String]| -> Vec<FolderId> {
         names
@@ -846,6 +860,7 @@ fn parse_page(
                         meta.flags = m.flags;
                         meta.provider_thread = m.provider_thread;
                         meta.folders = ids(&m.folders);
+                        meta.code = codes::code(&meta, &body, now_ms);
                         Step::Save(Box::new((meta, body)))
                     }
                     Err(e) => {

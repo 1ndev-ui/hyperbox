@@ -157,7 +157,7 @@ fn set_error(refusal: &Value) -> Error {
             retry_after: None,
         };
     }
-    error::from_method(&json!({ "type": kind }))
+    error::from_method("Email/set", &json!({ "type": kind }))
 }
 
 #[cfg(test)]

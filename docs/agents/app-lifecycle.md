@@ -11,6 +11,7 @@
 - A release core has no symbols: extract the AppImage (`--appimage-extract`), load the core in gdb with its `usr/lib` as sysroot, and map the frame to the nearest exported Qt symbol.
 
 ## Quit
+- A shutdown, a logout, `kill` and a lost display server end the process without the quit flow and without the end of `main`. Work that must happen then goes in `session::ended` (`crates/app/src/session.rs`): short, no network, any thread.
 - Closing a hidden window does not end a Qt app: it quits only when the last visible window closes.
 - `Qt.quit()` first closes every window, and a window that refuses its close cancels the quit. Main refuses while it runs in the background or while a compose window is open; a compose window refuses unless the quit flow runs.
 - A reader window (a thread in a window of its own) keeps the app open as a compose window does: `AppShell.secondaryWindows` counts both kinds, and Main asks it. Both refuse their close, hide, and unload in a later turn, because Qt crashes when a window goes with a popup still in its exit transition.

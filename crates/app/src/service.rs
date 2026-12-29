@@ -48,6 +48,7 @@ pub mod bridge;
 pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod changes;
+mod fastmail;
 mod file;
 mod gmail;
 mod graph_move;
@@ -58,6 +59,7 @@ mod senders;
 mod sign_in;
 pub mod staged;
 mod trashed;
+pub use fastmail::{FASTMAIL_BROWSER_TEXT, FASTMAIL_WAITING_TEXT, FastmailSummary};
 pub(crate) use file::Joined;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
@@ -67,7 +69,7 @@ pub(crate) use hyperbox_backends::signs_in_with_google;
 #[cfg(test)]
 pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
-pub use opening::{OpenFailure, Problem};
+pub use opening::{OpenFailure, Problem, schemas};
 pub use sign_in::{SIGN_IN_TIMEOUT, SignInError, browser_issuer, done_text};
 
 use crate::keyring::Keyring;
@@ -320,13 +322,15 @@ impl Service {
 
     /// The demo: the three demo Accounts, each synced from its `DemoSource`. With
     /// `HYPERBOX_DEMO_COPIES=n` every Account serves its mail `n` times (speed checks); with
-    /// `HYPERBOX_DEMO_STATE` every Account syncs in that state (module `staged`).
+    /// `HYPERBOX_DEMO_STATE` every Account syncs in that state (module `staged`); with
+    /// `HYPERBOX_DEMO_CODE` the first Account has a new sign-in code.
     async fn demo() -> Result<Parts> {
         let stage = staged::Stage::from_env();
         let copies = std::env::var("HYPERBOX_DEMO_COPIES")
             .ok()
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|&n| n > 0);
+        let code = std::env::var_os("HYPERBOX_DEMO_CODE").is_some();
         let store = SqliteStore::in_memory()?;
         // The queue is the engine's own file; the demo keeps it per process, in /tmp.
         let queue =
@@ -346,6 +350,9 @@ impl Service {
             let session = match (stage, copies) {
                 (Some(stage), _) => Session::single(Arc::new(staged::Staged::new(stage, tone))),
                 (None, Some(n)) => Session::single(Arc::new(DemoSource::repeated(tone, n))),
+                (None, None) if code && tone == 1 => {
+                    Session::single(Arc::new(DemoSource::with_code(tone)))
+                }
                 (None, None) => Session::single(Arc::new(DemoSource::new(tone))),
             };
             engine.start(id, session, DEFAULT_POLL)?;
@@ -362,21 +369,22 @@ impl Service {
 
     /// Opens the store and queue in `data` (made on first use) and starts every saved Account.
     async fn open_real(data: &Path, secrets: Arc<dyn Secrets>) -> Result<Parts> {
-        Self::open_real_with(data, secrets, None, None, true).await
+        let backends = Backends::new(Some(Arc::clone(&secrets)), None);
+        Self::open_real_with(data, secrets, backends, true).await
     }
 
     /// The saved Accounts in `data`, with no loop: nothing reaches a server.
     async fn open_offline(data: &Path, secrets: Arc<dyn Secrets>) -> Result<Parts> {
-        Self::open_real_with(data, secrets, None, None, false).await
+        let backends = Backends::new(Some(Arc::clone(&secrets)), None);
+        Self::open_real_with(data, secrets, backends, false).await
     }
 
-    /// [`Service::open_real`] with this Google and Microsoft (fake servers in tests; `None`:
-    /// from the configuration); `sync`: start the Accounts' loops.
+    /// [`Service::open_real`] with these backends (on fake servers in tests); `sync`: start the
+    /// Accounts' loops.
     async fn open_real_with(
         data: &Path,
         secrets: Arc<dyn Secrets>,
-        google: Option<hyperbox_backends::Google>,
-        microsoft: Option<hyperbox_backends::Microsoft>,
+        backends: Backends,
         sync: bool,
     ) -> Result<Parts> {
         let storage =
@@ -390,10 +398,6 @@ impl Service {
         let store = SqliteStore::open(&path)?;
         let engine = Engine::open(Box::new(store), queue, DEFAULT_UNDO_WINDOW).await?;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
-        if let Some(microsoft) = microsoft {
-            backends = backends.with_microsoft(microsoft);
-        }
         let mut accounts = HashMap::new();
         for account in saved {
             if adding::is_pending(&account) {
@@ -582,16 +586,18 @@ impl Service {
         Ok(())
     }
 
-    /// Removes an Account: its Google grants at Google (in the background), its sync loop, its
-    /// queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
+    /// Removes an Account: its grants at Google or Fastmail (in the background), its sync loop,
+    /// its queued work and Outbox Messages, its mail, and its secrets in the keyring. A keyring that
     /// does not answer leaves the secret (no Account uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
         let Some(account) = self.account(id) else {
             return Err(Error::Invalid("This account is already removed.".into()));
         };
-        self.revoke_google_grants(&account).await;
+        let grants = self.google_grants(&account).await;
+        self.revoke_fastmail_grant(&account).await;
         self.engine.remove_account(id).await?;
+        self.revoke_google_grants(grants);
         self.accounts.send_modify(|map| {
             map.remove(&id);
         });
@@ -606,15 +612,11 @@ impl Service {
         Ok(())
     }
 
-    /// Revokes at Google each Google grant that a removed Account holds: its mail grant when it
-    /// signs in with Google, and its calendar grants (always Google's), so the grant ends at
-    /// Google too, not only in the keyring. The grants are read before the removal deletes them;
-    /// the requests then run in the background, together, so the removal never waits for Google
-    /// (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant Google
-    /// already ended) is logged without the token.
-    async fn revoke_google_grants(&self, account: &Account) {
+    /// The Google grants that an Account holds: its mail grant when it signs in with Google, and
+    /// its calendar grants (always Google's). They are read before the removal deletes them.
+    async fn google_grants(&self, account: &Account) -> Vec<String> {
         let Some(secrets) = &self.secrets else {
-            return;
+            return Vec::new();
         };
         let mut kinds = vec![
             SecretKind::CalendarRefreshToken,
@@ -623,24 +625,33 @@ impl Service {
         if hyperbox_backends::signs_in_with_google(account) {
             kinds.insert(0, SecretKind::RefreshToken);
         }
+        let mut grants = Vec::new();
+        for kind in kinds {
+            match secrets.load(account.id, kind).await {
+                Ok(token) => grants.extend(token),
+                Err(e) => log::warn!("a removed account's grant is not revoked: {e}"),
+            }
+        }
+        grants
+    }
+
+    /// Revokes the `grants` of a removed Account at Google, so they end there too, not only in
+    /// the keyring. The requests run in the background, together, so the removal never waits for
+    /// Google (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant
+    /// Google already ended) is logged without the token.
+    fn revoke_google_grants(&self, grants: Vec<String>) {
         // The revocation endpoint needs no client: Google's from the profile when no client is
         // set up.
         let endpoints = self
             .backends
             .google()
             .map_or_else(|_| Endpoints::google(), |g| g.oauth.endpoints().clone());
-        for kind in kinds {
-            let token = match secrets.load(account.id, kind).await {
-                Ok(Some(token)) => token,
-                Ok(None) => continue,
-                Err(e) => {
-                    log::warn!("a removed account's grant is not revoked: {e}");
-                    continue;
-                }
-            };
+        for token in grants {
             let endpoints = endpoints.clone();
             self.spawn(async move {
-                if let Err(e) = hyperbox_auth::revoke_token(&endpoints, "Google", &token).await {
+                if let Err(e) =
+                    hyperbox_auth::revoke_token(&endpoints, "Google", None, &token).await
+                {
                     log::warn!("Google did not revoke a removed account's grant: {e}");
                 }
             });
@@ -1206,6 +1217,23 @@ pub struct NewCalendar {
     pub password: Option<String>,
 }
 
+impl NewCalendar {
+    /// The Account's calendar service.
+    fn config(&self) -> ServiceConfig<CalendarBackend> {
+        ServiceConfig {
+            backend: CalendarBackend::CalDav {
+                home_set: self.home_set.clone(),
+            },
+            credential: if self.password.is_some() {
+                CredentialRef::CalendarPassword
+            } else {
+                CredentialRef::SameAsMail
+            },
+            discovered: self.discovered.clone(),
+        }
+    }
+}
+
 fn password_account(
     address: String,
     name: String,
@@ -1243,17 +1271,7 @@ fn new_account(
         identities: Vec::new(),
         mail,
         submit,
-        calendar: calendar.map(|c| ServiceConfig {
-            backend: CalendarBackend::CalDav {
-                home_set: c.home_set.clone(),
-            },
-            credential: if c.password.is_some() {
-                CredentialRef::CalendarPassword
-            } else {
-                CredentialRef::SameAsMail
-            },
-            discovered: c.discovered.clone(),
-        }),
+        calendar: calendar.map(NewCalendar::config),
         semantics: MailSemantics::folders(),
         settings: serde_json::json!({}),
     }

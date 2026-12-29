@@ -8,6 +8,7 @@
 //! - [`Backoff`]: the wait between tries after `Offline` and `Server` errors.
 //! - [`Gate`]: holds every runner of an account while one of them refreshes a token or sleeps
 //!   on a throttle.
+//! - [`public_host`]: the guard for a URL that Hyperbox did not pick (public hosts only).
 
 mod backoff;
 #[cfg(feature = "fake")]
@@ -15,6 +16,8 @@ pub mod fake;
 mod gate;
 pub mod http;
 mod limiter;
+pub mod public_host;
+mod upload;
 
 pub use backoff::Backoff;
 pub use gate::{Gate, Hold, Pass};

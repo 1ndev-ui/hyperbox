@@ -52,7 +52,6 @@ T.Popup {
         step: editor.aiStep
         backendName: editor.backendName
         words: ({
-            download: qsTr("Downloading an image"),
             layout: qsTr("Laying out the signature"),
             details: qsTr("Filling in your details"),
             drawing: qsTr("Drawing images"),

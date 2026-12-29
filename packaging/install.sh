@@ -1275,6 +1275,13 @@ linux_uninstall() {
         ok "Removed $app"
         removed=1
     fi
+    # Updates that the app downloaded and did not apply.
+    for updates in "${app%/*}/.hyperbox-updates" ${old_app:+"${old_app%/*}/.hyperbox-updates"} "$HOME/.hyperbox/updates"; do
+        if [ -d "$updates" ] && [ ! -L "$updates" ]; then
+            rm -rf "$updates"
+            ok "Removed the waiting updates in $updates"
+        fi
+    done
     rmdir "$install_dir" 2>/dev/null || true
     if [ -n "$old_app" ] && [ -f "$old_app" ] && [ ! -L "$old_app" ]; then
         rm -f "$old_app"
@@ -1329,7 +1336,7 @@ linux_uninstall() {
         rm -f "$autostart"
         ok "Removed the start-at-login entry."
     fi
-    # Updates that the app downloaded and did not apply.
+    # The versions up to 0.1.84 kept them here.
     if [ -d /var/tmp/velopack/Hyperbox ] && [ -w /var/tmp/velopack/Hyperbox ]; then
         rm -rf /var/tmp/velopack/Hyperbox
         ok "Removed the waiting updates in /var/tmp/velopack/Hyperbox"

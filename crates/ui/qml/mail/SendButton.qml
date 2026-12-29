@@ -168,7 +168,8 @@ RowLayout {
         menu.x = Qt.binding(() => more.width - menu.width)
         menu.y = Qt.binding(() => -menu.height - 4)
         menu.open()
-        if (keyboard && menu.navigable().length) menu.makeCurrent(menu.navigable()[0])
+        // The keys ask for a time: "Send and archive" above the times sends at once.
+        if (keyboard) menu.makeCurrent(menu.navigable().find(i => menu.itemAt(i).preset))
     }
     function openPicker() {
         pickerLoader.active = true

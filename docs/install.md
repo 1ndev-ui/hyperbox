@@ -2,6 +2,14 @@
 
 Hyperbox runs on Linux (x86_64; aarch64 in beta), on macOS (Apple silicon and Intel, macOS 15 and later) and on Windows (x64, Windows 10 version 1903 and later; ARM64 in beta). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
+## Nightly builds
+
+A nightly build has the newest features and fixes first, and new bugs too: it passed the automatic tests, but nobody tested it by hand. In Hyperbox, open Settings › General › Updates and set **Version** to **Nightly**. Hyperbox downloads the newest nightly build, installs it when you quit, and then updates itself to each new one. Your mail and settings stay.
+
+To go back, set **Version** to **Stable**. Hyperbox downloads the stable version, also when it is older than your nightly build, and installs it when you quit. Your mail and settings stay. Sometimes a nightly build changes the mail data so that the current stable version cannot open it: the setting then says so, and Hyperbox installs the next stable version when it is out.
+
+The setting is not in a Hyperbox that a package manager updates: nightly builds are only for a Hyperbox that updates itself. It is also not in 0.1.84 or older. There, download the file for your system from the [nightly release](https://github.com/daedlock/hyperbox/releases/tag/nightly) and install it over your normal Hyperbox.
+
 ## One line (Linux and macOS)
 
 ```sh
@@ -104,7 +112,7 @@ The AppImage brings its own Qt. It has no browser engine: Hyperbox draws HTML ma
 
 ### Updates
 
-The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in `/var/tmp/velopack/Hyperbox`.
+The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in the hidden folder `.hyperbox-updates` next to the AppImage, so the new version replaces the old one in one step: a full disk or a power cut leaves the old version whole. When you cannot write to that folder, or its path has one of the characters `[ ] * ?`, they wait in `~/.hyperbox/updates`. When you move the AppImage, you can delete the old `.hyperbox-updates`.
 
 An AppImage manager (AppManager, AppImageUpdate) can update the file too: the AppImage names its version and its update source. You need no manager for updates.
 
@@ -112,7 +120,7 @@ An AppImage manager (AppManager, AppImageUpdate) can update the file too: the Ap
 
 ```sh
 rm ~/Applications/Hyperbox.AppImage
-rm -rf /var/tmp/velopack/Hyperbox
+rm -rf ~/Applications/.hyperbox-updates ~/.hyperbox/updates /var/tmp/velopack/Hyperbox
 rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
 ```
 

@@ -25,6 +25,8 @@ Item {
 
     // The newest Message of the open thread (-1: none) and its Account's address.
     property bool menusOpen: false
+    // The list or a thread is on show: the reply and forward keys act on its thread.
+    property bool threadKeys: true
     property bool workspaceActive: true
     property bool sheetSuspended: false
     property Item suspendedFocus
@@ -220,7 +222,7 @@ Item {
         const saved = savedDraft(m.draft_key)
         if (inWindow) awaiting = saved ? { draftId: saved.id, inWindow } : { serverMessage: m.id, inWindow }
         if (saved) resumeDraft(saved.id)
-        else Composer.openServerDraft(m.id)
+        else askServerDraft(m.id)
     }
     // A draft card's Discard: it opens the draft out of sight and discards it, with the toast's
     // Undo, as Discard on a draft line does.
@@ -231,8 +233,16 @@ Item {
         } else if (!discarding.includes(String(m.id))) {
             // Once: the answer to a second press would open the discarded draft again.
             discarding = discarding.concat([String(m.id)])
-            Composer.openServerDraft(m.id)
+            askServerDraft(m.id)
         }
+    }
+    // The server drafts asked for, by message id, until they come. Discard after Edit draft waits for
+    // the same answer: a second one would open the discarded draft again.
+    property var asking: []
+    function askServerDraft(id) {
+        if (asking.includes(String(id))) return
+        asking = asking.concat([String(id)])
+        Composer.openServerDraft(id)
     }
     // The drafts asked for only to be discarded: a draft's id, or a server draft's message id, as
     // Composer answers it (`asked`). Another draft or a new message can open before they come.
@@ -260,6 +270,38 @@ Item {
         discard(state)
         replyLeft(state.message)
     }
+    // Discards many drafts (the checked rows of DraftListModel) with one toast and one Undo, and
+    // opens none of them. A draft on its way to the Outbox, or open in the sheet or a window,
+    // stays: its composer still holds it. One bulk discard runs at a time.
+    property var bulk: null
+    property int lastBulk: 0
+    function discardDrafts(rows) {
+        if (bulk || !rows.length) return
+        const sent = r => [replyState, sheetState].concat(windows.map(w => w.state)).some(s => String(s?.draftId) === r.draftId && sends.submitting(s.key))
+            || sends.records.some(s => String(s.draftId) === r.draftId)
+        const open = r => windowOf(r.draftId) !== null || String(sheetState?.draftId) === r.draftId
+        const going = rows.filter(r => r.draftId === "" || !(sent(r) || open(r)))
+        const kept = rows.length - going.length
+        const has = state => !!state?.draftId && going.some(r => r.draftId === String(state.draftId))
+        // The box's last words are saved first, so Undo has them.
+        if (has(replyState)) {
+            const state = replyFields()
+            replyState = null
+            submit(state, false)
+            replyLeft(state.message)
+        }
+        if (has(closedReply)) closedReply = null
+        if (!going.length) {
+            notify(openReason(kept))
+            return
+        }
+        bulk = { id: String(++lastBulk), kept }
+        Composer.discardDrafts(bulk.id, JSON.stringify(going.map(r => ({ draft: r.draftId, message: r.serverMessage }))))
+    }
+    function openReason(kept) {
+        return kept === 1 ? qsTr("The draft is open or on its way, so Hyperbox did not discard it")
+            : qsTr("%1 drafts are open or on their way, so Hyperbox did not discard them").arg(kept)
+    }
     // Discards the saved draft `id`, wherever it is: in the reply box, on the closed line or stored.
     function discardDraft(id) {
         if (replyState?.draftId === id) {
@@ -281,9 +323,8 @@ Item {
             discardSaved(storedReply.id)
         }
     }
-    readonly property bool inlineEditing: replying && (replyEditor.editor.activeFocus
-        || replyEditor.recipientEditor.toInput.activeFocus || replyEditor.recipientEditor.ccInput.activeFocus
-        || replyEditor.recipientEditor.bccInput.activeFocus)
+    // The reply has the focus, also on one of its buttons: a letter typed there is no key of the mail.
+    readonly property bool inlineEditing: replying && replyFocused
 
     // The open compositions: { key, kind, account, message, recipients, replies, subject, text }.
     // `replies` holds a reply's recipients for "reply", "replyAll" and "replyList".
@@ -925,10 +966,11 @@ Item {
         loadOriginal(state)
         return state
     }
+    function forwards(state) { return !!state && (state.kind === "forward" || state.forwardedMessage >= 0) }
     // The composer's title: its mode, or "New message".
     function titleOf(state) {
         if (!state) return ""
-        if (state.kind === "forward" || state.forwardedMessage >= 0) return qsTr("Forward")
+        if (forwards(state)) return qsTr("Forward")
         return state.kind === "replyAll" ? qsTr("Reply all") : state.kind === "replyList" ? qsTr("Reply to list")
             : isReply(state.kind) ? qsTr("Reply") : qsTr("New message")
     }
@@ -2168,10 +2210,10 @@ Item {
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 
     KeyAction { action: "mail.compose"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage("shortcut") }
-    KeyAction { action: "mail.reply"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
-    KeyAction { action: "mail.replyAll"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
-    KeyAction { action: "mail.replyList"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
-    KeyAction { action: "mail.forward"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
+    KeyAction { action: "mail.reply"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
+    KeyAction { action: "mail.replyAll"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
+    KeyAction { action: "mail.replyList"; enabled: !flow.replyFocused && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
+    KeyAction { action: "mail.forward"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
     // Z: the toast's undo, else a send that counts down or is on its way, also with no toast.
     // Never while a text takes the key (the MessageStack rule).
     KeyAction {
@@ -2186,6 +2228,7 @@ Item {
         target: Composer
 
         function onDraftOpened(json, asked) {
+            flow.asking = flow.asking.filter(x => x !== asked)
             let state = JSON.parse(json)
             // Discard on a draft's card or line.
             if (flow.takeDiscarding(asked)) {
@@ -2201,8 +2244,25 @@ Item {
             flow.openSaved(state, wanted?.inWindow === true)
         }
         function onDraftOpenFailed(text, asked) {
+            flow.asking = flow.asking.filter(x => x !== asked)
             if (!flow.takeDiscarding(asked) && flow.awaits(asked)) flow.awaiting = null
             flow.notify(text)
+        }
+        function onDraftsDiscarded(batch, done, failed, reason) {
+            if (flow.bulk?.id !== batch) return
+            const kept = flow.bulk.kept, stayed = kept + failed
+            flow.bulk = null
+            if (!done) {
+                if (stayed) flow.notify(failed ? reason : flow.openReason(kept))
+                return
+            }
+            const said = done === 1 ? qsTr("Draft discarded") : qsTr("%1 drafts discarded").arg(done.toLocaleString(Format.locale, "f", 0))
+            flow.showToast({ message: stayed ? qsTr("%1, but Hyperbox could not discard %2").arg(said).arg(stayed.toLocaleString(Format.locale, "f", 0)) : said,
+                             icon: "trash", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => Composer.restoreDrafts(batch))
+        }
+        function onDraftsRestored(batch, failed, reason) {
+            if (failed) flow.showToast({ message: failed === 1 ? qsTr("Hyperbox could not restore 1 draft") : qsTr("Hyperbox could not restore %1 drafts").arg(failed),
+                                         tone: "error", action: qsTr("Retry") }, () => Composer.restoreDrafts(batch))
         }
         // A stored image of a composition, as a file the editor shows (showInline).
         function onDraftFilePrepared(draftId, fileId, path, error) {

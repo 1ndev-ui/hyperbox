@@ -428,6 +428,32 @@ const QUOTED_IMAGES_REPLY: &str = "<div><p>Looks great, let us book it.</p><p>Li
     sends it:</p><p><img src=\"cid:image002.png@01DB4C2A.5E6F7A80\" width=\"300\" \
     height=\"160\" alt=\"image002.png\"></p><p>See you on Monday.</p><p>Karim</p></blockquote>";
 
+const CODE_ROW: usize = 102;
+
+/// A sign-in code that Codeyard sent two minutes ago, unread in the Inbox.
+pub(crate) fn code(owner: &str) -> DemoMessage {
+    let codeyard = sender("Codeyard");
+    let date = DEMO_NOW - 2 * MINUTE;
+    let draft = Draft {
+        from: Some(address(Some(codeyard.name), codeyard.email)),
+        to: vec![address(None, owner)],
+        subject: "Your Codeyard sign-in code".into(),
+        text: "Your sign-in code is 482913.\n\nIt works for 10 minutes. Do not give it to anyone."
+            .into(),
+        ..Draft::default()
+    };
+    let message_id = format!("demo-{}-1@mail.example.com", CODE_ROW + 1);
+    DemoMessage {
+        remote_id: remote_id(CODE_ROW, 0),
+        provider_thread: remote_id(CODE_ROW, 0),
+        folders: vec![INBOX.into()],
+        flags: Flags::default(),
+        date,
+        raw: hyperbox_mime::build(&draft, date, &message_id).expect("demo mail builds"),
+        files: Vec::new(),
+    }
+}
+
 /// Whether `m` is of the quoted images thread.
 pub(crate) fn quoted_images(m: &DemoMessage) -> bool {
     m.provider_thread == remote_id(QUOTED_IMAGES_ROW, 0)

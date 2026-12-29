@@ -4,7 +4,7 @@
 //! file (`linux.rs`, `macos.rs`, `windows.rs`, `other.rs`), with that system's modules under it (the AppImage
 //! and the dev launcher on Linux; the Dock and the menu bar item on macOS).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::tray::{NoTray, TrayBackend};
 
@@ -70,6 +70,13 @@ impl Presence {
             _ => None,
         }
     }
+}
+
+/// Where the updater keeps its packages, when that is not Velopack's own folder.
+pub struct UpdatePlace {
+    /// The file or folder that an update replaces.
+    pub app: PathBuf,
+    pub packages: PathBuf,
 }
 
 /// Choices that depend on the operating system. A method with a body is what a system does when
@@ -156,8 +163,25 @@ pub trait Platform: Sync {
     /// Gives the notification activator a way to raise the window. Call once, after it loaded.
     fn watch_notification_activations(&self) {}
 
+    /// The system did not take a copy because another app has the keyboard focus: copies `text`
+    /// another way, if there is one. Returns at once.
+    fn copy_refused(&self, _text: &str) {}
+
     /// What About and a report call a release install that updates itself.
     fn install_label(&self) -> &'static str;
+
+    /// The updater's folder, made when it is missing, or `None` for Velopack's own.
+    fn update_place(&self) -> Option<UpdatePlace> {
+        None
+    }
+
+    /// Whether the install of a downloaded update cannot run out of space over the app.
+    fn update_fits(&self, _package: &Path) -> bool {
+        true
+    }
+
+    /// Velopack's own folder is not used any more: what older versions left in it goes.
+    fn clean_shared_updates(&self, _folder: &Path) {}
 
     /// The system, as usage data names it (docs/adr/0026).
     fn analytics_os(&self) -> hyperbox_analytics::Os;

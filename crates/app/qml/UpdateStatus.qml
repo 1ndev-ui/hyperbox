@@ -56,6 +56,9 @@ RowLayout {
                 return { icon: "info", title: qsTr("Up to date as of %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))),
                          caption: source.nextCheck > 0 ? qsTr("The last check did not finish. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
                                                        : qsTr("The last check did not finish."), slot: "check" }
+            if (source.waitsForStable)
+                return { icon: "info", title: qsTr("Waiting for the next stable version"),
+                         caption: qsTr("The current one is too old for your mail data."), slot: "check" }
             return { icon: "check", title: qsTr("Hyperbox is up to date"), caption: checked(), slot: "check" }
         case "checkOff":
             return { icon: "info", title: qsTr("Automatic checks are off"),
@@ -344,7 +347,7 @@ RowLayout {
             TextLink {
                 id: notesLink
                 text: qsTr("What is new in %1").arg(root.version)
-                onClicked: root.openUrl(root.releasesUrl + "/tag/v" + root.version)
+                onClicked: root.openUrl(root.releasesUrl + "/tag/" + (root.flow.isNightly(root.version) ? "nightly" : "v" + root.version))
             }
             Icon { name: "external"; size: 12; color: Theme.accent }
         }

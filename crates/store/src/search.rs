@@ -12,7 +12,7 @@ use crate::codec::{Json, role};
 use crate::{Db, text};
 
 const ROW: &str = "SELECT t.id, t.account, t.subject, t.senders, t.snippet, t.date, t.count,
-    t.unread, t.starred, t.automated, t.has_attachments";
+    t.unread, t.starred, t.automated, t.has_attachments, t.code";
 /// `?1, ?2` is the end of the previous page, `?3` the page size. Clause values follow from `?4`.
 const AFTER_PAGE: &str = "(t.date, t.id) < (?1, ?2)";
 const NEWEST_FIRST: &str = "ORDER BY t.date DESC, t.id DESC";
@@ -248,6 +248,7 @@ fn run(conn: &Connection, sql: &str, params: &[Value]) -> Result<Vec<ThreadRow>>
             starred: r.get(8)?,
             automated: r.get(9)?,
             has_attachments: r.get(10)?,
+            code: r.get(11)?,
         })
     })
     .db()?

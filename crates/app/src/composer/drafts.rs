@@ -1,6 +1,6 @@
 //! The GUI enqueues writes in edit order. Closing the application waits for a local write
 //! barrier; no save or quit waits for a provider.
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::SyncSender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,7 +8,9 @@ use super::*;
 use crate::compose::{Field, references, sender, usable_id, valid_address};
 use crate::outbox::DraftView;
 use hyperbox_core::contract::Result;
-use hyperbox_core::contract::model::{Address, Draft, FolderRole, MessageBody, MessageMeta};
+use hyperbox_core::contract::model::{
+    Address, Draft, FolderId, FolderRole, MessageBody, MessageMeta,
+};
 use hyperbox_core::contract::source::DraftMirror;
 use hyperbox_sync::EditorDraft;
 use serde::Deserialize;
@@ -18,6 +20,9 @@ use uuid::Uuid;
 pub(super) enum Action {
     Save(String, String, i32),
     Discard(String, i32),
+    /// Many drafts, as `[Target]` JSON, under a batch id for `RestoreMany`.
+    DiscardMany(String, String),
+    RestoreMany(String),
     Open(String),
     /// A server draft read for the editor: it, its MIME draft, its remote id, and the message id
     /// that openServerDraft asked for.
@@ -29,6 +34,158 @@ pub(super) enum Action {
 pub(super) struct Worker {
     pub(super) failures: HashSet<String>,
     discarded: Option<(String, hyperbox_sync::DiscardedEditor)>,
+    batches: Batches,
+}
+
+/// A draft to discard: a local one by its key, or a server one by its Message id.
+#[derive(Deserialize)]
+struct Target {
+    draft: String,
+    message: i64,
+}
+
+/// What Undo needs to bring one discarded draft back.
+enum Dropped {
+    Local {
+        key: String,
+        state: Value,
+        original: Option<Box<hyperbox_sync::DiscardedEditor>>,
+    },
+    Server(MessageId, Vec<FolderId>),
+}
+
+/// The discarded batches that Undo can still bring back. Two: the toast of the last one shows
+/// until the next one is done.
+#[derive(Default)]
+struct Batches(VecDeque<(String, Vec<Dropped>)>);
+
+impl Batches {
+    fn keep(&mut self, batch: String, dropped: Vec<Dropped>) {
+        self.0.push_back((batch, dropped));
+        while self.0.len() > 2 {
+            self.0.pop_front();
+        }
+    }
+
+    fn take(&mut self, batch: &str) -> Vec<Dropped> {
+        let at = self.0.iter().position(|(id, _)| id == batch);
+        at.and_then(|i| self.0.remove(i))
+            .map(|(_, dropped)| dropped)
+            .unwrap_or_default()
+    }
+}
+
+fn unreadable() -> Error {
+    Error::Invalid("Could not read the draft.".into())
+}
+
+/// The Message, when it is a draft in Drafts.
+async fn server_meta(s: &Service, message: MessageId) -> Result<MessageMeta> {
+    s.engine
+        .read(move |db| {
+            let (_, meta, _) = db.message(message)?;
+            let folders = db.folders(meta.account)?;
+            if !folders
+                .iter()
+                .any(|f| f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id))
+            {
+                return Err(Error::Invalid("Open a message in Drafts.".into()));
+            }
+            Ok(meta)
+        })
+        .await
+}
+
+/// The editor state of the local draft that this server draft is a copy of, or was opened as.
+async fn local_editor(s: &Service, meta: &MessageMeta) -> Result<Option<String>> {
+    if let Some(key) = meta.message_id.as_deref().and_then(DraftMirror::key_in)
+        && s.engine
+            .owned_draft(meta.account, key.into(), meta.remote_id.clone())
+            .await?
+    {
+        return s
+            .engine
+            .editor(key.into(), Some(meta.account))
+            .await?
+            .map(Some)
+            .ok_or_else(gone);
+    }
+    s.engine
+        .imported_editor(meta.account, meta.remote_id.clone())
+        .await
+}
+
+fn gone() -> Error {
+    Error::NotFound("The draft is in the Outbox or has already been removed.".into())
+}
+
+/// Discards the local draft `key` as it is stored: every save queued before is in it.
+async fn drop_local(s: &Service, key: String) -> Result<Dropped> {
+    let json = s.engine.editor(key.clone(), None).await?.ok_or_else(gone)?;
+    let state: Value = serde_json::from_str(&json).map_err(|_| unreadable())?;
+    let revision = state["revision"].as_i64().ok_or_else(unreadable)?;
+    let original = s.engine.discard_editor(key.clone(), revision + 1).await?;
+    // No answer means a discard, or a newer revision that stays: ask, so no draft is counted
+    // as discarded while it is still there.
+    if s.engine.editor(key.clone(), None).await?.is_some() {
+        return Err(Error::Invalid("The draft changed.".into()));
+    }
+    Ok(Dropped::Local {
+        key,
+        state,
+        original: original.map(Box::new),
+    })
+}
+
+/// Discards one draft of a batch. A server draft that was never opened here goes to the trash
+/// without a download, so this works offline.
+async fn drop_one(s: &Service, target: &Target, failures: &HashSet<String>) -> Result<Dropped> {
+    let key = if target.draft.is_empty() {
+        let message = MessageId(target.message);
+        let meta = server_meta(s, message).await?;
+        let Some(json) = local_editor(s, &meta).await? else {
+            return Ok(Dropped::Server(
+                message,
+                s.engine.trash_draft(message).await?,
+            ));
+        };
+        let state: Value = serde_json::from_str(&json).map_err(|_| unreadable())?;
+        state["draftId"].as_str().ok_or_else(unreadable)?.to_owned()
+    } else {
+        target.draft.clone()
+    };
+    // The store has an older text than the person wrote: Undo could not give the new one back.
+    if failures.contains(&key) {
+        return Err(Error::Invalid(
+            "Its last change is not saved. Open the draft to save it.".into(),
+        ));
+    }
+    drop_local(s, key).await
+}
+
+async fn restore_one(s: &Service, dropped: &Dropped) -> Result<()> {
+    match dropped {
+        Dropped::Server(message, folders) => {
+            s.engine.restore(vec![(*message, folders.clone())]).await
+        }
+        Dropped::Local {
+            key,
+            state,
+            original,
+        } => {
+            // Over the discard's own revision.
+            let revision = state["revision"].as_i64().unwrap_or(1) as i32 + 2;
+            let draft = prepare(s, key.clone(), revision, state.clone()).await?;
+            s.engine
+                .save_editor(draft, original.as_deref().cloned())
+                .await?;
+            // An older revision is left out with no error.
+            match s.engine.editor(key.clone(), None).await? {
+                Some(_) => Ok(()),
+                None => Err(Error::Storage("The draft was not saved.".into())),
+            }
+        }
+    }
 }
 
 fn now() -> i64 {
@@ -230,6 +387,51 @@ impl Worker {
                 let _ = reply.send(self.failures.is_empty());
                 return;
             }
+            Action::DiscardMany(batch, json) => {
+                let targets: Vec<Target> = serde_json::from_str(&json).unwrap_or_default();
+                let (mut dropped, mut failed, mut reason) = (Vec::new(), 0, String::new());
+                for target in &targets {
+                    // One that fails stops none of the others.
+                    match drop_one(s, target, &self.failures).await {
+                        Ok(one) => dropped.push(one),
+                        Err(e) => {
+                            log::warn!("a selected draft was not discarded: {e}");
+                            failed += 1;
+                            if reason.is_empty() {
+                                reason = e.to_string();
+                            }
+                        }
+                    }
+                }
+                let done = dropped.len() as i32;
+                self.batches.keep(batch.clone(), dropped);
+                refresh(s, qt).await;
+                let _ = qt.queue(move |c| {
+                    c.drafts_discarded(QString::from(batch), done, failed, QString::from(reason))
+                });
+                return;
+            }
+            Action::RestoreMany(batch) => {
+                let (mut left, mut reason) = (Vec::new(), String::new());
+                for one in self.batches.take(&batch) {
+                    if let Err(e) = restore_one(s, &one).await {
+                        log::warn!("a discarded draft did not come back: {e}");
+                        if reason.is_empty() {
+                            reason = e.to_string();
+                        }
+                        left.push(one);
+                    }
+                }
+                let failed = left.len() as i32;
+                if failed > 0 {
+                    self.batches.keep(batch.clone(), left);
+                }
+                refresh(s, qt).await;
+                let _ = qt.queue(move |c| {
+                    c.drafts_restored(QString::from(batch), failed, QString::from(reason))
+                });
+                return;
+            }
             Action::Open(key) => {
                 let result = s.engine.editor(key.clone(), None).await.and_then(|v| {
                     v.ok_or_else(|| Error::NotFound("This draft is no longer available.".into()))
@@ -385,6 +587,15 @@ impl qobject::Composer {
             revision,
         )));
     }
+    pub(super) fn discard_drafts(&self, batch: &QString, drafts: &QString) {
+        self.queue_outbox(OutboxAction::Editor(Action::DiscardMany(
+            batch.to_string(),
+            drafts.to_string(),
+        )));
+    }
+    pub(super) fn restore_drafts(&self, batch: &QString) {
+        self.queue_outbox(OutboxAction::Editor(Action::RestoreMany(batch.to_string())));
+    }
     pub(super) fn open_draft(&self, id: &QString) {
         self.queue_outbox(OutboxAction::Editor(Action::Open(id.to_string())));
     }
@@ -411,40 +622,8 @@ impl qobject::Composer {
         let asked = (message as i64).to_string();
         s.spawn(async move {
             let result = async {
-                let meta = s
-                    .engine
-                    .read(move |db| {
-                        let (_, meta, _) = db.message(MessageId(message as i64))?;
-                        let folders = db.folders(meta.account)?;
-                        if !folders.iter().any(|f| {
-                            f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id)
-                        }) {
-                            return Err(Error::Invalid("Open a message in Drafts.".into()));
-                        }
-                        Ok(meta)
-                    })
-                    .await?;
-                if let Some(key) = meta.message_id.as_deref().and_then(DraftMirror::key_in)
-                    && s.engine
-                        .owned_draft(meta.account, key.into(), meta.remote_id.clone())
-                        .await?
-                {
-                    return s
-                        .engine
-                        .editor(key.into(), Some(meta.account))
-                        .await?
-                        .map(Some)
-                        .ok_or_else(|| {
-                            Error::NotFound(
-                                "The draft is in the Outbox or has already been removed.".into(),
-                            )
-                        });
-                }
-                if let Some(editor) = s
-                    .engine
-                    .imported_editor(meta.account, meta.remote_id.clone())
-                    .await?
-                {
+                let meta = server_meta(s, MessageId(message as i64)).await?;
+                if let Some(editor) = local_editor(s, &meta).await? {
                     return Ok(Some(editor));
                 }
                 let remote = meta.remote_id;
@@ -510,6 +689,7 @@ mod tests {
             attachments: vec![],
             automated: false,
             list_post: None,
+            code: None,
             size: 0,
         }
     }
@@ -528,6 +708,96 @@ mod tests {
             Some((meta, &MessageBody::default())),
         )
         .unwrap()
+    }
+
+    /// A batch gives back exactly what it took, with the files; one draft that cannot go stops
+    /// none of the others; and a batch that Undo can no longer reach is the oldest one.
+    #[test]
+    fn a_batch_of_drafts_comes_back_with_its_files() {
+        use hyperbox_core::contract::model::{DraftAttachment, ProfileId};
+        use hyperbox_imap::ImapSettings;
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = std::sync::Arc::new(hyperbox_auth::MemorySecrets::new());
+        let service = crate::service::tests::real_service(dir.path(), secrets);
+        let s = &service;
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let imap = hyperbox_conformance::engine::imap_account();
+            let settings = ImapSettings::from_account(&imap).unwrap();
+            let account = s
+                .add_imap_account(
+                    "me@example.com",
+                    "Me",
+                    ProfileId::Generic,
+                    settings,
+                    "app-password".into(),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let file = |name: &str| DraftAttachment {
+                name: name.into(),
+                mime_type: "text/plain".into(),
+                data: name.as_bytes().to_vec(),
+                content_id: None,
+            };
+            let names = ["plan", "notes", "unsaved"];
+            let keys = names.map(|_| Uuid::new_v4().to_string());
+            for (key, name) in keys.iter().zip(names) {
+                let state = json!({"draftId": key, "revision": 3, "kind": "new",
+                    "account": account.id, "subject": name, "text": name, "recipients": []});
+                let draft = prepare(s, key.clone(), 3, state).await.unwrap();
+                let files = vec![(0, file(name)), (1, file("second"))];
+                s.engine
+                    .save_editor_files(draft, None, vec![0, 1], files)
+                    .await
+                    .unwrap();
+            }
+            let left = async || {
+                let mut left = Vec::new();
+                for key in &keys {
+                    let editor = s.engine.editor(key.clone(), None).await.unwrap();
+                    left.push(editor.is_some());
+                }
+                left
+            };
+            let target = |key: &str| Target {
+                draft: key.into(),
+                message: -1,
+            };
+
+            let failures = HashSet::from([keys[2].clone()]);
+            let mut batch = Vec::new();
+            for key in &keys[..2] {
+                batch.push(drop_one(s, &target(key), &failures).await.unwrap());
+            }
+            assert!(drop_one(s, &target(&keys[2]), &failures).await.is_err());
+            assert!(drop_one(s, &target(&keys[0]), &failures).await.is_err());
+            assert_eq!(left().await, [false, false, true]);
+
+            let mut batches = Batches::default();
+            batches.keep("a".into(), batch);
+            batches.keep("b".into(), vec![]);
+            for one in batches.take("a") {
+                restore_one(s, &one).await.unwrap();
+            }
+            assert!(batches.take("a").is_empty(), "Undo works once");
+            assert_eq!(left().await, [true, true, true]);
+            for (key, name) in keys.iter().zip(names) {
+                let json = s.engine.editor(key.clone(), None).await.unwrap().unwrap();
+                let state: Value = serde_json::from_str(&json).unwrap();
+                assert_eq!(state["text"], name);
+                for (at, name) in [(0, name), (1, "second")] {
+                    let kept = s.engine.editor_file(key.clone(), at).await.unwrap();
+                    assert_eq!(kept, file(name));
+                }
+            }
+            // The same draft can go and come back again.
+            let again = drop_one(s, &target(&keys[0]), &failures).await.unwrap();
+            restore_one(s, &again).await.unwrap();
+            assert_eq!(left().await, [true, true, true]);
+        });
     }
 
     #[test]

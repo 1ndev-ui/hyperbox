@@ -16,6 +16,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 - **A feature, a UI change or a change in behavior:** describe it in [Discussions › Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) first, not as an issue. The UI comes from a design that a maintainer makes and approves (every screen and state), so a UI change without that design cannot merge, even when its code is good. When the idea and the design are ready, it moves to an issue with the `accepted` label.
 - **Want to help, but have no idea yet?** Issues with the [`help wanted`](https://github.com/daedlock/hyperbox/labels/help%20wanted) label are accepted and have a plan. Say in the issue that you take it.
 - Name the issue in the pull request: `Closes #123`. A pull request that the bot closed opens again when you add the link to an accepted issue and reopen it.
+- You can have 5 pull requests open at a time, drafts too. GitHub blocks the next one until one of them is merged or closed.
 - Questions go to [Discussions › Q&A](https://github.com/daedlock/hyperbox/discussions/categories/q-a) or [Discord](https://discord.gg/SWndJDP7tn). [SUPPORT.md](SUPPORT.md) lists where each kind of request goes.
 - Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -32,6 +33,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 | `crates/auth/` | OAuth sign-in and the secrets in the system keyring. |
 | `crates/net/` | Shared HTTP transport, rate limits and backoff. rustls only. |
 | `crates/mime/`, `crates/ical/` | Mail parsing and iCalendar (recurrence, time zones, invitations). |
+| `crates/otp/` | Finds the sign-in code (one-time password) that a mail carries. |
 | `crates/avatars/` | Sender photos and their offline cache. |
 | `crates/booking/` | The client of the booking service, with a local copy and a queue of edits. |
 | `crates/mcp/` | Agent access over MCP: keys, the access table, Recent activity, the tools, and the `hyperbox mcp` relay (docs/adr/0023). No Qt. |

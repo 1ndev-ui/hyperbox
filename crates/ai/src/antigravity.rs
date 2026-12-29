@@ -18,7 +18,6 @@ use crate::task::Task;
 use crate::{BoxFuture, Driver};
 
 const ISOLATED_PROFILE: &str = "hyperbox-isolated";
-const WORKSPACE_PROFILE: &str = "hyperbox-workspace";
 const ISOLATED_AGENT: &str = "hyperbox-text";
 const MIN_VERSION: (u64, u64, u64) = (1, 6, 1);
 const ISOLATED_AGENT_MD: &str = "---\nname: hyperbox-text\ndescription: Isolated text-only agent for Hyperbox\ntools: []\n---\n";
@@ -49,7 +48,7 @@ impl Driver for Antigravity {
             let vars = self.env.vars_for(&program);
             // Never write into `~/.gemini` from `status()`; `initialize` alone does not start a
             // session or invoke tools.
-            let args = base_args(ISOLATED_PROFILE, false);
+            let args = base_args(false);
             let mut probed =
                 acp::status(&self.env, AiBackend::Antigravity, &args, Vec::new()).await;
 
@@ -125,13 +124,13 @@ impl Driver for Antigravity {
             {
                 return Vec::new();
             }
-            if ensure_profile_settings(|name| var_from_slice(&vars, name), false).is_err() {
+            if ensure_profile_settings(|name| var_from_slice(&vars, name)).is_err() {
                 return Vec::new();
             }
             let probed = acp::models(
                 &self.env,
                 AiBackend::Antigravity,
-                &base_args(ISOLATED_PROFILE, false),
+                &base_args(false),
                 Vec::new(),
             )
             .await;
@@ -145,38 +144,26 @@ impl Driver for Antigravity {
     fn run(&self, task: Task) -> Run {
         let env = self.env.clone();
         let run_env = env.clone();
-        acp::run(AiBackend::Antigravity, env, task, |task, prepared| {
+        acp::run(AiBackend::Antigravity, env, task, |_task, prepared| {
             Box::pin(async move {
                 check_min_version(&prepared.program, &prepared.cwd, &prepared.vars).await?;
                 ensure_no_user_hooks_or_plugins(&prepared.program, &prepared.cwd, &prepared.vars)
                     .await?;
 
-                let has_workspace = task.workspace.is_some();
-                ensure_profile_settings(
-                    |name| var_from_slice(&prepared.vars, name),
-                    has_workspace,
-                )?;
-                let (cwd, keep_dir) = if has_workspace {
-                    (prepared.cwd.clone(), None)
-                } else {
-                    let dir = create_isolated_run_dir(&run_env)?;
-                    ensure_isolated_agent(dir.path())?;
-                    (dir.path().to_path_buf(), Some(dir))
-                };
-
-                let profile = if has_workspace {
-                    WORKSPACE_PROFILE
-                } else {
-                    ISOLATED_PROFILE
-                };
+                // No tools with a workspace either: `permissions.deny` has no rule for
+                // `search_web`, so `agy` cannot be limited to the web alone.
+                ensure_profile_settings(|name| var_from_slice(&prepared.vars, name))?;
+                let dir = create_isolated_run_dir(&run_env)?;
+                ensure_isolated_agent(dir.path())?;
+                let cwd = dir.path().to_path_buf();
                 let cleanup_program = prepared.program.clone();
                 let cleanup_cwd = cwd.clone();
                 let cleanup_vars = prepared.vars.clone();
                 Ok(AcpSpec {
-                    args: base_args(profile, !has_workspace),
+                    args: base_args(true),
                     vars: prepared.vars.clone(),
                     cwd,
-                    keep_dir,
+                    keep_dir: Some(dir),
                     cleanup_session: Some(Box::new(move |session_id| {
                         Box::pin(async move {
                             cleanup_session(
@@ -195,20 +182,20 @@ impl Driver for Antigravity {
 }
 
 /// Base arguments for `agy acp`: disable telemetry, skip default customizations, and point `agy`
-/// at Hyperbox's managed profile under `~/.gemini/antigravity-cli/<profile>/settings.json`.
+/// at Hyperbox's managed profile `~/.gemini/antigravity-cli/hyperbox-isolated/settings.json`.
 ///
 /// Without `permissions.deny` rules in the profile's `settings.json`, `agy acp` executes
 /// `read_file` silently without sending `session/request_permission` and exposes user-configured
 /// MCP servers from `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_config.json`).
-/// For runs without a workspace, `--agent hyperbox-text` also removes all built-in tools outside
+/// For runs, `--agent hyperbox-text` also removes all built-in tools outside
 /// `permissions.deny` (such as `search_web` and subagents) from the tool schema.
-fn base_args(profile: &str, isolated_agent: bool) -> Vec<OsString> {
+fn base_args(isolated_agent: bool) -> Vec<OsString> {
     let mut args = vec![
         "acp".into(),
         "--disable-telemetry".into(),
         "--include-default-customizations=false".into(),
         "--cli_dir_name".into(),
-        profile.into(),
+        ISOLATED_PROFILE.into(),
     ];
     if isolated_agent {
         args.push("--agent".into());
@@ -386,46 +373,32 @@ fn has_enabled_plugins(stdout: &str) -> Result<bool, ()> {
 
 pub(crate) fn profile_settings_path<'a>(
     get_var: impl Fn(&str) -> Option<&'a OsStr>,
-    has_workspace: bool,
 ) -> Option<PathBuf> {
-    let profile = if has_workspace {
-        WORKSPACE_PROFILE
-    } else {
-        ISOLATED_PROFILE
-    };
     Some(
         home_dir(&get_var)?
             .join(".gemini")
             .join("antigravity-cli")
-            .join(profile)
+            .join(ISOLATED_PROFILE)
             .join("settings.json"),
     )
 }
 
-pub(crate) fn profile_settings_json(has_workspace: bool) -> String {
-    let value = if has_workspace {
-        json!({
-            "permissions": {
-                "deny": ["mcp(*)"]
-            }
-        })
-    } else {
-        json!({
-            "allowNonWorkspaceAccess": false,
-            "permissions": {
-                "deny": [
-                    "command(*)",
-                    "unsandboxed(*)",
-                    "read_file(*)",
-                    "write_file(*)",
-                    "mcp(*)",
-                    "read_url(*)",
-                    "execute_url(*)",
-                    "download_url(*)"
-                ]
-            }
-        })
-    };
+pub(crate) fn profile_settings_json() -> String {
+    let value = json!({
+        "allowNonWorkspaceAccess": false,
+        "permissions": {
+            "deny": [
+                "command(*)",
+                "unsandboxed(*)",
+                "read_file(*)",
+                "write_file(*)",
+                "mcp(*)",
+                "read_url(*)",
+                "execute_url(*)",
+                "download_url(*)"
+            ]
+        }
+    });
     serde_json::to_string_pretty(&value).expect("static settings json")
 }
 
@@ -463,19 +436,16 @@ fn write_file_atomic_verified(path: &Path, content: &str) -> Result<(), AiError>
 /// Ensures Hyperbox's Antigravity CLI profile has the exact expected `settings.json` before
 /// spawning `agy acp`. Fails closed on any missing `HOME` or I/O error so a run never starts
 /// with tools enabled.
-fn ensure_profile_settings<'a>(
-    get_var: impl Fn(&str) -> Option<&'a OsStr>,
-    has_workspace: bool,
-) -> Result<(), AiError> {
-    let Some(path) = profile_settings_path(get_var, has_workspace) else {
+fn ensure_profile_settings<'a>(get_var: impl Fn(&str) -> Option<&'a OsStr>) -> Result<(), AiError> {
+    let Some(path) = profile_settings_path(get_var) else {
         log::warn!("ai: agy: refusing run because HOME/USERPROFILE is not set");
         return Err(AiError::Failed(FailKind::ToolError));
     };
-    let desired = profile_settings_json(has_workspace);
+    let desired = profile_settings_json();
     write_file_atomic_verified(&path, &desired)
 }
 
-/// Creates a dedicated empty folder for one no-workspace run under `env.scratch_dir()`, separate
+/// Creates a dedicated empty folder for one run under `env.scratch_dir()`, separate
 /// from `env.work_dir()` so concurrent `status()` or `models()` calls never delete
 /// `.agents/agents/hyperbox-text.md` before `agy` reads it.
 fn create_isolated_run_dir(env: &Env) -> Result<tempfile::TempDir, AiError> {
@@ -493,7 +463,7 @@ fn create_isolated_run_dir(env: &Env) -> Result<tempfile::TempDir, AiError> {
 }
 
 /// Writes `<cwd>/.agents/agents/hyperbox-text.md` with `tools: []` so `--agent hyperbox-text`
-/// strips all built-in tools (including `search_web` and subagents) from no-workspace runs.
+/// strips all built-in tools (including `search_web` and subagents) from a run.
 fn ensure_isolated_agent(cwd: &Path) -> Result<(), AiError> {
     let path = cwd
         .join(".agents")
@@ -604,7 +574,7 @@ mod tests {
     #[test]
     fn base_args_match_expected_acp_flags() {
         assert_eq!(
-            base_args(ISOLATED_PROFILE, true),
+            base_args(true),
             vec![
                 OsString::from("acp"),
                 OsString::from("--disable-telemetry"),
@@ -616,20 +586,20 @@ mod tests {
             ]
         );
         assert_eq!(
-            base_args(WORKSPACE_PROFILE, false),
+            base_args(false),
             vec![
                 OsString::from("acp"),
                 OsString::from("--disable-telemetry"),
                 OsString::from("--include-default-customizations=false"),
                 OsString::from("--cli_dir_name"),
-                OsString::from("hyperbox-workspace"),
+                OsString::from("hyperbox-isolated"),
             ]
         );
     }
 
     #[test]
-    fn profile_settings_block_all_permission_rules_without_workspace_and_mcp_with_workspace() {
-        let isolated: Value = serde_json::from_str(&profile_settings_json(false)).unwrap();
+    fn profile_settings_block_all_permission_rules() {
+        let isolated: Value = serde_json::from_str(&profile_settings_json()).unwrap();
         assert_eq!(isolated["allowNonWorkspaceAccess"], json!(false));
         let deny = isolated["permissions"]["deny"].as_array().unwrap();
         for rule in [
@@ -644,10 +614,6 @@ mod tests {
         ] {
             assert!(deny.contains(&json!(rule)), "missing {rule} in {isolated}");
         }
-
-        let workspace: Value = serde_json::from_str(&profile_settings_json(true)).unwrap();
-        assert!(workspace.get("allowNonWorkspaceAccess").is_none());
-        assert_eq!(workspace["permissions"]["deny"], json!(["mcp(*)"]));
     }
 
     #[test]
@@ -775,14 +741,14 @@ mod tests {
     fn ensure_profile_settings_writes_atomically_and_fails_without_home() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().as_os_str();
-        ensure_profile_settings(|name| (name == "HOME").then_some(home), false).unwrap();
+        ensure_profile_settings(|name| (name == "HOME").then_some(home)).unwrap();
         let path = dir
             .path()
             .join(".gemini/antigravity-cli/hyperbox-isolated/settings.json");
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved["allowNonWorkspaceAccess"], json!(false));
 
-        let err = ensure_profile_settings(|_| None, false).unwrap_err();
+        let err = ensure_profile_settings(|_| None).unwrap_err();
         assert_eq!(err, AiError::Failed(FailKind::ToolError));
     }
 }

@@ -22,15 +22,17 @@ use std::time::Duration;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::Limiter;
 use crate::backoff::MAX_RETRY_AFTER;
+use crate::upload::{in_pieces, within};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// Time without any bytes from the server. Not a limit on the whole request, so a large
+/// Time without any bytes to or from the server. Not a limit on the whole request, so a large
 /// attachment on a slow line still works.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+const SILENT: &str = "the server stopped answering";
 
 /// A request that got no whole answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,18 +129,20 @@ pub struct Http {
     limiter: Arc<Limiter>,
     hook: Box<dyn ResponseHook>,
     https_only: bool,
+    read_timeout: Option<Duration>,
 }
 
 /// The one reqwest builder.
 pub struct Builder {
-    timeouts: bool,
+    /// `None`: no timers at all.
+    read_timeout: Option<Duration>,
     https_only: bool,
 }
 
 impl Http {
     pub fn builder() -> Builder {
         Builder {
-            timeouts: true,
+            read_timeout: Some(READ_TIMEOUT),
             https_only: true,
         }
     }
@@ -177,12 +181,24 @@ impl Http {
         max: usize,
     ) -> Result<Answer, Transport> {
         let (client, req) = req.build_split();
-        let req = req.map_err(|e| Transport::Invalid(e.without_url().to_string()))?;
+        let mut req = req.map_err(|e| Transport::Invalid(e.without_url().to_string()))?;
         // The token or the password never goes out in plain text.
         if self.https_only && req.url().scheme() != "https" {
             return Err(Transport::Invalid("only HTTPS is allowed".into()));
         }
-        let resp = client.execute(req).await.map_err(|e| {
+        let resp = match self.read_timeout {
+            Some(limit) => {
+                let moved = in_pieces(&mut req);
+                (within(limit, &moved, client.execute(req)).await).ok_or_else(|| {
+                    Transport::Cut {
+                        status: None,
+                        message: SILENT.into(),
+                    }
+                })?
+            }
+            None => client.execute(req).await,
+        };
+        let resp = resp.map_err(|e| {
             let e = e.without_url();
             if e.is_builder() {
                 Transport::Invalid(e.to_string())
@@ -222,6 +238,7 @@ impl Http {
             resp,
             received.filter(|_| !self.hook.checks_success_body()),
             max,
+            self.read_timeout,
         )
         .await
         {
@@ -244,10 +261,10 @@ impl Http {
                 cut = true;
                 (Vec::new(), header_busy)
             }
-            Err(e) => {
+            Err(message) => {
                 return Err(Transport::Cut {
                     status: Some(status),
-                    message: e.without_url().to_string(),
+                    message,
                 });
             }
         };
@@ -276,7 +293,7 @@ impl Builder {
     /// server under paused tokio time. The paused clock jumps to the next timer while the fake
     /// answers, so a timeout or a pool idle timer would cut every request.
     pub fn without_timeouts(mut self) -> Self {
-        self.timeouts = false;
+        self.read_timeout = None;
         self
     }
 
@@ -293,29 +310,34 @@ impl Builder {
         limiter: Arc<Limiter>,
         hook: impl ResponseHook + 'static,
     ) -> Result<Http, Transport> {
-        let build = |redirect| {
+        // reqwest counts the time of the upload as time without an answer (`upload.rs`), so only
+        // the client that sends no body has its timer.
+        let build = |redirect, read_timeout: Option<Duration>| {
             let client = Client::builder()
                 .use_rustls_tls()
                 .user_agent(format!("hyperbox/{}", hyperbox_core::version()))
                 .redirect(redirect);
-            let client = if self.timeouts {
-                client
-                    .connect_timeout(CONNECT_TIMEOUT)
-                    .read_timeout(READ_TIMEOUT)
+            let client = if self.read_timeout.is_some() {
+                client.connect_timeout(CONNECT_TIMEOUT)
             } else {
                 client.pool_idle_timeout(None)
+            };
+            let client = match read_timeout {
+                Some(limit) => client.read_timeout(limit),
+                None => client,
             };
             client
                 .build()
                 .map_err(|_| Transport::Invalid("cannot start the HTTP client".into()))
         };
         Ok(Http {
-            client: build(Policy::custom(same_origin))?,
+            client: build(Policy::custom(same_origin), self.read_timeout)?,
             // A redirect after submission does not establish whether the write succeeded.
-            mutations: build(Policy::none())?,
+            mutations: build(Policy::none(), None)?,
             limiter,
             hook: Box::new(hook),
             https_only: self.https_only,
+            read_timeout: self.read_timeout,
         })
     }
 }
@@ -333,18 +355,26 @@ fn same_origin(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action
 }
 
 /// The body chunk by chunk, telling `received` after each one. `None` once it passes `max`
-/// bytes.
+/// bytes. An error is its text, without the URL.
 async fn read(
     mut resp: Response,
     received: Option<&Received<'_>>,
     max: usize,
-) -> reqwest::Result<Option<Vec<u8>>> {
+    limit: Option<Duration>,
+) -> Result<Option<Vec<u8>>, String> {
     let length = resp.content_length().unwrap_or(0).min(64 << 20) as usize;
     if length > max {
         return Ok(None);
     }
     let mut body = Vec::with_capacity(length);
-    while let Some(chunk) = resp.chunk().await? {
+    loop {
+        let chunk = match limit {
+            Some(limit) => (timeout(limit, resp.chunk()).await).map_err(|_| SILENT.to_owned())?,
+            None => resp.chunk().await,
+        };
+        let Some(chunk) = chunk.map_err(|e| e.without_url().to_string())? else {
+            return Ok(Some(body));
+        };
         if body.len() + chunk.len() > max {
             return Ok(None);
         }
@@ -353,7 +383,6 @@ async fn read(
             received(body.len() as u64);
         }
     }
-    Ok(Some(body))
 }
 
 /// `Retry-After` in seconds. The HTTP-date form gives `None`: Google sends seconds.
@@ -609,5 +638,79 @@ mod tests {
         limiter.take(1, Lane::Now).await;
 
         assert_eq!(start.elapsed(), Duration::from_secs(MAX_RETRY_AFTER));
+    }
+
+    /// A server that takes at most 64 KB of the request, waits `pause`, and so on. After the whole
+    /// request it writes `answer` and keeps the connection.
+    fn slow_server(pause: Duration, answer: &'static str) -> Url {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/send", listener.local_addr().unwrap())).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut chunk = vec![0; 64 << 10];
+            let (mut got, mut whole) = (0, usize::MAX);
+            while got < whole {
+                let Ok(n @ 1..) = stream.read(&mut chunk) else {
+                    return;
+                };
+                if got == 0 {
+                    let text = String::from_utf8_lossy(&chunk[..n]).to_lowercase();
+                    let head = text.find("\r\n\r\n").unwrap() + 4;
+                    let length = text.split("content-length: ").nth(1).unwrap();
+                    whole = head + length.lines().next().unwrap().parse::<usize>().unwrap();
+                }
+                got += n;
+                std::thread::sleep(pause);
+            }
+            stream.write_all(answer.as_bytes()).unwrap();
+            let _ = stream.read(&mut chunk);
+        });
+        url
+    }
+
+    /// Posts `size` bytes with this read timeout.
+    async fn post(url: Url, size: usize, limit: Duration) -> (Result<Answer, Transport>, Duration) {
+        let builder = Builder {
+            read_timeout: Some(limit),
+            https_only: false,
+        };
+        let http = (builder.build(Arc::new(Limiter::new(BUDGET)), never_busy)).unwrap();
+        let start = Instant::now();
+        let req = http.request(Method::POST, url).body(vec![b'x'; size]);
+        (http.send(req, None).await, start.elapsed())
+    }
+
+    const LARGE: usize = 32 << 20;
+
+    #[tokio::test]
+    async fn an_upload_that_moves_can_take_longer_than_the_read_timeout() {
+        let done = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nsent";
+        let url = slow_server(Duration::from_millis(10), done);
+        // The last few MB are in the buffers of the system: they must go out within the limit.
+        let limit = Duration::from_secs(3);
+        let (answer, took) = post(url, LARGE, limit).await;
+        assert_eq!(answer.unwrap().body, b"sent");
+        assert!(took > limit, "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn an_upload_or_an_answer_that_stands_still_ends() {
+        let limit = Duration::from_secs(1);
+        let hour = Duration::from_secs(3600);
+        let half = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nse";
+        for (pause, answer, size, status) in [
+            (hour, "", LARGE, None),
+            (hour, "", 10, None),
+            (Duration::ZERO, "", LARGE, None),
+            (Duration::ZERO, half, 10, Some(StatusCode::OK)),
+        ] {
+            let (end, took) = post(slow_server(pause, answer), size, limit).await;
+            assert!(
+                matches!(&end, Err(Transport::Cut { status: s, .. }) if *s == status),
+                "{size} bytes, {answer:?}: {end:?}"
+            );
+            assert!(took < Duration::from_secs(20), "{took:?}");
+        }
     }
 }

@@ -22,6 +22,8 @@ T.Control {
     readonly property Item scopeMark: eyebrowMark
     readonly property Item scopeLabel: eyebrowLabel
     property real contextThread: -1
+    // The same for a row that is not a thread, by its `entryKey`.
+    property string contextEntry: ""
     // Multi-select (ActionBar README): some rows are checked. Rows show their checkbox, the
     // current row is the keyboard cursor (an outline), and a click opens a row without a check.
     property bool selecting: false
@@ -29,6 +31,8 @@ T.Control {
     // duration-base while the rows below close the gap; then they can leave the model.
     property var leavingThreads: []
     signal threadMenuRequested(real thread, Item anchor, real x, real y, bool keyboard)
+    // The same on a row that is not a thread (`plainRows`) and can be checked.
+    signal rowMenuRequested(int index, Item anchor, real x, real y, bool keyboard)
     // A checkbox click or Ctrl click: check or uncheck one row.
     signal toggleRequested(int index)
     // A Shift click: check the range from the anchor to `to` (`from`: the cursor).
@@ -44,6 +48,8 @@ T.Control {
     signal threadOpened(int index, int previousIndex)
     // An arrow key moved the cursor to another row.
     signal cursorMoved()
+    // A click on the verification code in a row.
+    signal codeCopyRequested(string code)
     // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
     // action ("archive", "delete" or "read") on the thread.
     property bool swipeActions: false
@@ -93,9 +99,11 @@ T.Control {
     // mail is listed). The list shows its top with it, and again when it goes while it showed.
     property bool pendingTop: false
     onPendingTopChanged: Qt.callLater(rows.showTop)
-    // Rows that are not threads (Drafts, Outbox): no multi-select; a click or Enter activates the
-    // row (`rowActivated`).
+    // Rows that are not threads (Drafts, Outbox): a click or Enter activates the row
+    // (`rowActivated`).
     property bool plainRows: false
+    // The rows have multi-select. Plain rows that can be checked have a menu too.
+    property bool selectable: !plainRows
     // Optional resolver with accountId, email and a read-only photo source. Pooled rows release it.
     property Component photoResolver
     property var model: null
@@ -592,8 +600,14 @@ T.Control {
                     root.threadOpened(currentIndex, currentIndex)
                     return
                 }
-                if (root.plainRows || !currentItem || !(event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier))) return
+                if (!currentItem || !(event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier))) return
                 const row = currentItem
+                if (root.plainRows) {
+                    if (!root.selectable) return
+                    event.accepted = true
+                    root.rowMenuRequested(currentIndex, row, row.leftInset, row.height, true)
+                    return
+                }
                 if (row.model.threadId === undefined) return
                 event.accepted = true
                 root.threadMenuRequested(row.model.threadId, row, row.leftInset, row.height, true)
@@ -826,7 +840,7 @@ T.Control {
                 function press(position) {
                     from = -1
                     dragged = false
-                    if (root.plainRows) return
+                    if (!root.selectable) return
                     const i = rowAt(position.y)
                     const row = rows.itemAtIndex(i)
                     if (row && row.inCheckArea(checkDrag, position.x, position.y)) {
@@ -978,7 +992,10 @@ T.Control {
                 // A row that a model change takes away can read its roles once more before the view
                 // lets it go.
                 from: model.from ?? ""
+                avatarName: model.avatarName ?? ""
                 subject: model.subject ?? ""
+                code: root.plainRows ? "" : model.code ?? ""
+                onCodeClicked: root.codeCopyRequested(code)
                 snippet: root.previews ? model.snippet ?? "" : ""
                 // A model gives a Unix `date` (formatted here, in the locale) or a ready `time`.
                 time: model.date !== undefined ? Format.displayTime(model.date) : (model.time ?? "")
@@ -1032,10 +1049,12 @@ T.Control {
                         item.email = Qt.binding(() => threadRow.model.senderEmail ?? "")
                     }
                 }
+                selectable: root.selectable
                 multiselect: root.selecting
                 checked: root.selecting && (model.checked ?? false)
                 focused: (root.selecting && ListView.isCurrentItem)
                     || (root.contextThread >= 0 && model.threadId === root.contextThread)
+                    || (root.contextEntry !== "" && model.entryKey === root.contextEntry)
                 highlighted: ListView.isCurrentItem && !root.selecting
                 // A drag over the checkboxes ends with no click: the drag set the rows.
                 onCheckClicked: if (!checkDrag.dragged) root.toggleRequested(index)
@@ -1119,7 +1138,9 @@ T.Control {
                 TapHandler {
                     acceptedButtons: Qt.RightButton
                     onTapped: point => {
-                        if (threadRow.model.threadId !== undefined)
+                        if (root.plainRows) {
+                            if (root.selectable) root.rowMenuRequested(threadRow.index, threadRow, point.position.x, point.position.y, false)
+                        } else if (threadRow.model.threadId !== undefined)
                             root.threadMenuRequested(threadRow.model.threadId, threadRow, point.position.x, point.position.y, false)
                     }
                 }
@@ -1131,12 +1152,12 @@ T.Control {
                         rowSwipe.close()
                         return
                     }
-                    if (!root.plainRows && pressInCheck && !(clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
+                    if (root.selectable && pressInCheck && !(clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
                         if (!checkDrag.dragged) root.toggleRequested(index)
                         ListView.view.forceActiveFocus()
                         return
                     }
-                    if (!root.plainRows && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
+                    if (root.selectable && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
                         if (clickModifiers & Qt.ShiftModifier) root.rangeRequested(ListView.view.currentIndex, index)
                         else root.toggleRequested(index)
                         ListView.view.forceActiveFocus()

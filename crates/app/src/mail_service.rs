@@ -127,6 +127,21 @@ pub mod qobject {
             json: QString,
         );
 
+        /// Fastmail sign-in progress, for `addFastmailAccount` and `confirmFastmailAccount`
+        /// (`account` -1) and `reconnectAccount` (the Account's id). `state`: the states of
+        /// `microsoftSignIn`, and `checking` before `signedIn`: Fastmail signed the person in,
+        /// and Hyperbox reads the account. `json`: `{text, url, details}`; for `checking`
+        /// `{address}`; for `signedIn` `{address, mail, sending, calendars}` (the hosts, and
+        /// the number of calendars, or null when Hyperbox could not read them).
+        #[qsignal]
+        #[cxx_name = "fastmailSignIn"]
+        fn fastmail_sign_in(
+            self: Pin<&mut MailService>,
+            account: f64,
+            state: QString,
+            json: QString,
+        );
+
         /// Adds a Gmail Account through the browser; progress comes as `googleSignIn`. `hint`:
         /// the address the person typed (Google's page offers it first), or empty.
         #[qinvokable]
@@ -146,12 +161,26 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "discardMicrosoftSignIn"]
         fn discard_microsoft_sign_in(self: &MailService);
-        /// Ends the browser sign-in that waits, Google's or Microsoft's (state `cancelled`).
+        /// Signs in with Fastmail through the browser; progress comes as `fastmailSignIn`, up to
+        /// `signedIn`. Nothing is saved until `confirmFastmailAccount`. `hint`: the address
+        /// Fastmail's page offers first, or empty.
+        #[qinvokable]
+        #[cxx_name = "addFastmailAccount"]
+        fn add_fastmail_account(self: &MailService, hint: &QString);
+        /// "Add account" after `signedIn`: saves the Account (`fastmailSignIn` `done`).
+        #[qinvokable]
+        #[cxx_name = "confirmFastmailAccount"]
+        fn confirm_fastmail_account(self: &MailService);
+        /// "Use another account" or Cancel after `signedIn`: drops the sign-in, saves nothing.
+        #[qinvokable]
+        #[cxx_name = "discardFastmailSignIn"]
+        fn discard_fastmail_sign_in(self: &MailService);
+        /// Ends the browser sign-in that waits, whichever provider's (state `cancelled`).
         #[qinvokable]
         #[cxx_name = "cancelSignIn"]
         fn cancel_sign_in(self: &MailService);
-        /// Signs an Account in again with the same Google or Microsoft account; progress comes
-        /// as `googleSignIn` or `microsoftSignIn`.
+        /// Signs an Account in again with the same Google, Microsoft or Fastmail account;
+        /// progress comes as `googleSignIn`, `microsoftSignIn` or `fastmailSignIn`.
         #[qinvokable]
         #[cxx_name = "reconnectAccount"]
         fn reconnect_account(self: &MailService, account: f64);

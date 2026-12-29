@@ -67,6 +67,8 @@ The first stored form was the composer editor's HTML and three switches, `{ html
 - A real Claude Code run (2026-12-07) on a "Logo beside" signature with "Add a confidentiality clause, and a small monogram mark beside my name. Also a GitHub icon from simple icons." gave an AI design with a drawn "LH" monogram, the Simple Icons GitHub mark and a full confidentiality notice, in both parts.
 
 ## Update (2026-12-07): the agent's own tools, the step line and the log
+*The update of 2026-12-27 replaces the agent's own tools, the `file` images and the steps for downloads and image work.*
+
 - Every signature run has tools (ADR 0024, "runs with tools"): a new folder under Hyperbox's AI folder (`ai/runs/signature-*`), removed when the run ends. The brief gives the agent full freedom (any program, the web, files, up to 12 images) and keeps only what protects the mail: mail-safe HTML through the sanitizer, images only from the image host, no invented facts, no email address.
 - An image can now come from a `file` the agent saved in its folder (a plain name, a plain file, at most 1 MiB; nothing outside the folder is read) or from a `site` (that website's own logo, through the same lookup as a work address's logo; a mail provider's site counts here). Every image gets a note: how it was made, or why it was not used.
 - The step line shows what the run does now (thinking, searching the web, downloading, editing an image, laying out, drawing, getting the images). Log in the tool row opens the AI log: each tool call and how it ended, each image note, Hyperbox's check of the answer, and the answer as it is written. Found with it on its first day: a `site` of yahoo.com was refused as a mail provider.
@@ -79,3 +81,9 @@ The first stored form was the composer editor's HTML and three switches, `{ html
 - **Send makes a Custom signature again from its HTML**, not from the stored `mail` copy: an older version stored that copy without these images.
 - **AI and agents.** When AI changes a Custom signature, the images it keeps go to the image host, because the answer is an AI design. The MCP `set_signature` tool keeps the images from elsewhere that the signature already has and adds none: an agent must not put an address that counts reads in the person's mail.
 - **What it costs.** The server of such an image can see when a reader opens the mail, and the image is gone when its server removes it. Hyperbox does not copy it to the image host.
+
+## Update (2026-12-27): AI images from a site, an address or a drawing
+- **The agent has the web only** (docs/adr/0024, update of 2026-12-27): web search and web fetch, no shell and no files. It cannot save or edit an image, so the `file` source is gone.
+- **An image comes from a `site`, a `url` or an `svg`**, and Hyperbox gets or draws it. The agent finds the address; it never sends the bytes.
+- **Hyperbox's own fetch asks public hosts only**: https, each address of the host public, the same check on each redirect and on each icon a page names, and no proxy (`hyperbox_net::public_host`, the guard of mail images). It opens no local file. The look at a company's website uses the same client.
+- **What it costs.** A request to change an image itself ("make the logo a grey circle") has no tool now: the agent draws an SVG, or uses the image as it is.

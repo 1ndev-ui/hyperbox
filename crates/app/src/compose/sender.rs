@@ -427,6 +427,7 @@ mod tests {
             attachments: vec![],
             automated: false,
             list_post: None,
+            code: None,
             size: 0,
         }
     }

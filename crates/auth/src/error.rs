@@ -16,11 +16,17 @@
 //! The message keeps only the short `error` name and Microsoft's AADSTS numbers, never
 //! `error_description`: Microsoft writes trace, correlation and client ids, a timestamp and
 //! sometimes the tenant or the person's address there, and the message reaches Details and logs.
+//! [`log_refusal`] logs the plain words of a Fastmail refusal, which has often no `error`.
 
+use hyperbox_core::answer_log;
 use hyperbox_core::contract::{Blocked, Error};
 use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::OAuthProfile;
+use crate::issuers::IssuerId;
 
 /// RFC 6749 5.2: `{"error": "invalid_grant", "error_description": "…"}`.
 #[derive(Debug, Default, Deserialize)]
@@ -141,6 +147,38 @@ pub fn from_status(issuer: &str, status: StatusCode, headers: &HeaderMap, body: 
             retry_after: retry_after(headers),
         },
     }
+}
+
+/// Logs why Fastmail refused a request (`what`), in its own words without addresses and ids.
+pub fn log_refusal(profile: &OAuthProfile, what: &str, status: StatusCode, body: &[u8]) {
+    if profile.issuer != IssuerId::Fastmail {
+        return;
+    }
+    let reason = answer_log::reason(body);
+    log::warn!(
+        "{} refused {what}: {status}, {}",
+        profile.name,
+        reason.as_deref().unwrap_or("no reason")
+    );
+}
+
+/// The JSON of a success answer. One that is not the documented JSON is `Server`, and the text
+/// names the fields that came, without their values.
+pub async fn read_json<T: DeserializeOwned>(
+    issuer: &str,
+    response: reqwest::Response,
+) -> Result<T, Error> {
+    let body = response
+        .bytes()
+        .await
+        .map_err(|e| from_reqwest(issuer, e))?;
+    serde_json::from_slice(&body).map_err(|_| Error::Server {
+        message: format!(
+            "{issuer} sent an answer that cannot be read: {}",
+            answer_log::shape(&body)
+        ),
+        retry_after: None,
+    })
 }
 
 /// A request that got no HTTP answer, or an answer that cannot be read. The text has no URL.

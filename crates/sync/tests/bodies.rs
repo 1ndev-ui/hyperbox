@@ -7,9 +7,9 @@ use hyperbox_conformance::engine::*;
 use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
-use hyperbox_core::contract::model::{MessageBody, ThreadId, Timestamp};
+use hyperbox_core::contract::model::{Flags, MessageBody, ThreadId, Timestamp};
 use hyperbox_core::contract::query::{self, Query};
-use hyperbox_core::contract::source::{Change, Changes, SyncCursor};
+use hyperbox_core::contract::source::{Change, Changes, RemoteMessage, SyncCursor};
 use hyperbox_sync::{AccountState, DEFAULT_UNDO_WINDOW, Engine, Event};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -366,6 +366,33 @@ async fn a_refused_body_does_not_stop_the_older_bodies() {
     assert!(t.body(1).await.missing);
     assert!(!t.body(2).await.missing);
     assert!(!t.body(3).await.missing);
+}
+
+/// A body that always gives a server error stopped the download of all older bodies. A server
+/// that is down gives the same error for each body: it gets three requests in a row, no more.
+#[tokio::test(start_paused = true)]
+async fn a_body_with_a_server_error_does_not_stop_the_older_bodies() {
+    let broken = || Error::Server {
+        message: "internal error".into(),
+        retry_after: None,
+    };
+    for (failing, asked) in [
+        (&["m1"][..], &["m1", "m2", "m3", "m4", "m5"][..]),
+        (&["m1", "m2", "m3", "m4", "m5"], &["m1", "m2", "m3"]),
+    ] {
+        let fake = gmail_fake(Some(14));
+        let page = (1..=5)
+            .map(|n| fake.summary(n, days_ago(f64::from(n))))
+            .collect();
+        fake.page(page, "c1", false);
+        for id in failing {
+            fake.script().body_errors.insert((*id).into(), broken());
+        }
+        let t = setup(gmail_account(), fake.clone()).await;
+        t.start();
+        run_for(5).await;
+        assert_eq!(fake.script().body_ids, asked);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -848,4 +875,74 @@ async fn new_mail_gets_its_body_while_the_sync_holds_the_background_connection()
     run_for(1).await;
     assert_eq!(fake.script().body_ids, ["m1"]);
     assert!(!t.body(1).await.missing);
+}
+
+/// Message `n` as a mail sent at `at` that carries the sign-in code `code`.
+fn code_mail(n: u32, code: &str, at: Timestamp) -> Vec<u8> {
+    let at = jiff::Timestamp::from_second(at).unwrap();
+    let date = jiff::fmt::rfc2822::to_string(&at.to_zoned(jiff::tz::TimeZone::UTC)).unwrap();
+    String::from_utf8(raw(n))
+        .unwrap()
+        .lines()
+        .map(|line| match line.starts_with("Date: ") {
+            true => format!("Date: {date}\r\n"),
+            false => format!("{line}\r\n"),
+        })
+        .collect::<String>()
+        .replace(&format!("Gate change {n}"), "Your verification code")
+        .replace(
+            &format!("The gate moved to B{n}."),
+            &format!("Your verification code is {code}."),
+        )
+        .into_bytes()
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_mail_of_the_last_hour_gets_its_sign_in_code() {
+    let fake = gmail_fake(None);
+    let whole = |n: u32, code: &str, received| {
+        Change::New(RemoteMessage {
+            remote_id: format!("m{n}"),
+            provider_thread: Some(format!("t{n}")),
+            folders: vec!["INBOX".into()],
+            flags: Flags::default(),
+            received: Some(received),
+            raw: code_mail(n, code, received),
+        })
+    };
+    let hours_ago = |hours: f64| days_ago(hours / 24.0);
+    // 1 and 2 come as headers and get their body later; 3 and 4 come whole.
+    let mut page = vec![
+        fake.summary(1, hours_ago(0.1)),
+        fake.summary(2, hours_ago(1.1)),
+        whole(3, "333333", hours_ago(0.1)),
+        whole(4, "444444", hours_ago(1.1)),
+    ];
+    for (change, thread) in page.iter_mut().zip(["t1", "t2"]) {
+        if let Change::Summary(summary) = change {
+            summary.provider_thread = Some(thread.into());
+        }
+    }
+    fake.script()
+        .bodies
+        .insert("m1".into(), code_mail(1, "111111", hours_ago(0.1)));
+    fake.script()
+        .bodies
+        .insert("m2".into(), code_mail(2, "222222", hours_ago(1.1)));
+    fake.page(page, "c1", false);
+    let t = setup(gmail_account(), fake.clone()).await;
+    t.start();
+    run_for(60).await;
+
+    for (n, code) in [
+        (1, Some("111111")),
+        (2, None),
+        (3, Some("333333")),
+        (4, None),
+    ] {
+        assert!(!t.body(n).await.missing);
+        assert_eq!(t.find(n).await.1.code.as_deref(), code, "message {n}");
+    }
+    let rows = t.threads(Query::unified_inbox()).await;
+    assert_eq!(rows.iter().filter(|r| r.code.is_some()).count(), 2);
 }

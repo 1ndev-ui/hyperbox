@@ -93,6 +93,8 @@ fn main() {
     // Usage analytics (docs/adr/0026): the real profile's primary instance only.
     if instance.is_some() {
         hyperbox::analytics::start();
+        #[cfg(unix)]
+        hyperbox::session::watch_signals();
     }
     hyperbox::service::set_mode(mode);
     if instance.is_some() {
@@ -146,7 +148,9 @@ fn main() {
         hyperbox::graphics::restart_in_software();
     }
     #[cfg(feature = "updater")]
-    hyperbox::updater::apply_on_quit();
+    if !hyperbox::updater::apply_on_quit() {
+        hyperbox::updates::start_after_quit();
+    }
     hyperbox::updates::after_quit();
     platform.ended();
     std::process::exit(code);

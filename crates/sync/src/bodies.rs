@@ -12,12 +12,17 @@ use hyperbox_core::contract::source::MailSource;
 use hyperbox_core::contract::{Error, Result};
 
 use crate::account::Worker;
+use crate::clock::Clock;
+use crate::codes;
 use crate::db::Db;
 use crate::invitations::Mail;
 use crate::{AccountState, Event};
 use hyperbox_core::debug_fetch::{self, Tag};
 use tokio::sync::{broadcast::error::RecvError, watch};
 use tokio::time::Instant;
+
+/// Server errors in a row that end a run of background downloads.
+const SERVER_ERRORS: u32 = 3;
 
 /// Bodies the reader downloads at once.
 pub const AT_ONCE: usize = 4;
@@ -97,6 +102,7 @@ pub async fn fetch(
     db: &Db,
     source: &dyn MailSource,
     in_flight: &InFlight,
+    clock: &Clock,
     account: AccountId,
     remote_id: String,
     priority: Priority,
@@ -147,17 +153,19 @@ pub async fn fetch(
     };
     let parsed = Instant::now();
     let id = remote_id.clone();
-    let (attachments, body, invitation) =
+    let now = clock.mail_now_ms();
+    let (attachments, code, body, invitation) =
         tokio::task::spawn_blocking(
             move || match hyperbox_mime::parse(&raw, account, &id, None) {
                 Ok((meta, body)) => {
                     let message_id = meta.message_id.as_deref();
                     let invitation = Mail::of(&raw, message_id, &meta.from.email, &id);
-                    (meta.attachments, body, invitation)
+                    let code = codes::code(&meta, &body, now);
+                    (meta.attachments, code, body, invitation)
                 }
                 Err(e) => {
                     log::warn!("account {}: a body did not parse: {e}", account.0);
-                    (Vec::new(), MessageBody::default(), None)
+                    (Vec::new(), None, MessageBody::default(), None)
                 }
             },
         )
@@ -168,7 +176,8 @@ pub async fn fetch(
             // If the async owner is canceled here, keep the claim on the blocking
             // worker until the write is durable. A waiter then reads that result.
             let _claim = claim;
-            s.store.set_body(account, &remote_id, &attachments, &body)?;
+            s.store
+                .set_body(account, &remote_id, &attachments, code.as_deref(), &body)?;
             // The body is saved: an invitation that cannot be stored does not undo it.
             if let Some(mail) = invitation {
                 // A calendar change it queues goes with the next send of the calendar loop.
@@ -277,6 +286,7 @@ impl Worker {
                     &self.db,
                     source,
                     &self.in_flight,
+                    &self.clock,
                     account,
                     remote_id,
                     Priority::Reader,
@@ -313,6 +323,7 @@ impl Worker {
         let account = self.account;
         // Gone, busy and refused bodies are not asked again in this run.
         let mut skip: HashSet<String> = HashSet::new();
+        let mut errors_in_a_row = 0;
         loop {
             let limit = BATCH.saturating_add(u32::try_from(skip.len()).unwrap_or(u32::MAX));
             let scope = folder.clone();
@@ -352,6 +363,7 @@ impl Worker {
                     &self.db,
                     self.source.as_ref(),
                     &self.in_flight,
+                    &self.clock,
                     account,
                     id.clone(),
                     Priority::Background,
@@ -365,11 +377,21 @@ impl Worker {
                         log::info!("account {}: the server refused a body", account.0);
                         skip.insert(id);
                     }
+                    // One broken message, or a server that is down: the next ones tell.
+                    Err(Error::Server {
+                        retry_after: None, ..
+                    }) if errors_in_a_row + 1 < SERVER_ERRORS => {
+                        log::info!("account {}: the server failed on a body", account.0);
+                        errors_in_a_row += 1;
+                        skip.insert(id);
+                        continue;
+                    }
                     Err(e) => {
                         log::info!("account {}: bodies wait: {e}", account.0);
                         return;
                     }
                 }
+                errors_in_a_row = 0;
             }
             tokio::time::sleep(PAUSE).await;
         }

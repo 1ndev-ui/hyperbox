@@ -3,12 +3,16 @@
 
 use std::path::Path;
 
-use super::Platform;
+use hyperbox_core::profile;
+
+use super::{Platform, UpdatePlace};
 use crate::tray::TrayBackend;
 
 pub mod appimage;
 pub mod dev_launcher;
 pub mod tray;
+mod update_folder;
+mod x11_clipboard;
 // The bridge file sits in `src/`: the cxx-qt build wants every bridge file in one folder.
 #[path = "../linux_ffi.rs"]
 mod linux_ffi;
@@ -20,6 +24,10 @@ use appimage::{AppImage, Integration};
 pub struct Linux;
 
 impl Platform for Linux {
+    fn copy_refused(&self, text: &str) {
+        x11_clipboard::copy(text.to_owned());
+    }
+
     /// The portal theme: file dialogs come from xdg-desktop-portal, so they match the desktop.
     /// The `kde` theme loads about 30 KDE Frameworks libraries before the first frame (about
     /// 75 ms on the dev machine, 2026-11-12), and the app uses none of its styling: Theme and
@@ -84,6 +92,20 @@ impl Platform for Linux {
 
     fn install_label(&self) -> &'static str {
         "AppImage"
+    }
+
+    fn update_place(&self) -> Option<UpdatePlace> {
+        let app = AppImage::from_env()?.path;
+        let packages = update_folder::choose(&app, &profile::home())?;
+        Some(UpdatePlace { app, packages })
+    }
+
+    fn update_fits(&self, package: &Path) -> bool {
+        AppImage::from_env().is_none_or(|app| update_folder::fits(&app.path, package))
+    }
+
+    fn clean_shared_updates(&self, folder: &Path) {
+        update_folder::clean_shared(folder);
     }
 
     fn analytics_os(&self) -> hyperbox_analytics::Os {

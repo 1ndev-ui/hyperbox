@@ -12,38 +12,72 @@ The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distr
 
 Every file that people download names its version (owner, 2026-12-05), so a download says what it installs. Only the files that must keep one name do not: `install.sh` (its stable URL), `SHA256SUMS` and the Velopack feed files (`releases.*.json`, `assets.*.json`, `RELEASES-*`), whose names the installed apps look for. vpk names the AppImage without the version, and `build.sh` renames it; nothing refers to its name. The installer finds the versioned file in `SHA256SUMS` and still installs the older releases, whose files have no version. The download page reads the latest version from GitHub's API to link the versioned files.
 
-It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
+It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the pull requests merged since the last published stable release (all its nightlies together). Installed AppImages see the release when it is published, so they update at once.
+
+## Stable and nightly
+
+| | Stable | Nightly |
+| --- | --- | --- |
+| When | About once a week, by hand | Each night when `main` has a new commit, and by hand at any time |
+| Version | `X.Y.Z` | `X.Y.Z-nightly.N`: newer than the last stable release, older than `X.Y.Z` |
+| Commit | The newest nightly's | The newest on `main` |
+| Checks | The full checks (docs/ci.md), in that nightly's run | The full checks, in the same run |
+| Release | Its own, with notes | The one pre-release [`nightly`](https://github.com/daedlock/hyperbox/releases/tag/nightly): each build replaces its files |
+| Also in | AUR, Homebrew, Scoop, winget, Discord | Discord |
+
+A person chooses in Settings › General › Updates › Version. With no choice made, a build follows its own kind: a version with `-nightly.` reads the nightly feed, any other the stable one. Both have the same app ID, mail and settings. A new choice deletes a downloaded update that waits, and checks the other feed at once. A person who goes back to Stable gets the newest stable release at once, although it is an older version than the nightly.
+
+An older version refuses mail data that a newer one changed. So each build says which data it reads: `packaging/data-format` holds the version of the mail store, of the queue of changes, and of the other files, and the pack scripts put it in the release notes of the update package. The app goes back only to a release that reads the data of the running version; else it stays on the nightly and says that it waits (`crates/app/src/updater/choice.rs`). A test fails when `data-format` does not follow the store or the queue. Raise its last number when an older version cannot read another file that this one writes.
+
+`packaging/release_plan.py` decides the commit and the version of each run; `packaging/publish_nightly.py` puts a nightly in its release; `packaging/test_release.py` tests both, and the update check.
 
 ## Updates (Velopack)
 
-The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's API for the latest releases and reads `releases.linux-<arch>.json` from them (`crates/app/src/updater.rs`). Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
+The feed is `releases.<channel>.json` in the newest GitHub release of `daedlock/hyperbox` (`releases/latest/download`, `crates/app/src/updater.rs`). When that release has no feed for the system, the app asks GitHub's API for the list of releases. Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
 
 - Before it packs, the build downloads the last published release's full package (`vpk download github`), so `vpk pack` also makes a delta package from it. The first release has no delta.
 - `prepare` makes the release as a draft; each build job uploads its architecture's AppImage, update packages, feed and AUR tarball to it; `publish` adds `SHA256SUMS` and `install.sh` and makes it public. Installed AppImages see the new version only then, with every file in place. The last release's full package (downloaded for the delta) stays out.
-- A pre-release is not in the feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
+- A nightly build reads its feed from the download folder of the release `nightly`, a plain HTTP feed. Its files go up in an order that is always safe to read: the packages, then the feeds. The update packages of the build before stay until the next nightly, for an app that read the old feed a moment ago.
+- A pre-release is not in the stable feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
+- The app counts how often an install failed (`update-attempt` in its data folder). After two tries it downloads the package again; after five, only "Restart to update" tries. A newer release starts from zero, and the app looks for one also while an update waits.
 - The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
+
+### The update check
+
+An app that cannot update stays broken: no later release can reach it. So nothing is published before `packaging/update_check.py` passed on Linux, macOS and Windows, x86_64 and arm64 (`.github/workflows/update-check.yml`), for a nightly and for a stable release. It uses the installers and the update packages that people get:
+
+1. It installs the last stable release, which updates to the new build. The new build then updates to a next version (the same build with a higher number), so the new build is not a dead end.
+2. It installs the last nightly, which updates to the new build. A new nightly then goes back to the last stable release, or stays when that release cannot read its data.
+
+After each update the right version must be installed and start, run for 15 seconds, and still have its settings and an undamaged mail store.
+
+- **It failed:** the log ends with the installed version, the update packages and the app's log. Do not publish the draft by hand. Correct the code, then make a new release. When GitHub or the network was the cause, use "Re-run failed jobs". When GitHub had no machine for a job (often a Mac), `.github/workflows/release-again.yml` does this by itself, at most three times.
+- **A change of the check:** Actions → **Update check** → **Run workflow** tests a version that is already published.
+- **On your machine (Linux only):** `docker run --rm -v <files>:/files:ro -v "$PWD:/src:ro" ubuntu:24.04 /src/packaging/appimage/update-check.sh /files --version X.Y.Z --channel linux-x86_64`. Never run `update_check.py` outside a container: it replaces the installed Hyperbox.
+- **On the Mac mini:** the arm64 Mac part runs there (`RUNNER_MACOS_ARM64`), after the Mac builds, because the runner does one job at a time. It replaces `/Applications/Hyperbox.app`, ends it when it runs, and leaves the last version it tested. Other builds that run on the Mac are not touched. The Intel part stays on GitHub's Mac.
+- It does not test a power cut in the middle of an install, a full disk, or a folder that the app cannot write.
 
 ### AppImage managers
 
-The AppImage also tells other tools where its updates are. Its runtime holds the update information `gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-<arch>.AppImage.zsync` (`packaging/appimage/update-info.py` writes it before `vpk pack`), and its desktop file has the `X-AppImage-*` keys (`build.sh`). `smoke.sh` checks both. AppImageUpdate and managers such as AppManager read them.
+The AppImage also tells other tools where its updates are. Its runtime holds the update information `gh-releases-zsync|daedlock|hyperbox|latest|Hyperbox-*-linux-<arch>.AppImage.zsync` (`packaging/appimage/update-info.py` writes it before `vpk pack`; a nightly has `nightly` in the place of `latest`), and its desktop file has the `X-AppImage-*` keys (`build.sh`). `smoke.sh` checks both. AppImageUpdate and managers such as AppManager read them.
 
-Velopack does not use any of this, and the two do not meet: each puts a whole AppImage at the same path, the update package holds the same bytes as the AppImage, and Velopack installs only a version newer than the one that runs. Installed tools look for the name pattern, so keep the AppImage's name.
+Velopack does not use any of this, and the two do not meet: each puts a whole AppImage at the same path, the update package holds the same bytes as the AppImage, and the app then runs the version that is there. Installed tools look for the name pattern, so keep the AppImage's name.
 
 ### Test an update before a release
 
-`HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
+`HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Its folder `nightly` is the feed of the nightly builds. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
 
 ```sh
 HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-0.1.20-linux-x86_64.AppImage
 ```
 
-Velopack keeps the packages it downloads in one folder per app, `/var/tmp/velopack/Hyperbox/packages`, not one per AppImage file. A test copy therefore downloads the test version into the folder that the installed Hyperbox reads, and the installed Hyperbox applies it at its next quit. Run the test with a private `/var/tmp`, for example in a mount namespace:
+The app keeps the packages it downloads in `.hyperbox-updates` next to the AppImage, so put the test copy in a folder of its own, never in the folder of the installed Hyperbox: that one would apply the test version at its next quit. The versions up to 0.1.84 use one folder for all copies, `/var/tmp/velopack/Hyperbox/packages`, and a newer version empties it. Run the test with a private `/var/tmp`, for example in a mount namespace:
 
 ```sh
 unshare -Urm sh -c 'mount -t tmpfs tmpfs /var/tmp && HYPERBOX_HOME=/tmp/hb-test HYPERBOX_UPDATE_FEED=/path/to/feed APPIMAGE_EXTRACT_AND_RUN=1 ./Hyperbox-0.1.20-linux-x86_64.AppImage --demo'
 ```
 
-After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell, and check that `/var/tmp/velopack/Hyperbox/packages` holds no test package.
+After the update, Velopack starts the new version again. End that copy before you leave the namespace's shell.
 
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
 
@@ -134,15 +168,20 @@ The version lives in the git tags, not in `Cargo.toml`: its `[workspace.package]
 ## Make the release
 
 1. Open Actions → **Release** → **Run workflow**, on `main`.
-2. Choose `bump` (`patch`, `minor` or `major`), or write the exact `version` (for example `0.2.0`; it wins over `bump`). Leave `dry_run` off. Run it.
+2. Leave `channel` on `stable` and `from` empty: the release builds the commit of the newest nightly, which passed the full checks and which people ran. `from` takes another nightly (`0.1.86-nightly.3`), or `main` for the newest commit; the full checks then run in the release, and a red one stops it.
+3. Choose `bump` (`patch`, `minor` or `major`), or write the exact `version` (for example `0.2.0`; it wins over `bump`). Leave `dry_run` off. Run it.
 
 The run does the rest:
 
 | Job | What it does |
 | --- | --- |
-| `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
+| `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the nightly's commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
 | `build (x86_64)` (and `build (aarch64)` when it is on) | Build that commit (see above) with `HYPERBOX_VERSION=X.Y.Z`, and upload the files to the draft. |
-| `publish` | Adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
+| `checks` | The full checks, when no nightly tested the commit. |
+| `update-check` | On each system, updates the published versions to this build, and this build to a next one (see [The update check](#the-update-check)). |
+| `publish` | Only when all of these passed: adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
+
+**A nightly now:** run it with `channel` = `nightly`. When the newest commit already has a nightly, the run stops after `prepare`. The run at night starts by itself (the cron line asks for 02:30 UTC; GitHub often starts it hours later).
 
 **Dry run:** run it with `dry_run` on, from any branch. `prepare` computes the version but makes no tag and no release, and the builds use no secrets. The files are the run's artifacts: download them to test an AppImage or the AUR package.
 
@@ -178,7 +217,7 @@ The macOS job runs on the Mac mini when the repo variable `RUNNER_MACOS_ARM64` i
 The signing keychain of a run is deleted at its end. The setup on the Mac:
 
 - The runner runs as the owner's account `ctomac`, in its GUI session (a Mac runner needs a window server: the smoke check starts the app for 8 s, and its window shows on the Mac's screen). It is in `~/actions-runner` (name `mac-mini`, label `hyperbox-mac`), a launch agent that `./svc.sh install` made: it starts at login (the Mac logs in by itself), and `./svc.sh status`, `stop`, `start` manage it. Its logs are in `~/Library/Logs/actions.runner.daedlock-hyperbox.mac-mini/`.
-- A job runs with the owner's files, keys and sign-ins. Only the release workflow names `hyperbox-mac`, and pull requests from forks wait for the owner's approval before any workflow runs (Settings → Actions → "Require approval for all outside collaborators"), so only code the owner merged runs there. The plan is to move the runner into a Tart macOS VM (a VM for each job, as GitHub does), which takes the owner's account out of reach.
+- A job runs with the owner's files, keys and sign-ins. Only the release workflow and its update check name `hyperbox-mac`, and pull requests from forks wait for the owner's approval before any workflow runs (Settings → Actions → "Require approval for all outside collaborators"), so only code the owner merged runs there. The plan is to move the runner into a Tart macOS VM (a VM for each job, as GitHub does), which takes the owner's account out of reach.
 - The Mac's home line loses about one request in fifty to Apple's timestamp server, and codesign asks once for each signed part: vpk's `--deep` sign of the app (about 120 parts) failed in three releases out of three. `build.sh` puts `packaging/macos/codesign-shim/codesign` first on PATH: a `--deep` sign of an app signs its parts itself, six at a time, then the app, and a sign whose timestamp was lost runs again (up to five times). On GitHub's Macs it changes nothing but the order.
 - To go back to GitHub's Macs, delete the variable. To remove the runner: `./svc.sh uninstall`, then `./config.sh remove` with a removal token.
 
@@ -270,7 +309,7 @@ The flake (`flake.nix`, `nix/package.nix`) builds from the source at any commit 
 
 ## Discord
 
-The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. It runs after `publish`, never in a dry run. A failed post fails only this job: the release stays published.
+The `discord` job posts each published release in the Discord releases channel as plain text with the server's emoji: the version, a link to the release notes, one line per pull request (its title without the area before the colon) and the install command. A nightly build gets a post too, from "Hyperbox Nightly" with the yellow icon (`packaging/discord-nightly.svg`, drawn to the `.png`, which is also the server emoji `hyperbox_nightly`): it lists the changes since the nightly before it. The job runs after `publish` or `publish-nightly`, never in a dry run. A failed post fails only this job: the release stays published.
 
 | Name | Kind | Value |
 | --- | --- | --- |
@@ -280,6 +319,7 @@ By hand (the same script), for example to post a release again:
 
 ```sh
 packaging/discord-release.py v0.1.41 --dry-run                          # prints the message
+packaging/discord-release.py v0.1.87-nightly.1 --dry-run                # prints a nightly's message
 DISCORD_RELEASES_WEBHOOK=<url> packaging/discord-release.py v0.1.41     # posts it
 ```
 
@@ -321,9 +361,9 @@ The Windows release builds on Linux (docs/adr/0028); no Windows machine is neces
 
 **ARM64 (beta).** The same scripts with Qt's `msvc2022_arm64` build (`~/qt-win-arm64`) and Rust's `aarch64-pc-windows-msvc`. Qt for ARM64 ships no `d3dcompiler_47.dll` (Windows has it) and no software OpenGL. ring compiles its ARM64 code with plain clang, not clang-cl, and plain clang reads cargo-xwin's `/imsvc <dir>` as a file: the ARM64 `env.sh` puts a `clang` first on PATH that passes `-isystem <dir>` instead (`cross-setup.sh`). It is a beta because no one has run it on an ARM device yet: every file is ARM64 and the package names `win-arm64` (checked with `llvm-readobj`), but there is no ARM Windows machine or VM to start it on.
 
-**Usage data from test runs**: a build with a pre-release version (`0.0.1-dev`, `0.0.4-windows.1`) marks its events `internal` by itself (docs/adr/0026). The test PC or VM also sets `setx HYPERBOX_ANALYTICS_INTERNAL 1` once (it applies to programs started after it), so a test of a real release Setup.exe there is internal too.
+**Usage data from test runs**: a build with a pre-release version (`0.0.1-dev`, `0.0.4-windows.1`) marks its events `internal` by itself (docs/adr/0026); a nightly build does not, because people install it. The test PC or VM also sets `setx HYPERBOX_ANALYTICS_INTERNAL 1` once (it applies to programs started after it), so a test of a real release Setup.exe there is internal too.
 
-**Signing**: the `release` environment holds the certificate as `WINDOWS_CERTIFICATE_PFX` (a base64 PKCS #12) and `WINDOWS_CERTIFICATE_PASSWORD`; vpk signs every file and `Setup.exe` with it (`packaging/windows/sign.sh`, osslsigncode, with a timestamp). Without them the release is unsigned and the job warns. Now it is Hyperbox's self-signed certificate (2026-12-16; the key is also on agent-env in `/root/.config/hyperbox-signing`): every file carries a signature, but no PC trusts its root, so SmartScreen still warns before the first start ("Windows protected your PC", More info, Run anyway). A trusted certificate (SignPath Foundation, or Certum's open-source certificate) replaces the two secrets.
+**Signing**: the `release` environment holds the certificate as `WINDOWS_CERTIFICATE_PFX` (a base64 PKCS #12) and `WINDOWS_CERTIFICATE_PASSWORD`; vpk signs our programs, `Setup.exe` and each DLL that has no signature with it (`packaging/windows/sign.sh`, osslsigncode, with a timestamp). The DLLs of Qt and Microsoft keep the signatures they come with: every PC trusts those, and Microsoft Defender scans a DLL that has ours instead in full at the first start. Without them the release is unsigned and the job warns. Now it is Hyperbox's self-signed certificate (2026-12-16; the key is also on agent-env in `/root/.config/hyperbox-signing`): every file carries a signature, but no PC trusts the root of ours, so SmartScreen still warns before the first start ("Windows protected your PC", More info, Run anyway). A trusted certificate (SignPath Foundation, or Certum's open-source certificate) replaces the two secrets.
 
 **The oldest Windows**: Windows 10 1903 (64-bit), for the system's ICU; ARM64: Windows 11.
 

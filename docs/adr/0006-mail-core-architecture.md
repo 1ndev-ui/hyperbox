@@ -10,6 +10,7 @@ Date: 2026-11-11. Status: accepted. Plan: P5.
   | `hyperbox-core` | domain model, query AST and parser, traits | — |
   | `hyperbox-store` | local database: rusqlite (bundled, FTS5), schema, migrations, threading, search | `Store` |
   | `hyperbox-mime` | parse RFC 5322/MIME to `MessageMeta` + `MessageBody`, the Automated Message rule, build a `Draft` into bytes | — |
+  | `hyperbox-otp` | find the sign-in code (one-time password) of a mail | — |
   | `hyperbox-gmail` | Gmail API over HTTPS (reqwest, rustls) | `MailSource` |
   | `hyperbox-imap` | IMAP (read) + SMTP (send) | `MailSource` |
   | `hyperbox-auth` | Google OAuth (PKCE, loopback), Secret Service keyring | `TokenSource` |
@@ -248,6 +249,13 @@ All-day events can be created. `NewEvent` takes `when: When` in place of `start_
 - A queued create is stored as JSON. A row written before v19 has `startMs` and `endMs` and still loads, as the timed event it was (`NewEventRow`). A row with neither or both shapes does not load.
 - Sources do not change: every `put` (Google, Graph, CalDAV through `hyperbox-ical`) already writes an all-day event, as edits of all-day events use it. `sync::calendar::object::created` takes the value as it is.
 - The app: the quick create popover has an "All day" box at the end of the date row (artboard EventCreate). When it is on, the times go, and the save sends the day (`CalendarWeekModel.createAllDayEvent`). An all-day series repeats by date; a series shows its occurrences until the provider expands it, as a timed one does.
+
+## Contract v20 (2026-12-28, owner-approved)
+The sign-in code of a mail, for the list and the notification. `MessageMeta::code` and `ThreadRow::code: Option<String>` (serde default `None`), and `Store::set_body` takes the code next to the attachments, because both show only in the body.
+- **Found once, off the GUI thread.** The sync engine calls `hyperbox_otp::verification_code` where it parses a body (`sync::codes`): a new Message with its body, or a body that comes later. A list reads one saved column and never looks at a body.
+- **Only fresh mail.** A Message older than `CODE_LIFETIME_MS` (1 hour) is not searched, so a first sync, old pages and search results cost nothing, and mail saved before schema 28 is not read again. A row older than that has an expired code and does not offer it.
+- A Thread's code is the one of its newest Message. A header-only save of a Message whose body the store has keeps the code, as it keeps the attachments.
+- Schema 28 adds the nullable columns `messages.code` and `threads.code`; the step changes no row.
 
 ## Optimistic edits and recovery (HB-118)
 

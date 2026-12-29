@@ -110,7 +110,9 @@ Item {
               } },
             { what: "Ctrl Shift L opens the menu from the body", until: () => reply.sendButton.menuOpen && test.menu().opened,
               then: () => {
-                  check(test.menu().currentIndex === 0 && test.menu().keyboardCurrent, "the first item is current, for the arrows")
+                  const current = test.menu().itemAt(test.menu().currentIndex)
+                  check(test.menu().keyboardCurrent && current.objectName === "sendLater:laterToday",
+                        "the first time is current, not Send and archive above it; got " + current.objectName)
                   test.click(test.item("sendLater:pick"))
               } },
             { what: "Pick a date and time opens the picker", until: () => reply.sendButton.pickerOpen,

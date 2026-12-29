@@ -5,11 +5,11 @@
 - **Hosts** ([fastmail.help server names](https://www.fastmail.help/hc/en-us/articles/1500000278342-Server-names-and-ports)):
   - IMAP: `imap.fastmail.com:993` (TLS). POP: `pop.fastmail.com:995`.
   - SMTP: `smtp.fastmail.com:465` (TLS), or `587` with STARTTLS.
-  - CalDAV: `https://caldav.fastmail.com/`. CardDAV: `https://carddav.fastmail.com/`.
+  - CalDAV: `https://caldav.fastmail.com/`. CardDAV: `https://carddav.fastmail.com/`. The CalDAV root answers 404 to a PROPFIND: start at `/.well-known/caldav`, which redirects to `/dav/calendars` (checked 2026-12-27).
   - Proxy hosts accept any port: `imaps-proxy` and `smtps-proxy`.
   - The username is the full address. `#`, `/` or `=` can replace `@` for clients that cannot handle `@`.
   - The Basic plan has **no** IMAP, SMTP or DAV access. Setup must show a clear error for this case.
-- **Auth:** the normal password never works. The user must make an **app password**, which has scopes, including one that covers all DAV services. JMAP takes API tokens or OAuth.
+- **Auth:** the normal password never works. The user must make an **app password**, which has scopes, including one that covers all DAV services. JMAP takes API tokens or OAuth, never an app password.
 - **OAuth for third-party desktop clients** ([fastmail.com/dev](https://www.fastmail.com/dev/)):
   - Native clients do **not** need manual registration. They use a loopback redirect or a private-use URI scheme.
   - Only public (web) redirect URIs need registration, by email to partnerships@fastmailteam.com.
@@ -17,9 +17,12 @@
     - open dynamic client registration, with redirects limited to loopback or private-use schemes;
     - discovery of the auth server through autoconfig, Protected Resource Metadata, or an `openid-configuration` hint in the OAUTHBEARER response;
     - standard scopes: `urn:ietf:params:oauth:scope:mail`, `:calendars` and `:contacts`.
+  - The mail scope opens JMAP too ([its resource metadata](https://api.fastmail.com/.well-known/oauth-protected-resource/jmap/session)). The registration endpoint refuses the `urn:ietf:params:jmap:*` scopes as `invalid_client_metadata` (checked 2026-12-27).
+  - The authorize page needs one `resource` parameter (RFC 8707) for each service, with the value from the issuer's `protected_resources`. Without it, Fastmail returns `invalid_target` after the login (seen 2026-12-27). One sign-in can name JMAP and CalDAV together: the consent page shows.
+  - An account without a paid plan cannot allow an app: the consent page says "Choose a plan to use this feature" (seen 2026-12-27).
   - Hyperbox can use one generic OAuth code path for Fastmail now, and for other servers when they adopt the draft.
 - **JMAP mail** (RFC 8620/8621):
-  - Session: `https://api.fastmail.com/jmap/session`. It covers mail, submission and contacts.
+  - Session: `https://api.fastmail.com/jmap/session`. It covers mail, submission and contacts. Its URLs name the account's regional servers, below `api.fastmail.com` (`phl.api.fastmail.com`) and `fastmailusercontent.com`, so Hyperbox allows the hosts below those two names (seen 2026-12-27).
   - Push uses the session's `eventSourceUrl`, a URI template with `types`, `closeafter` and `ping` ([RFC 8620 §7.3](https://www.rfc-editor.org/rfc/rfc8620.html#section-7.3)). The client gets `StateChange` events and then calls `*/changes`.
   - `PushSubscription` exists, but it needs a server-side push endpoint, so a desktop client does not need it.
 - **JMAP Calendars:**

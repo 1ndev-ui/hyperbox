@@ -205,13 +205,15 @@ pub trait Store: Send {
         messages: &[(MessageMeta, MessageBody)],
     ) -> Result<Vec<MessageId>>;
     /// Saves the body of a Message saved without one, with the attachments that only the body
-    /// shows, and indexes the body for search (contract v8). Saving it again replaces it.
+    /// shows and its sign-in code (contract v20), and indexes the body for search (contract v8).
+    /// Saving it again replaces it.
     /// `Error::NotFound` when the Message is gone; `Error::Invalid` for a `missing` body.
     fn set_body(
         &mut self,
         account: AccountId,
         remote_id: &str,
         attachments: &[AttachmentInfo],
+        code: Option<&str>,
         body: &MessageBody,
     ) -> Result<()>;
     /// The Account's Messages without a body, newest first, at most `limit`: their `remote_id`

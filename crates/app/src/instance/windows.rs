@@ -56,6 +56,15 @@ struct Pipe(HANDLE, std::sync::atomic::AtomicBool);
 unsafe impl Send for Pipe {}
 unsafe impl Sync for Pipe {}
 
+/// Whether a Hyperbox runs with this profile now. It takes nothing: `Instance::acquire` decides.
+pub fn is_running(data: &Path) -> bool {
+    File::options()
+        .read(true)
+        .write(true)
+        .open(data.join(LOCK))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
 impl Instance {
     /// Returns None once the owner has the launch. `launch`: what this start asks for
     /// (`--compose`, a `mailto:` link).

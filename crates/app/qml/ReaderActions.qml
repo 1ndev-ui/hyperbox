@@ -20,9 +20,15 @@ Item {
     readonly property alias picker: picker
     readonly property alias pdfDialog: pdfDialog
     readonly property bool menusOpen: menu.visible || picker.visible
-    readonly property real outlinedThread: menu.visible && !messageTarget && !fromBar ? menuThread : -1
+    readonly property real outlinedThread: menu.visible && !messageTarget && !fromBar && menuDraft === "" ? menuThread : -1
     // The checked threads, in check order (ThreadListModel selection).
     readonly property var selected: shell.selection.ids ?? []
+    // The checked drafts are what the keys, the palette and the bar act on. A draft is not a
+    // thread: only Delete, which discards them, and Clear selection apply.
+    readonly property bool onDrafts: inDrafts && shell.selecting && !shell.readerPaged
+    // The Drafts row whose menu is open (DraftListModel entryKey).
+    property string menuDraft: ""
+    readonly property string outlinedDraft: menu.visible && !fromBar ? menuDraft : ""
     // The open menu is the selection menu of the ActionBar's More button.
     property bool fromBar: false
     // The open menu and its action are for one thread, whatever is checked (the reader's toolbar).
@@ -68,9 +74,12 @@ Item {
         if (rows.some(c => !c.canArchive)) return qsTr("This account has no Archive folder. Choose one in Settings › Accounts.")
         return ""
     }
+    // The verification code the thread's row shows, or "".
+    function codeOf(c) { return windowed || inDrafts ? "" : shell.threads.codeOf(c.id) }
     function threadItems(rows, alone = false) {
         const first = rows[0], bulk = !alone && (rows.length > 1 || selected.includes(first.id))
         const entries = bulk ? [{title: qsTr("%n selected", "", rows.length)}] : replies(first.canReplyAll, "", first.canReplyList).concat([{separator:true}])
+        if (!bulk && codeOf(first) !== "") entries.unshift(action("copyCode", qsTr("Copy code"), "copy"), {separator:true})
         const archive = rows.every(c => c.inInbox)
         const moveReason = rows.some(c => c.accountId !== first.accountId) ? qsTr("Pick threads from one account to move them.") : ""
         entries.push(archive
@@ -93,7 +102,8 @@ Item {
             if (!windowed) entries.push(openWindow())
             if (first.fromAddress) entries.push(fromSender(first.fromName, first.fromAddress))
             entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
-            if (!windowed) entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
+            // In Drafts the list's rows are drafts, so the open thread is not one of them.
+            if (!windowed && !inDrafts) entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
         }
         entries.push({separator:true})
         entries.push(rows.every(c => c.inSpam)
@@ -108,6 +118,29 @@ Item {
         // Permanent deletion needs the provider operation and a confirmation first.
         if (rows.every(c => c.canDelete)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
         return entries
+    }
+    // The menu of the checked drafts, and of one draft's row.
+    function draftSelectionItems(open = false) {
+        const n = shell.checks.checkedCount
+        return [{title: qsTr("%n selected", "", n)}].concat(open && n === 1 ? [action("openDraft", qsTr("Open"), "pencil", Keymap.hint("mail.open"))] : [])
+            .concat([action("clear", qsTr("Clear selection"), "x", "Esc"), {separator:true},
+                     action("discardDrafts", n === 1 ? qsTr("Discard draft") : qsTr("Discard drafts"), "trash", Keymap.hint("mail.delete"), "", true)])
+    }
+    function showDraft(row, anchor, x, y, keyboard) {
+        const items = shell.checks.marks.has(row.entryKey) ? draftSelectionItems(true)
+            : [action("openDraft", qsTr("Open"), "pencil", Keymap.hint("mail.open")),
+               action("selectDraft", qsTr("Select"), "check-square", Keymap.hint("mail.select")), {separator:true},
+               action("discardRow", qsTr("Discard draft"), "trash", Keymap.hint("mail.delete"), "", true)]
+        showDraftItems(items, row.entryKey, anchor.mapToItem(actions, x, y), keyboard, "context_menu")
+    }
+    function showDraftItems(items, key, point, keyboard, via) {
+        pending = null
+        messageTarget = null
+        targets = []
+        menuDraft = key
+        fromBar = via === "selection_bar"
+        menuVia = via
+        show(items, point, keyboard, fromBar)
     }
     // The page's part of a right-click in a mail: Copy for a selection, Copy link address on a
     // link, Select all; then the message's actions.
@@ -181,15 +214,28 @@ Item {
     readonly property real target: onSelection ? selected[selected.length - 1] : shell.currentThread
     function preparePalette() {
         dismiss()
-        paletteItems = []
+        paletteItems = onDrafts ? draftSelectionItems().filter(item => item.id) : []
+        if (onDrafts) return
         request(target, "palette", null, 0, 0, false, "", onSelection, false, "palette", !onSelection)
     }
-    function runCurrent(id, via = "shortcut") { request(target, "action", null, 0, 0, false, id, onSelection, false, via, !onSelection) }
+    function runCurrent(id, via = "shortcut") {
+        if (via === "shortcut" && (onSelection || onDrafts) && shell.pageJustLeft) return
+        if (onDrafts) {
+            if (id === "delete" || id === "discardDrafts") shell.discardChecked()
+            else if (id === "clear") shell.checks.clearChecked()
+            return
+        }
+        request(target, "action", null, 0, 0, false, id, onSelection, false, via, !onSelection)
+    }
     // The reader's toolbar: the thread it shows, never the selection.
     function runOpen(thread, id) { request(thread, "action", null, 0, 0, false, id, false, false, "toolbar", true) }
     function showOpen(thread, button) { request(thread, "menu", button, 0, button.height, false, "", false, false, "toolbar", true) }
     // The ActionBar's More: the selection menu above the bar, at its right edge.
     function showSelection(bar) {
+        if (onDrafts) {
+            showDraftItems(draftSelectionItems(), "", bar.mapToItem(actions, bar.width, 0), false, "selection_bar")
+            return
+        }
         request(target, "menu", bar, bar.width, 0, false, "", true, true, "selection_bar")
     }
     Connections {
@@ -211,6 +257,7 @@ Item {
                 return
             }
             actions.messageTarget = null
+            actions.menuDraft = ""
             actions.targets = rows
             actions.alone = req.alone
             if (req.kind === "menu") {
@@ -230,6 +277,7 @@ Item {
         fromBar = false
         menuVia = "context_menu"
         messageTarget = m
+        menuDraft = ""
         pageTarget = page
         messageThread = shell.currentThread
         targets = []
@@ -288,9 +336,21 @@ Item {
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.bulk = onChecked(rows); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return
         case "openWindow": shell.openThreadWindow(c.id); return
+        case "copyCode": {
+            // The code can expire while the menu is open.
+            const code = codeOf(c)
+            if (code === "") return
+            stack.copyText(code)
+            stack.copied(qsTr("Code copied"))
+            return
+        }
         case "select": toggleSelection(c.id); return
         case "selectUnread": shell.selectUnread(); return
-        case "clear": shell.threads.clearChecked(); return
+        case "clear": shell.checks.clearChecked(); return
+        case "openDraft": shell.openDraftRow(menuDraft); return
+        case "selectDraft": shell.checks.toggleChecked(shell.checks.rowOf(menuDraft)); return
+        case "discardRow": shell.discardDraftRow(menuDraft); return
+        case "discardDrafts": shell.discardChecked(); return
         case "discardDraft": shell.discardDraft(via); return
         }
         // On the selection, the rows that leave go together (ActionBar README "Motion").

@@ -15,6 +15,10 @@ T.ItemDelegate {
     property alias subjectItems: line.data
     property alias metaItems: metaCell.data
     readonly property alias subjectCellWidth: line.width
+    // The width of the start of the line that is never cut (a code, with the status before it), or
+    // 0. In a narrow compact list the sender gives way to it, to two letters and an ellipsis.
+    property int lineMinimum: 0
+    readonly property int senderMinimum: lineMinimum > 0 ? 34 : senderWidth
     // Where the subject and the meta begin in the row, the gap before the meta with it.
     function textX() { return line.mapToItem(row, 0, 0).x }
     function metaX() { return metaCell.mapToItem(row, 0, 0).x - spacing }
@@ -70,9 +74,9 @@ T.ItemDelegate {
             // The name (cut with an ellipsis) and the message count, 6 px apart.
             RowLayout {
                 id: senderCell
-                Layout.fillWidth: row.comfortable
+                Layout.fillWidth: row.comfortable || row.lineMinimum > 0 // else it never shrinks
                 Layout.preferredWidth: row.comfortable ? -1 : row.senderWidth
-                Layout.minimumWidth: row.comfortable ? 0 : row.senderWidth
+                Layout.minimumWidth: row.comfortable ? 0 : row.senderMinimum
                 Layout.maximumWidth: row.comfortable ? Number.POSITIVE_INFINITY : row.senderWidth
                 Layout.fillHeight: false
                 // 6 px between name and count as a margin, so the trailing filler adds no spacing.
@@ -85,7 +89,13 @@ T.ItemDelegate {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: false
-                Layout.minimumWidth: 0
+                // A layout shrinks its items between these two in proportion, so with equal ones
+                // only the sender shrinks.
+                Layout.minimumWidth: row.lineMinimum
+                Layout.preferredWidth: row.lineMinimum > 0 ? row.lineMinimum : -1
+                // The pill is higher than the text: 1 px lower keeps it clear of the sender.
+                Layout.topMargin: row.comfortable && row.lineMinimum > 0 ? 1 : 0
+                Layout.bottomMargin: -Layout.topMargin
                 spacing: 0
             }
         }

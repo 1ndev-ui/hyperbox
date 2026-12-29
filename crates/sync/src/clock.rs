@@ -61,6 +61,14 @@ impl Clock {
         }
     }
 
+    /// The wall time in the world of the mail, in ms: how old a Message is counts from here.
+    pub fn mail_now_ms(&self) -> i64 {
+        match self.mail_date.load(Ordering::Relaxed) {
+            0 => self.now_ms(),
+            fixed => fixed.saturating_mul(1000),
+        }
+    }
+
     /// Dates the mail that this clock and its clones write at `secs` (Unix seconds).
     pub fn date_mail_at(&self, secs: i64) {
         self.mail_date.store(secs, Ordering::Relaxed);
@@ -103,6 +111,7 @@ mod tests {
         assert_eq!(copy.mail_date(1_800_000_123_456), 1_800_000_123);
         clock.date_mail_at(1_794_304_800);
         assert_eq!(copy.mail_date(1_800_000_123_456), 1_794_304_800);
+        assert_eq!(copy.mail_now_ms(), 1_794_304_800_000);
     }
 
     #[tokio::test(start_paused = true)]

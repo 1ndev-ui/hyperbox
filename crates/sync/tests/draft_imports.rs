@@ -8,7 +8,7 @@ use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, Address, Draft, Flags, FolderRole};
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::Action;
+use hyperbox_core::contract::source::{Action, Change};
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, EditorDraft, Engine};
 
 const KEY: &str = "44444444-1234-4123-8123-444444444444";
@@ -220,4 +220,104 @@ async fn an_interrupted_discard_trashes_the_draft_once_after_a_restart() {
         .unwrap();
     assert_eq!(left, 0);
     drop(engine);
+}
+
+/// A bulk discard of drafts that Hyperbox never opened: each one goes to the Trash by itself.
+#[tokio::test(start_paused = true)]
+async fn a_trashed_draft_leaves_its_thread_and_restore_brings_it_back() {
+    let fake = server();
+    let draft = Flags {
+        draft: true,
+        seen: true,
+        ..Flags::default()
+    };
+    // `m4` answers the Inbox message `m2`: they are one thread.
+    let Change::New(mut answer) = new(4, &["Drafts"], draft, None) else {
+        unreachable!()
+    };
+    answer.raw = reply_raw(4, 2);
+    fake.page(vec![Change::New(answer)], "c2", false);
+    let t = setup(imap_account(), fake.clone()).await;
+    t.start();
+    run_for(120).await;
+    let (thread, reply) = t.find(4).await;
+    let (answered, inbox) = t.find(2).await;
+    assert_eq!(thread, answered, "the draft is in the thread it answers");
+
+    let before = t.engine.trash_draft(reply.id).await.unwrap();
+    assert_eq!(before, vec![t.folder_id("Drafts").await]);
+    run_for(30).await;
+    assert_eq!(trashes(&fake), ["m4"]);
+    assert_eq!(fake.script().applied.len(), 1, "and nothing else changed");
+    assert_eq!(t.find(2).await.1.folders, inbox.folders);
+
+    // Only a draft in Drafts: not a second time, and never a thread's other mail.
+    assert!(t.engine.trash_draft(reply.id).await.is_err());
+    assert!(t.engine.trash_draft(inbox.id).await.is_err());
+    run_for(30).await;
+    assert_eq!(trashes(&fake), ["m4"]);
+
+    t.engine
+        .restore(vec![(reply.id, before.clone())])
+        .await
+        .unwrap();
+    run_for(30).await;
+    assert_eq!(t.find(4).await.1.folders, before);
+    let server = fake.remote("m4").unwrap();
+    assert_eq!(server.folders, ["Drafts"]);
+}
+
+/// The worst case: offline, one of the drafts brought back, then the app stops. The next start
+/// trashes the others once, and the one that came back stays.
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_bulk_discard_trashes_each_draft_once_after_a_restart() {
+    let fake = server();
+    let dir = tempfile::tempdir().unwrap();
+    let queue = dir.path().join("queue.sqlite3");
+    let open = || async {
+        Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+            .await
+            .unwrap()
+    };
+    {
+        let engine = open().await;
+        let account = engine.add_account(imap_account()).await.unwrap();
+        engine
+            .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+            .unwrap();
+        run_for(1).await;
+        fake.script().down = Some(Error::Offline("fixture".into()));
+        let drafts = engine.read(|s| s.draft_headers(None, 10)).await.unwrap();
+        let mut trashed = Vec::new();
+        for draft in &drafts {
+            trashed.push((
+                draft.remote_id.clone(),
+                draft.id,
+                engine.trash_draft(draft.id).await.unwrap(),
+            ));
+        }
+        trashed.sort();
+        assert_eq!(trashed.len(), 2);
+        let (remote, id, folders) = trashed.remove(1);
+        assert_eq!(remote, "m3");
+        engine.restore(vec![(id, folders)]).await.unwrap();
+        run_for(30).await;
+        assert!(trashes(&fake).is_empty());
+    }
+    fake.script().down = None;
+    for _ in 0..2 {
+        let engine = open().await;
+        let account = engine.read(|s| s.accounts()).await.unwrap().remove(0).id;
+        engine
+            .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+            .unwrap();
+        run_for(120).await;
+        assert_eq!(
+            fake.remote("m1").unwrap().folders,
+            ["Trash"],
+            "the discard survived the stop"
+        );
+        assert_eq!(fake.remote("m3").unwrap().folders, ["Drafts"]);
+    }
+    assert_eq!(trashes(&fake).iter().filter(|m| *m == "m1").count(), 1);
 }

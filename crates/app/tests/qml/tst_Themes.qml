@@ -58,7 +58,7 @@ Item {
         steps: [
             { what: "the inbox loads and the themes are read", until: () => main.visible && Themes.listJson !== "" && JSON.parse(MailService.accountsJson).length > 0,
               then: () => {
-                  check(test.list.filter(e => e.kind === "stock").length === 10, "ten stock themes")
+                  check(test.list.filter(e => e.kind === "stock").length === 11, "eleven stock themes")
                   check(test.list.every(e => (e.dark.fails?.length ?? 0) === 0 && (e.light.fails?.length ?? 0) === 0), "every stock theme meets the audit")
                   test.click(test.find(main.contentItem, "Settings"))
               } },

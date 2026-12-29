@@ -53,6 +53,8 @@ Item {
     // Rows given a week (tests count them: a landing gives none).
     property int assigns: 0
 
+    // The delete key of a Mac laptop sends Backspace.
+    function isDeleteKey(key) { return key.key === Qt.Key_Delete || key.key === Qt.Key_Backspace }
     function wantsMenu(key) {
         return key.key === Qt.Key_Menu || (key.key === Qt.Key_F10 && key.modifiers === Qt.ShiftModifier)
     }
@@ -629,7 +631,7 @@ Item {
                                         Accessible.onPressAction: month.openEvent(chip, occurrence, null)
                                         Keys.onPressed: event => {
                                             if (month.wantsMenu(event)) { month.menuRequested(chip, occurrence, null); event.accepted = true }
-                                            else if (event.key === Qt.Key_Delete && occurrence.editable) { month.deleteRequested(chip, occurrence); event.accepted = true }
+                                            else if (month.isDeleteKey(event) && occurrence.editable) { month.deleteRequested(chip, occurrence); event.accepted = true }
                                         }
                                         TapHandler { acceptedButtons: Qt.RightButton; onTapped: eventPoint => month.menuRequested(chip, chip.occurrence, eventPoint.position) }
                                         Keys.onReturnPressed: month.openEvent(chip, occurrence, null)
@@ -755,7 +757,7 @@ Item {
                     Keys.onPressed: event => {
                         const selected = dayList.rows[currentIndex]
                         if (selected && month.wantsMenu(event)) { event.accepted = true; dayList.selectEvent(selected, null, "menu"); return }
-                        if (selected?.editable && event.key === Qt.Key_Delete) { event.accepted = true; dayList.selectEvent(selected, null, "delete"); return }
+                        if (selected?.editable && month.isDeleteKey(event)) { event.accepted = true; dayList.selectEvent(selected, null, "delete"); return }
                         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) dayList.keyboardFocus = true
                         event.accepted = false
                     }

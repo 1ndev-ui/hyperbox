@@ -1,12 +1,11 @@
 //! The images of an AI design beyond the logo (docs/adr/0025). The answer names each one in its
-//! `images` list (an SVG the AI drew, a file it saved in its run folder, a website whose logo it
-//! wants, or a public `https:` address), and the HTML refers to it
-//! as `src="hb-image:<id>"`. Hyperbox draws or fetches each one, checks it as it checks a logo,
+//! `images` list (an SVG the AI drew, a website whose logo it wants, or a public `https:`
+//! address), and the HTML refers to it as `src="hb-image:<id>"`. Hyperbox draws or fetches each
+//! one (never a local file, nor a host on this computer or its network), checks it as it checks a logo,
 //! and gives it its image host address (the SHA-256 of its bytes): the mail never loads an image
 //! from anywhere else. An image that cannot be made goes from the HTML.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::Duration;
 
 use reqwest::Url;
@@ -15,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::html::{self, Node};
 use crate::sanitize::{IMAGE_HOST, remote_images};
-use crate::site::{client, draw_svg, fetch, raster_size};
+use crate::site::{Fetcher, draw_svg, fetch, raster_size};
 use crate::upload::MAX_IMAGE_BYTES;
 
 /// The most images an answer may add.
@@ -47,16 +46,14 @@ struct Ask {
     id: String,
     alt: String,
     svg: Option<String>,
-    file: Option<String>,
     site: Option<String>,
     url: Option<String>,
 }
 
 /// Makes the answer's images and writes their host addresses into its HTML; an image that
-/// cannot be made goes from the HTML. `workspace` is the run's folder, where a `file` image is.
-/// `remote` lists the images the signature loads from elsewhere: the ones the answer keeps go to
+/// cannot be made goes from the HTML. `remote` lists the images the signature loads from elsewhere: the ones the answer keeps go to
 /// the image host too.
-pub async fn resolve(answer: &mut Value, workspace: Option<&Path>, remote: &[String]) -> Report {
+pub async fn resolve(answer: &mut Value, remote: &[String]) -> Report {
     let mut asks: Vec<Ask> = answer
         .get("images")
         .and_then(Value::as_array)
@@ -75,7 +72,6 @@ pub async fn resolve(answer: &mut Value, workspace: Option<&Path>, remote: &[Str
                         id: text("id")?,
                         alt: text("alt").unwrap_or_default(),
                         svg: text("svg"),
-                        file: text("file"),
                         site: text("site"),
                         url: text("url"),
                     })
@@ -91,13 +87,12 @@ pub async fn resolve(answer: &mut Value, workspace: Option<&Path>, remote: &[Str
             id: url.clone(),
             alt: String::new(),
             svg: None,
-            file: None,
             site: None,
             url: Some(url),
         }));
     }
     let mut notes = Vec::new();
-    let made = tokio::time::timeout(LIMIT, make_all(asks, workspace, &mut notes))
+    let made = tokio::time::timeout(LIMIT, make_all(asks, &mut notes))
         .await
         .unwrap_or_else(|_| {
             notes.push("The images took longer than 30 s; Hyperbox used none of them.".into());
@@ -113,11 +108,7 @@ pub async fn resolve(answer: &mut Value, workspace: Option<&Path>, remote: &[Str
     }
 }
 
-async fn make_all(
-    asks: Vec<Ask>,
-    workspace: Option<&Path>,
-    notes: &mut Vec<String>,
-) -> BTreeMap<String, Made> {
+async fn make_all(asks: Vec<Ask>, notes: &mut Vec<String>) -> BTreeMap<String, Made> {
     let mut made = BTreeMap::new();
     for ask in asks {
         let name = if ask.alt.is_empty() {
@@ -130,8 +121,6 @@ async fn make_all(
                 "drawn".to_owned(),
                 draw_svg(svg, DRAWN_PX).ok_or_else(|| "the SVG could not be drawn".to_owned()),
             )
-        } else if let Some(file) = &ask.file {
-            (format!("from the file {file}"), read_file(workspace, file))
         } else if let Some(site) = &ask.site {
             (format!("from {site}"), from_site(site).await)
         } else if let Some(url) = &ask.url {
@@ -153,26 +142,6 @@ async fn make_all(
     made
 }
 
-/// A file the agent saved in its run folder: only a plain file directly inside the folder (no
-/// path, no link), at most 1 MiB; an SVG is drawn.
-fn read_file(workspace: Option<&Path>, name: &str) -> Result<Vec<u8>, String> {
-    let folder = workspace.ok_or("this run had no folder")?;
-    let plain = Path::new(name).file_name().is_some_and(|f| f == name) && !name.starts_with('.');
-    if !plain {
-        return Err("a file must be a plain name in the run's folder".into());
-    }
-    let path = folder.join(name);
-    let meta = std::fs::symlink_metadata(&path).map_err(|_| "the file is not there".to_owned())?;
-    if !meta.is_file() {
-        return Err("it is not a plain file".into());
-    }
-    if meta.len() as usize > MAX_IMAGE_BYTES {
-        return Err("it is larger than 1 MB".into());
-    }
-    let bytes = std::fs::read(&path).map_err(|_| "the file could not be read".to_owned())?;
-    raster_or_drawn(bytes)
-}
-
 /// A brand's or company's logo from its own website (the lookup a work address uses).
 async fn from_site(site: &str) -> Result<Vec<u8>, String> {
     let domain = site
@@ -191,7 +160,7 @@ async fn from_site(site: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "the website shows no logo Hyperbox can use".into())
 }
 
-/// A public image: `https:` only, redirects only on its own host, at most 1 MiB; an SVG is
+/// A public image: `https:` only, a public host, redirects only on its own host, at most 1 MiB; an SVG is
 /// drawn as a PNG.
 async fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
     let url = Url::parse(url).map_err(|_| "the address is not valid".to_owned())?;
@@ -199,8 +168,8 @@ async fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
         return Err("only https: addresses are fetched".into());
     }
     let host = url.host_str().ok_or("the address has no host")?.to_owned();
-    let client = client(&host, true).ok_or("Hyperbox could not start the download")?;
-    let (bytes, _) = fetch(&client, url, MAX_IMAGE_BYTES, false).await?;
+    let web = Fetcher::new(&host, true).ok_or("Hyperbox could not start the download")?;
+    let (bytes, _) = fetch(&web, url, MAX_IMAGE_BYTES, false).await?;
     raster_or_drawn(bytes)
 }
 
@@ -285,7 +254,7 @@ mod tests {
                 {"id": "insecure", "svg": null, "url": "http://example.com/a.png", "alt": ""}
             ]
         });
-        let made = resolve(&mut answer, None, &[]).await.made;
+        let made = resolve(&mut answer, &[]).await.made;
         assert_eq!(made.len(), 1);
         let image = &made[0];
         assert!(crate::is_hosted_image(&image.url), "{}", image.url);
@@ -316,7 +285,7 @@ mod tests {
         );
         // One the person's signature does not have is not fetched; the answer check refuses it.
         let mut answer = json!({"html": html, "images": []});
-        let report = resolve(&mut answer, None, &[]).await;
+        let report = resolve(&mut answer, &[]).await;
         assert!(report.made.is_empty() && report.notes.is_empty());
         assert_eq!(answer["html"], html);
     }
@@ -324,7 +293,7 @@ mod tests {
     #[tokio::test]
     async fn no_images_leaves_the_html_as_it_was() {
         let mut answer = json!({"html": "<div data-hb=\"name\">Lina</div>", "images": []});
-        assert!(resolve(&mut answer, None, &[]).await.made.is_empty());
+        assert!(resolve(&mut answer, &[]).await.made.is_empty());
         assert_eq!(answer["html"], "<div data-hb=\"name\">Lina</div>");
     }
 
@@ -337,7 +306,7 @@ mod tests {
             .map(|i| format!("<img src=\"hb-image:m{i}\">"))
             .collect();
         let mut answer = json!({"html": html, "images": images});
-        assert_eq!(resolve(&mut answer, None, &[]).await.made.len(), MAX_IMAGES);
+        assert_eq!(resolve(&mut answer, &[]).await.made.len(), MAX_IMAGES);
         assert_eq!(
             answer["html"].as_str().unwrap().matches("<img").count(),
             MAX_IMAGES
@@ -345,45 +314,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_from_the_run_folder_and_never_outside_it() {
-        let folder = std::env::temp_dir().join(format!("hb-images-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("mark.svg"), DOT).unwrap();
-        std::fs::write(folder.join("big.png"), vec![0u8; MAX_IMAGE_BYTES + 1]).unwrap();
-        std::os::unix::fs::symlink("/etc/hostname", folder.join("link.png")).unwrap();
-        let ask = |id: &str, file: &str| json!({"id": id, "alt": id, "svg": null, "url": null, "site": null, "file": file});
-        let mut answer = json!({
-            "html": "<img src=\"hb-image:a\"><img src=\"hb-image:b\"><img src=\"hb-image:c\"><img src=\"hb-image:d\"><img src=\"hb-image:e\">",
-            "images": [ask("a", "mark.svg"), ask("b", "../mark.svg"), ask("c", "link.png"), ask("d", "big.png"), ask("e", "gone.png")]
-        });
-        let report = resolve(&mut answer, Some(&folder), &[]).await;
-        std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(report.made.len(), 1);
-        assert_eq!(answer["html"].as_str().unwrap().matches("<img").count(), 1);
-        let notes = report.notes.join("\n");
-        assert!(
-            notes.contains("Image “a”: from the file mark.svg."),
-            "{notes}"
-        );
-        assert!(notes.contains("plain name"), "{notes}");
-        assert!(notes.contains("not a plain file"), "{notes}");
-        assert!(notes.contains("larger than 1 MB"), "{notes}");
-        assert!(notes.contains("not there"), "{notes}");
-    }
-
-    #[tokio::test]
     async fn a_failed_download_says_why() {
         let mut answer = json!({
             "html": "<img src=\"hb-image:y\">",
-            "images": [{"id": "y", "alt": "Yahoo", "svg": null, "file": null, "site": null, "url": "http://example.com/y.png"}]
+            "images": [{"id": "y", "alt": "Yahoo", "svg": null, "site": null, "url": "http://example.com/y.png"}]
         });
-        let report = resolve(&mut answer, None, &[]).await;
+        let report = resolve(&mut answer, &[]).await;
         assert!(report.made.is_empty());
         assert_eq!(
             report.notes,
             [
                 "Image “Yahoo” (from http://example.com/y.png): not used, only https: addresses are fetched."
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_image_never_comes_from_a_file_or_this_network() {
+        let image = |id: &str, key: &str, from: &str| {
+            let mut image = json!({"id": id, "alt": id, "svg": null, "site": null, "url": null});
+            image[key] = json!(from);
+            image
+        };
+        let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><image width="9" height="9" href="/etc/hostname"/></svg>"#;
+        let images = [
+            image("a", "url", "file:///etc/hostname"),
+            image("b", "url", "/etc/hostname"),
+            image("c", "url", "https://127.0.0.1/a.png"),
+            image("d", "url", "https://localhost/a.png"),
+            image("e", "url", "https://192.168.1.1/a.png"),
+            image("f", "site", "127.0.0.1"),
+            image("g", "site", "localhost"),
+            // An answer to an older brief: a file is no source.
+            image("h", "file", "/etc/hostname"),
+        ];
+        let count = images.len();
+        let mut answer = json!({"html": "", "images": images});
+        let report = resolve(&mut answer, &[]).await;
+        assert!(report.made.is_empty(), "{:?}", report.notes);
+        assert_eq!(report.notes.len(), count);
+        assert!(report.notes.iter().all(|n| n.contains("not used")));
+        // A file inside a drawing is not read: the drawing stays empty.
+        let mut answer = json!({"html": "", "images": [image("i", "svg", drawing)]});
+        let made = resolve(&mut answer, &[]).await.made;
+        assert_eq!(
+            made[0].bytes,
+            draw_svg(&drawing.replace("/etc/hostname", ""), DRAWN_PX).unwrap()
         );
     }
 }

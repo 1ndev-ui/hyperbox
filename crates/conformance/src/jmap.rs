@@ -271,6 +271,21 @@ impl FakeJmap {
         self.state.lock().unwrap()
     }
 
+    /// Writes the session's URLs on Fastmail's hosts, as Fastmail does: the API on the account's
+    /// regional host and the downloads on another site.
+    pub fn on_fastmail(&self) {
+        let mut state = self.state();
+        for (url, host) in [
+            ("apiUrl", "phl.api.fastmail.com"),
+            ("downloadUrl", "phl.www.fastmailusercontent.com"),
+            ("uploadUrl", "phl.api.fastmail.com"),
+            ("eventSourceUrl", "phl.api.fastmail.com"),
+        ] {
+            let moved = state.session[url].as_str().unwrap().replace(HOST, host);
+            state.session[url] = moved.into();
+        }
+    }
+
     /// Sets one limit of the core capability.
     pub fn set_limit(&self, name: &str, value: Value) {
         self.state().session["capabilities"]["urn:ietf:params:jmap:core"][name] = value;

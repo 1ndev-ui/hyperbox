@@ -23,6 +23,7 @@ QtObject {
 
     readonly property Settings appearance: Settings { location: AppInfo.settingsFile; category: "appearance" }
     readonly property Settings compose: Settings { location: AppInfo.settingsFile; category: "compose" }
+    readonly property Settings reading: Settings { location: AppInfo.settingsFile; category: "reading" }
     readonly property Settings privacy: Settings { location: AppInfo.settingsFile; category: "privacy" }
     readonly property Settings notifications: Settings { location: AppInfo.settingsFile; category: "notifications" }
     readonly property Settings updates: Settings { location: AppInfo.settingsFile; category: "updates" }
@@ -63,6 +64,7 @@ QtObject {
         }
         s.check_updates = flag(updates, "checkAutomatically", true)
         s.install_updates = flag(updates, "installAutomatically", true)
+        s.mark_read = text(reading, "markRead", "open")
         // Appearance
         s.mode = text(appearance, "mode", "system")
         s.theme = text(appearance, "theme", "desktop").split(":")[0]

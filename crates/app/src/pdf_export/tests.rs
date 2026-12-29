@@ -34,6 +34,7 @@ fn sample_meta(subject: &str) -> MessageMeta {
         folders: Vec::new(),
         automated: false,
         list_post: None,
+        code: None,
         attachments: Vec::new(),
     }
 }

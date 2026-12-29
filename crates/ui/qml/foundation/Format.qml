@@ -19,7 +19,9 @@ QtObject {
         onTriggered: Format.clockMs = Date.now()
     }
 
+    // A mail whose server gave no time has the date 0. These three show nothing for it.
     function displayTime(seconds) {
+        if (!(seconds > 0)) return ""
         const reference = now ?? clockMs
         return relativeTimestamps
             ? RelativeTime.format(seconds, Math.floor(reference / 1000), locale.name)
@@ -27,6 +29,7 @@ QtObject {
     }
 
     function exactTime(seconds) {
+        if (!(seconds > 0)) return ""
         const date = new Date(seconds * 1000)
         const time = locale.timeFormat(Locale.LongFormat).replace(/t+/g, "").trim()
         return locale.toString(date, locale.dateFormat(Locale.LongFormat) + " " + time + " ttt")
@@ -37,6 +40,7 @@ QtObject {
     // ("Nov 5"), another year with the year ("Nov 2, 2025"). `now` (ms) defaults to `Format.now`,
     // then to the clock.
     function mailTime(seconds, now) {
+        if (!(seconds > 0)) return ""
         const date = new Date(seconds * 1000)
         const today = new Date(now ?? this.now ?? Date.now())
         const days = Math.round((startOfDay(today) - startOfDay(date)) / 86400000)

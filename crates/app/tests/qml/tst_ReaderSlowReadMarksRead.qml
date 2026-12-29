@@ -5,8 +5,8 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. An unread thread whose content shows later than the read delay
-// (600 ms) is still marked read, 600 ms after its content shows. The test holds the shell's reader
-// off the thread for 900 ms, as a slow read does, then lets it show.
+// (2 s) is still marked read, 2 s after its content shows. The test holds the shell's reader
+// off the thread for longer than that, as a slow read does, then lets it show.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -16,7 +16,7 @@ Item {
     property real shownAt: 0
 
     TestEvent { id: input }
-    AppShell { id: shell; anchors.fill: parent }
+    AppShell { id: shell; anchors.fill: parent; markRead: "2" }
     // The moment the content shows: a step runs only once the layout settles, and the newest card's
     // open motion keeps it busy for a while.
     Connections {
@@ -58,14 +58,14 @@ Item {
                 // The read has not answered yet: the reader shows nothing.
                 reader().open(-1)
             }},
-            { what: "the read delay passes while the thread loads", until: () => driver.waited > 900, then: () => {
+            { what: "the read delay passes while the thread loads", until: () => driver.waited > 2200, then: () => {
                 check(shell.currentThread === test.unreadThread && shell.thread === null, "the thread is current, its content is not shown")
                 check(shell.threads.unreadCount === 1, "nothing is marked read before the content shows")
                 reader().open(test.unreadThread)
             }},
             { what: "the content shows", until: () => shell.thread !== null && test.shownAt > 0 },
             { what: "the thread is marked read after the read delay", until: () => shell.threads.unreadCount === 0, then: () => {
-                check(Date.now() - test.shownAt >= 550, "marked read 600 ms after its content shows, got " + (Date.now() - test.shownAt) + " ms")
+                check(Date.now() - test.shownAt >= 1950, "marked read 2 s after its content shows, got " + (Date.now() - test.shownAt) + " ms")
             }},
         ]
     }

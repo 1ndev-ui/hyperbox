@@ -295,10 +295,13 @@ fn step_26_adds_the_list_address_and_keeps_every_message() {
             .unwrap();
         (account, old)
     };
-    // The schema 25 table: as this build's without the new column.
+    // The schema 25 table: as this build's without the columns that came later.
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch("ALTER TABLE messages DROP COLUMN list_post; PRAGMA user_version = 25;")
-        .unwrap();
+    conn.execute_batch(
+        "ALTER TABLE messages DROP COLUMN list_post; ALTER TABLE messages DROP COLUMN code;
+         ALTER TABLE threads DROP COLUMN code; PRAGMA user_version = 25;",
+    )
+    .unwrap();
     drop(conn);
 
     let mut store = SqliteStore::open(&path).unwrap();

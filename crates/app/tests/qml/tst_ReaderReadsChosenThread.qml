@@ -11,7 +11,7 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
-    // The read delay passes many times: longer than the 15 s the host gives a test.
+    // The thread shows for a while many times: longer than the 15 s the host gives a test.
     readonly property int timeout: 45000
     readonly property var view: shell.listPane.listView
     width: 1280
@@ -48,11 +48,11 @@ Item {
     function unread(thread) { return view.itemAtIndex(shell.threads.rowOf(thread))?.unread }
     function shows(thread) { return shell.currentThread === thread && shell.threadShown === thread && shell.thread !== null }
 
-    // The thread shows for longer than the read delay (600 ms) and stays unread; then `then` runs.
+    // The thread shows for a while and stays unread; then `then` runs.
     function staysUnread(what, thread, then) {
         return [
             { what: what + ": the thread shows", until: () => shows(thread()) && unread(thread()) === true },
-            { what: what + ": the read delay passes", until: () => driver.waited > 900, then: () => {
+            { what: what + ": it shows for a while", until: () => driver.waited > 900, then: () => {
                 check(shows(thread()) && unread(thread()) === true, what + ": the thread stays unread")
                 then()
             } },

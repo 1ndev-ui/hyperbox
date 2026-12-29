@@ -35,7 +35,7 @@ import Hyperbox.Ui
 // one that Hyperbox can add, a card above the provider buttons offers them (importChoose: the
 // person picks), then each one comes in through the steps above (importSignIn: the servers come
 // from the other app, the person signs in again; an IMAP account whose servers need a check opens
-// the server form first; Google and Microsoft sign in in the browser), and a summary ends the
+// the server form first; Google, Microsoft and Fastmail sign in in the browser), and a summary ends the
 // queue (importSummary). Skip moves on to the next account; an account that is already in
 // Hyperbox is skipped with its reason. Hyperbox never reads the other app's passwords.
 // The capture driver and the tests set the state properties directly.
@@ -49,7 +49,7 @@ Rectangle {
     property bool onboarding: false
     onFirstRunChanged: if (firstRun) onboarding = true
     // welcome (the chooser) | address (Other provider) | manual | limits | calendar | google |
-    // microsoft | microsoftConfirm | gmail (the Gmail page) | gmailPassword | gmailHelp (Google
+    // microsoft | microsoftConfirm | fastmail | fastmailConfirm | gmail (the Gmail page) | gmailPassword | gmailHelp (Google
     // shows no App passwords page) | ownApp (your own Google app) | gmailCalendar (after an app
     // password connects) | ownAppTesting (Google ends the own app's sign-in in 7 days) |
     // importChoose | importSignIn | importSummary (accounts from other mail apps)
@@ -60,7 +60,7 @@ Rectangle {
     // certificate | connect | keyring, side: imap | smtp, reason }; else { kind: duplicate |
     // microsoft | failed | invalid | google, text }.
     property var problem: null
-    // The browser sign-in the person picked: google | microsoft, or "".
+    // The browser sign-in the person picked: google | microsoft | fastmail, or "".
     property string profile: ""
     // AccountSetup's `found` answer (settings and profile), or null.
     property var found: null
@@ -84,15 +84,21 @@ Rectangle {
     property string checkStep: "address"
     // The step that ran the calendar check: a refused save goes back there.
     property string mailStep: "address"
-    // The browser sign-in page (Google or Microsoft), to open it again.
+    // The page of the browser sign-in, to open it again.
     property string googleUrl: ""
     // Opens a page in the browser; a test puts its own function here.
     property var openUrl: url => Qt.openUrlExternally(url)
-    // A Microsoft sign-in that waits for "Add account": { address, mail, sending }, or null.
-    property var microsoftSignedIn: null
-    // Which browser sign-in the keyring check is for: google | microsoft.
+    // A Microsoft or Fastmail sign-in that waits for "Add account": { address, mail, sending },
+    // from Fastmail also { calendars } (a number, or null when they could not be read); or null.
+    property var browserSignedIn: null
+    // Fastmail signed the person in as this address, and Hyperbox checks each part of the
+    // account (SetupFastmail checking); or "".
+    property string checkedAddress: ""
+    // The person takes an app password in place of Fastmail's sign-in in the browser.
+    property bool fastmailPassword: false
+    // Which browser sign-in the keyring check is for: google | microsoft | fastmail.
     property string browserIssuer: "google"
-    // How a browser sign-in (Google or Microsoft) ended badly (journey spec G4):
+    // How a browser sign-in ended badly (journey spec G4):
     // { state, text, details }, or null. The Connecting card shows it with its next step.
     property var googleError: null
     // No answer while the browser is open: Google may show "Access blocked". The banner shows
@@ -116,7 +122,15 @@ Rectangle {
     // The re-check of a Bridge that is not running.
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
-    readonly property bool inBrowser: step === "google" || step === "microsoft"
+    readonly property bool inBrowser: ["google", "microsoft", "fastmail"].includes(step)
+    // "Add this account?" after a Microsoft or Fastmail sign-in.
+    readonly property bool confirming: step === "microsoftConfirm" || step === "fastmailConfirm"
+    // The ends of a Fastmail sign-in that have their own page (SetupFastmail): refused (Fastmail
+    // does not take this device's client) | stopped | offline, or "".
+    readonly property string fastmailEnd: {
+        if (step !== "fastmail" || !googleError) return ""
+        return ({ badClient: "refused", denied: "stopped", timedOut: "stopped", offline: "offline" })[googleError.state] ?? ""
+    }
     readonly property string googleState: step === "google" && googleError ? googleError.state : ""
     // Google refused the sign-in (the limit for apps in review, a Workspace admin), the person
     // said no, or the consent did not allow mail: each has its own page.
@@ -238,7 +252,11 @@ Rectangle {
     readonly property bool importing: importIndex >= 0 && importIndex < importQueue.length
     readonly property var importAccount: importing ? importQueue[importIndex].account : null
     readonly property string importApp: importing ? importQueue[importIndex].app : ""
-    readonly property string importKind: importAccount ? importAccount.kind : ""
+    // google | microsoft | imap | fastmail: its sign-in in the browser, until the person takes an
+    // app password.
+    readonly property string importKind: !importAccount ? ""
+        : importAccount.kind === "imap" && importAccount.found?.profile === "fastmail" && !fastmailPassword ? "fastmail"
+        : importAccount.kind
     readonly property string importCheck: importAccount ? importAccount.check : ""
     // The pages of one account in the queue: each has Skip this account.
     readonly property var importSkipViews: ["importSignIn", "manual", "proton", "trust", "gmail", "gmailPassword", "gmailHelp", "ownApp", "browserError"]
@@ -273,7 +291,8 @@ Rectangle {
     readonly property int importCount: importRows.filter(r => importChecked[r.key] === true && canImport(r.account)).length
     // The summary: each account that came in, and each one skipped with why.
     readonly property var importSteps: importResults.map(r => r.done
-        ? { state: "done", label: r.address, meta: r.kind === "google" ? qsTr("Gmail") : r.kind === "microsoft" ? qsTr("Outlook") : qsTr("IMAP") }
+        ? { state: "done", label: r.address, meta: r.kind === "google" ? qsTr("Gmail") : r.kind === "microsoft" ? qsTr("Outlook")
+            : r.kind === "fastmail" ? qsTr("Fastmail") : qsTr("IMAP") }
         : { state: "info", label: r.address, meta: qsTr("skipped"), detail: r.reason !== "" ? r.reason : qsTr("Add it later in Settings › Accounts.") })
     readonly property int importDone: importResults.filter(r => r.done).length
     // An IMAP account's servers as the sign-in step shows them.
@@ -351,7 +370,8 @@ Rectangle {
         calendar = null
         calendarProblem = null
         googleError = null
-        microsoftSignedIn = null
+        browserSignedIn = null
+        fastmailPassword = false
         password = ""
         passwordTried = false
         googleBlocked = false
@@ -470,11 +490,13 @@ Rectangle {
     readonly property alias statusCard: statusCard
     readonly property alias problemBanner: problemBanner
     readonly property alias connectSteps: connectSteps
+    readonly property alias signedInSteps: signedInSteps
     readonly property alias backButton: backButton
     readonly property alias primaryButton: primaryButton
     readonly property alias googleBannerItem: googleBannerItem
     // The quiet "Use an app password" link of a browser sign-in that ended badly.
     readonly property Item appPasswordButton: quietLinks.link("password")
+    readonly property Item fastmailPasswordButton: quietLinks.link("fastmailPassword")
     readonly property alias anotherAccountButton: anotherAccountButton
     readonly property alias detailsButton: detailsButton
     readonly property alias calendarUrlField: calendarUrlField
@@ -515,13 +537,14 @@ Rectangle {
     readonly property string calendarStart: found && found.calendar_host ? found.calendar_host : domain
 
     // What the address step found (SetupAddress): "" while typing or looking | provider (an
-    // app password with its how-to) | google | microsoft | proton (Proton Mail Bridge) |
+    // app password with its how-to) | google | microsoft | fastmail | proton (Proton Mail Bridge) |
     // gmailPassword | unverified | settings (published, no profile) | notFound.
     readonly property string result: {
         if (step !== "address" || !found || busy === "finding") return ""
         if (googleAddress) return "google"
         if (found.profile === "microsoft") return "microsoft"
         if (found.profile === "proton") return "proton"
+        if (found.profile === "fastmail" && !fastmailPassword) return "fastmail"
         if (found.source === "none") return "notFound"
         if (appPasswordHint !== "") return "provider"
         return unverified ? "unverified" : "settings"
@@ -598,6 +621,12 @@ Rectangle {
                 icon: "microsoft", tone: "", title: qsTr("Microsoft account found"),
                 subtitle: known ? qsTr("From the known providers") : qsTr("%1 uses %2").arg(domain).arg(providerName),
                 text: browser.arg("Microsoft"), facts: []
+            }
+        case "fastmail":
+            return {
+                icon: "check", tone: "success", title: qsTr("Fastmail account found"),
+                subtitle: known ? qsTr("From the known providers") : qsTr("%1 uses %2").arg(domain).arg(providerName),
+                text: browser.arg("Fastmail"), facts: [], appPassword: true
             }
         case "proton":
             // A custom domain found by its mail server records: DNS has no proof, so the
@@ -700,6 +729,8 @@ Rectangle {
         }
     }
 
+    // Fastmail signed the person in, and Hyperbox checks the account.
+    readonly property bool checking: step === "fastmail" && !googleError && checkedAddress !== ""
     readonly property string primaryText: {
         if (connected) return qsTr("Connected")
         if (step === "importChoose") return importCount === 1 ? qsTr("Add 1 account") : qsTr("Add %1 accounts").arg(importCount)
@@ -707,6 +738,7 @@ Rectangle {
         if (step === "importSignIn") {
             if (importKind === "google") return qsTr("Continue with Google")
             if (importKind === "microsoft") return qsTr("Continue with Microsoft")
+            if (importKind === "fastmail") return qsTr("Continue with Fastmail")
             return ["password", "connect", "offline", "keyring", "failed"].includes(problemKind) ? qsTr("Try again") : qsTr("Continue")
         }
         if (step === "calendar") return calendarKind === "other_host" ? qsTr("Use %1").arg(calendarHost)
@@ -721,8 +753,11 @@ Rectangle {
         if (step === "ownAppTesting") return qsTr("Sign in again")
         if (googleState === "refused" || googleState === "refusedAdmin") return qsTr("Use an app password")
         if (googleState === "denied" || googleState === "partial") return qsTr("Sign in again")
+        if (fastmailEnd === "refused") return qsTr("Use an app password")
+        if (fastmailEnd === "stopped") return qsTr("Sign in again")
+        if (checking) return qsTr("Add account")
         if (inBrowser) return googleError && googleError.state === "duplicate" ? qsTr("Open it") : qsTr("Try again")
-        if (step === "microsoftConfirm") return busy === "saving" ? qsTr("Adding…") : qsTr("Add account")
+        if (confirming) return busy === "saving" ? qsTr("Adding…") : qsTr("Add account")
         if (problemKind === "duplicate") return qsTr("Open it")
         if (step === "limits") return qsTr("Continue")
         if (step === "proton") {
@@ -733,6 +768,7 @@ Rectangle {
             if (result === "proton") return found.from === "profile" ? qsTr("Set up Bridge") : qsTr("Use Bridge on this computer")
             if (result === "google") return googleSignIn ? qsTr("Continue with Google") : qsTr("Continue")
             if (result === "microsoft") return qsTr("Continue with Microsoft")
+            if (result === "fastmail") return qsTr("Continue with Fastmail")
             if (result === "notFound") return qsTr("Type settings")
             if (result === "unverified" && !confirmed) return qsTr("Use these servers")
             if (!wantsPassword) return qsTr("Continue")
@@ -749,14 +785,15 @@ Rectangle {
     readonly property string primaryIcon: connected ? "check"
         : ["gmail", "ownAppTesting"].includes(step) || googleState === "denied" || googleState === "partial"
           || (step === "ownApp" && clientFile?.ok === true) || (step === "gmailCalendar" && primaryText === qsTr("Sign in for the calendar")) ? "google"
-        : googleState === "refused" || googleState === "refusedAdmin" ? "lock"
-        : step === "gmailHelp" ? "external"
+        : googleState === "refused" || googleState === "refusedAdmin" || fastmailEnd === "refused" ? "lock"
+        : step === "gmailHelp" || result === "fastmail" || fastmailEnd === "stopped"
+          || (step === "importSignIn" && importKind === "fastmail") ? "external"
         : step === "ownApp" ? "file"
         : step === "importSignIn" && importKind === "google" ? "google"
         : result === "microsoft" || (step === "importSignIn" && importKind === "microsoft") ? "microsoft" : ""
     readonly property bool primaryEnabled: {
         if (connected) return true
-        if (working) return false
+        if (working || checking) return false
         if (problemKind === "duplicate") return true
         if (step === "importChoose") return importCount > 0
         if (step === "importSignIn") return importKind !== "imap" || password !== ""
@@ -797,7 +834,7 @@ Rectangle {
         // nothing.
         if (step === "gmailCalendar" || step === "ownAppTesting") return
         // Cancel stops a lookup or a test; the step stays.
-        if (working && !inBrowser && step !== "microsoftConfirm") {
+        if (working && !inBrowser && !confirming) {
             AccountSetup.cancel()
             lookingHold.stop()
             busy = ""
@@ -818,7 +855,8 @@ Rectangle {
             // An account that needs a check has no sign-in step to go back to: its form is
             // the place to fix it, or Skip.
             if (importing && importCheck !== "") break
-            step = importing ? "importSignIn" : "address"
+            // A Google address came from the Gmail page.
+            step = importing ? "importSignIn" : googleAddress ? "gmailPassword" : "address"
             break
         // The queue goes on only by Continue or Skip; the summary only by Open the inbox.
         case "importSignIn":
@@ -849,6 +887,7 @@ Rectangle {
         case "gmailHelp": step = "gmailPassword"; break
         case "google":
         case "microsoft":
+        case "fastmail":
             if (googleError) {
                 // The sign-in has ended: back to where it started, with no message.
                 googleError = null
@@ -860,10 +899,11 @@ Rectangle {
             MailService.cancelSignIn()
             break
         case "microsoftConfirm":
+        case "fastmailConfirm":
             // Escape: the sign-in is dropped (nothing was saved) and the step before the
             // browser shows; the browser never opens again.
-            MailService.discardMicrosoftSignIn()
-            microsoftSignedIn = null
+            discardSignIn()
+            browserSignedIn = null
             googleError = null
             step = googleFrom
             break
@@ -889,19 +929,21 @@ Rectangle {
         case "importSignIn":
             if (importKind === "google") return continueWithGoogle()
             if (importKind === "microsoft") return continueWithMicrosoft()
+            if (importKind === "fastmail") return continueWithFastmail()
             return connect()
         }
         if (googleState === "refused" || googleState === "refusedAdmin") return useAppPassword()
+        if (fastmailEnd === "refused") return useFastmailPassword()
         if (inBrowser) {
             if (!googleError) return
             if (googleError.state === "duplicate") closed()
-            else if (step === "microsoft") continueWithMicrosoft()
-            else continueWithGoogle()
+            else startBrowserSignIn(step)
             return
         }
-        if (step === "microsoftConfirm") {
+        if (confirming) {
             busy = "saving"
-            MailService.confirmMicrosoftAccount()
+            if (step === "fastmailConfirm") MailService.confirmFastmailAccount()
+            else MailService.confirmMicrosoftAccount()
             return
         }
         if (problemKind === "duplicate") {
@@ -938,6 +980,8 @@ Rectangle {
             case "microsoft":
                 profile = "microsoft"
                 return continueWithMicrosoft()
+            case "fastmail":
+                return continueWithFastmail()
             case "notFound":
                 return edit()
             case "proton":
@@ -961,7 +1005,8 @@ Rectangle {
         problem = null
         found = null
         busy = "finding"
-        AccountSetup.find(address.trim())
+        // On the Gmail page the person chose Google: its servers, whatever the domain.
+        AccountSetup.find(address.trim(), step === "gmailPassword")
     }
 
     // The lookup's answer, after the checks have shown for min-spinner (T4).
@@ -974,7 +1019,7 @@ Rectangle {
         }
         fill(answer)
         if (step === "gmailPassword") {
-            if (hasSettings) connect()
+            if (hasSettings && googleAddress) connect()
             else problem = { kind: "invalid" }
         } else if (googleAddress) {
             openGmail("address")
@@ -1031,9 +1076,10 @@ Rectangle {
     // Google shows an app password in four groups: the spaces are not part of it.
     function sentPassword() { return checkStep === "gmailPassword" ? appPasswordText : password }
     // What AccountSetup.check gets: the settings, Bridge's certificate the person trusted, and
-    // the JMAP server found, tried first (not after the person typed servers by hand).
+    // the JMAP server found, tried first (not after the person typed servers by hand). With
+    // `google`, the servers are always Google's.
     function checkRequest() {
-        return { address: address.trim(), settings: settings(), fallback_user: found ? found.fallback_user : null,
+        return { address: address.trim(), google: checkStep === "gmailPassword", settings: settings(), fallback_user: found ? found.fallback_user : null,
                  certificate: checkStep === "proton" ? bridgeCertificate : null,
                  jmap: found && found.jmap && checkStep !== "manual" && checkStep !== "proton" ? found.jmap : null }
     }
@@ -1041,7 +1087,7 @@ Rectangle {
     // The record AccountSetup.save gets: the passed settings, the profile and the calendar.
     function saveRequest() {
         return {
-            address: address.trim(), name: providerName, settings: checked.settings,
+            address: address.trim(), google: checkStep === "gmailPassword", name: providerName, settings: checked.settings,
             profile: found && found.profile ? found.profile : "generic",
             calendar: calendar ? { home_set: calendar.home_set, discovered: calendar.discovered } : null,
             certificate: checkStep === "proton" ? bridgeCertificate : null,
@@ -1059,7 +1105,8 @@ Rectangle {
     function afterCheck() {
         calendar = null
         mailStep = step
-        if (!wantsCalendar) return save()
+        // Google's calendar takes no app password.
+        if (checkStep === "gmailPassword" || !wantsCalendar) return save()
         calendarProblem = null
         calendarUrl = ""
         calendarPassword = ""
@@ -1091,6 +1138,8 @@ Rectangle {
             return
         }
         focusSmtp = sendingProblem
+        // The form takes any server: a Google app password does not go along.
+        if (step === "gmailPassword") password = ""
         if (problemKind !== "not_found") problem = null
         step = "manual"
         Qt.callLater(focusStep)
@@ -1110,8 +1159,15 @@ Rectangle {
         startBrowserSignIn("microsoft")
     }
 
+    // "Continue with Fastmail": the same, and Hyperbox checks the account before "Add this
+    // account?".
+    function continueWithFastmail() {
+        profile = "fastmail"
+        startBrowserSignIn("fastmail")
+    }
+
     function startBrowserSignIn(issuer) {
-        if (!inBrowser && step !== "microsoftConfirm") googleFrom = step
+        if (!inBrowser && !confirming) googleFrom = step
         browserIssuer = issuer
         problem = null
         googleError = null
@@ -1119,7 +1175,8 @@ Rectangle {
         blockDue = false
         browserSince = 0
         showDetails = false
-        microsoftSignedIn = null
+        browserSignedIn = null
+        checkedAddress = ""
         if (issuer === "google") {
             refusedBy = noRefusal
             lastRefusal = null
@@ -1132,8 +1189,24 @@ Rectangle {
     // and a new one starts, where the person picks another account.
     function useAnotherAccount() {
         if (busy === "saving") return
-        MailService.discardMicrosoftSignIn()
-        continueWithMicrosoft()
+        discardSignIn()
+        startBrowserSignIn(browserIssuer)
+    }
+    function discardSignIn() {
+        if (step === "fastmailConfirm") MailService.discardFastmailSignIn()
+        else MailService.discardMicrosoftSignIn()
+    }
+
+    // "Use an app password" in place of Fastmail's browser sign-in: the page that started it,
+    // now with the password field.
+    function useFastmailPassword() {
+        if (inBrowser) step = googleFrom
+        googleError = null
+        problem = null
+        profile = ""
+        password = ""
+        fastmailPassword = true
+        Qt.callLater(focusStep)
     }
 
     // The Gmail page, from the chooser (`welcome`) or a typed Google address (`address`). While
@@ -1153,11 +1226,15 @@ Rectangle {
     // Back from the first page of the Gmail flow: to the import's sign-in, the address step or
     // the chooser. In the import, the app password page is the first page while the sign-in is off.
     function backFromGmail() {
+        // The app password is for Google only: the next provider's page starts empty.
+        password = ""
         if (importing) {
             if (googleSignIn) step = "importSignIn"
-        } else if (gmailFrom === "address") {
-            // The address step, with the address kept; Continue looks it up again.
-            found = null
+            return
+        }
+        // The address is kept without Google's servers: the address step looks it up again.
+        found = null
+        if (gmailFrom === "address") {
             step = "address"
         } else {
             profile = ""
@@ -1218,10 +1295,10 @@ Rectangle {
         }
     }
 
-    // The app password's Continue: the Gmail servers for the address (a lookup when the address
-    // changed), then the usual check and save.
+    // The app password's Continue: Google's servers for the address, never those of a lookup of
+    // its domain, then the usual check and save.
     function connectAppPassword() {
-        if (found && found.address === address.trim() && hasSettings) return connect()
+        if (googleAddress && found.address === address.trim() && hasSettings) return connect()
         find()
     }
 
@@ -1319,7 +1396,7 @@ Rectangle {
     property int syncShowMin: 1000
     // Main keeps the page while it may still add the first account: AccountSetup's `needed`
     // turns false when the account is saved, before the flow here ends.
-    readonly property bool keepOpen: connected || hold !== "" || inBrowser || step === "microsoftConfirm"
+    readonly property bool keepOpen: connected || hold !== "" || inBrowser || confirming
         || step === "gmailCalendar" || step === "ownAppTesting" || (step === "ownApp" && ownForCalendar)
         || importing || step === "importSummary" || !!fileImport.item?.busy
 
@@ -1478,6 +1555,7 @@ Rectangle {
             root.step = root.browserIssuer
             const hint = AccountSetup.isAddress(root.address) ? root.address.trim() : ""
             if (root.browserIssuer === "microsoft") MailService.addMicrosoftAccount(hint)
+            else if (root.browserIssuer === "fastmail") MailService.addFastmailAccount(hint)
             else MailService.addGmailAccount(hint)
         }
     }
@@ -1549,36 +1627,47 @@ Rectangle {
             root.whenActive(() => root.googleAnswered(state, text, details))
         }
 
-        // "Continue with Microsoft" (`account` -1 is a new account). `signedIn` shows
-        // "Add this account?"; `done` (after "Add account") says "<name> added"; any other end
-        // shows Microsoft's words on the waiting card.
         function onMicrosoftSignIn(account, state, json) {
-            if (account !== -1 || (root.step !== "microsoft" && root.step !== "microsoftConfirm")) return
-            const step = JSON.parse(json)
-            if (state === "browser") {
-                root.googleUrl = step.url
-                root.openUrl(step.url)
-                return
-            }
-            if (state === "waiting") return
-            root.busy = ""
-            if (state === "signedIn") {
-                root.microsoftSignedIn = step
-                root.step = "microsoftConfirm"
-            } else if (state === "done") {
-                const name = step.text.endsWith(" added") ? step.text.slice(0, -" added".length) : "Microsoft"
-                root.accountIn(name, [], root.microsoftSignedIn ? root.microsoftSignedIn.address : name)
-                AccountSetup.refresh()
-            } else if (state === "cancelled" || state === "replaced") {
-                root.step = root.googleFrom
-            } else if (state === "duplicate" && root.importing) {
-                root.skipImport(root.signedInAlreadyIn)
-            } else {
-                // An error of the save comes back on the waiting card, with Try again.
-                root.step = "microsoft"
-                root.googleError = { state: state, text: step.text, details: step.details }
-                root.showDetails = false
-            }
+            if (account === -1) root.browserAnswered("microsoft", state, JSON.parse(json))
+        }
+        function onFastmailSignIn(account, state, json) {
+            if (account === -1) root.browserAnswered("fastmail", state, JSON.parse(json))
+        }
+    }
+
+    // "Continue with Microsoft" and "Continue with Fastmail", for a new account. `checking`
+    // (Fastmail) shows the checks; `signedIn` shows "Add this account?"; `done` (after "Add
+    // account") says "<name> added"; any other end shows the provider's words.
+    function browserAnswered(issuer, state, answer) {
+        if (step !== issuer && step !== issuer + "Confirm") return
+        if (state === "browser") {
+            googleUrl = answer.url
+            openUrl(answer.url)
+            return
+        }
+        if (state === "waiting") return
+        if (state === "checking") {
+            checkedAddress = answer.address
+            return
+        }
+        busy = ""
+        if (state === "signedIn") {
+            browserSignedIn = answer
+            step = issuer + "Confirm"
+        } else if (state === "done") {
+            const name = answer.text.endsWith(" added") ? answer.text.slice(0, -" added".length)
+                : issuer === "fastmail" ? "Fastmail" : "Microsoft"
+            accountIn(name, [], browserSignedIn ? browserSignedIn.address : name)
+            AccountSetup.refresh()
+        } else if (state === "cancelled" || state === "replaced") {
+            step = googleFrom
+        } else if (state === "duplicate" && importing) {
+            skipImport(signedInAlreadyIn)
+        } else {
+            // An error of the save comes back on the waiting card, with Try again.
+            googleError = { state: state, text: answer.text, details: answer.details }
+            showDetails = false
+            step = issuer
         }
     }
 
@@ -1628,6 +1717,7 @@ Rectangle {
         found = null
         checked = null
         confirmed = false
+        fastmailPassword = false
         password = ""
         problem = null
     }
@@ -1645,6 +1735,7 @@ Rectangle {
         switch (shownView) {
         case "welcome": root.googleButton.forceActiveFocus(); break
         case "waiting": sceneCancel.forceActiveFocus(reason); break
+        case "browserCheck": backButton.forceActiveFocus(reason); break
         case "gmail":
         case "gmailHelp":
         case "gmailCalendar":
@@ -1841,7 +1932,8 @@ Rectangle {
 
     // ---- The page (artboard MailOnboard) ----
 
-    // What the page shows under the scene: welcome | waiting (the browser is open) | browserError |
+    // What the page shows under the scene: welcome | waiting (the browser is open) |
+    // browserCheck (Fastmail signed the person in: the checks) | browserError |
     // address | looking (the lookup's checks) | found | password | checking (the mail check, the
     // calendar check and the save) | manual | proton | trust | limits | confirm | calendar |
     // syncing | done | gmail | gmailPassword | gmailHelp | ownApp | gmailCalendar | ownAppTesting |
@@ -1850,8 +1942,8 @@ Rectangle {
         if (hold !== "") return hold
         if (step === "welcome") return "welcome"
         if (step === "importChoose" || step === "importSummary") return step
-        if (inBrowser) return googleError ? "browserError" : "waiting"
-        if (step === "microsoftConfirm") return "confirm"
+        if (inBrowser) return googleError ? "browserError" : checking ? "browserCheck" : "waiting"
+        if (confirming) return "confirm"
         if (step === "calendar") return "calendar"
         if (connecting || connected) return "checking"
         if (["gmail", "gmailPassword", "gmailHelp", "ownApp", "gmailCalendar", "ownAppTesting"].includes(step)) return step
@@ -1868,21 +1960,32 @@ Rectangle {
     readonly property string viewKey: view + "/" + (view === "found" ? result
         : view === "proton" ? (bridge === "password" ? "password" : "setup")
         : view === "calendar" ? (calendarAddressCard ? "address" : calendarKind)
-        : view === "browserError" && googleRefusal ? googleState : "")
+        : view === "importSignIn" ? importKind
+        : view === "browserError" ? (googleRefusal ? googleState : fastmailEnd) : "")
         + (importing ? "/" + importIndex : "")
 
     readonly property string chooserBody: qsTr("Read Gmail, Outlook, iCloud and all your other mail in one fast inbox.")
     // The day Google ends the own app's sign-in, from Google's answer: "9 December".
     readonly property string testingDate: testingEnds > 0
         ? Qt.formatDate(new Date(testingEnds), "d MMMM").replace(" ", "\u00a0") : ""
-    readonly property string browserBody: browserIssuer === "microsoft"
-        ? qsTr("Sign in to Microsoft, then come back.") : qsTr("Sign in to Google, then come back.")
+    readonly property string browserBody: browserIssuer === "microsoft" ? qsTr("Sign in to Microsoft, then come back.")
+        : browserIssuer === "fastmail" ? qsTr("Sign in to Fastmail, then come back.")
+        : qsTr("Sign in to Google, then come back.")
     // The title and the line under the scene.
     readonly property var words: {
         switch (view) {
         case "welcome": return [firstRun ? qsTr("Add your first account") : qsTr("Add another account"), chooserBody]
         case "waiting": return [qsTr("Continue in your browser"), browserBody]
+        case "browserCheck": return [qsTr("Checking your account"), qsTr("Fastmail signed you in. Hyperbox checks each part before it saves the account.")]
         case "browserError":
+            switch (fastmailEnd) {
+            case "refused": return [qsTr("Fastmail did not accept Hyperbox"),
+                qsTr("Fastmail refused the browser sign-in for this device. Use an app password: it gives the same mail, sending and calendar.")]
+            case "stopped": return [qsTr("Sign-in stopped"),
+                qsTr("The browser sign-in did not finish, so Hyperbox saved nothing. Sign in again when you are ready.")]
+            case "offline": return [qsTr("You are offline"),
+                qsTr("Hyperbox could not reach Fastmail. Connect to the internet, then try again.")]
+            }
             switch (googleState) {
             case "refused":
             case "refusedAdmin": return [qsTr("Google did not let Hyperbox sign in"), qsTr("Nothing was added to Hyperbox.")]
@@ -1910,7 +2013,8 @@ Rectangle {
         case "proton": return [qsTr("Add Proton Mail"), qsTr("Proton encrypts your mail, so mail apps read it through Proton Mail Bridge, an app from Proton on this computer.")]
         case "trust": return [qsTr("Trust the Bridge certificate"), qsTr("Bridge makes its own certificate, so no authority can vouch for it. Hyperbox trusts it for Bridge on this computer only, and stops if it ever changes.")]
         case "limits": return [qsTr("Almost ready"), qsTr("The connection works. One thing to know first.")]
-        case "confirm": return [qsTr("Add this account?"), qsTr("Microsoft signed you in as %1.").arg(microsoftSignedIn ? microsoftSignedIn.address : "")]
+        case "confirm": return [qsTr("Add this account?"), (step === "fastmailConfirm"
+            ? qsTr("Fastmail signed you in as %1.") : qsTr("Microsoft signed you in as %1.")).arg(browserSignedIn ? browserSignedIn.address : "")]
         case "calendar": return [calendarTitle, calendarBody]
         case "syncing": return [qsTr("Getting your mail"), qsTr("Your newest mail comes first.")]
         case "done": return [qsTr("Your inbox is ready"), qsTr("%1 is on this computer.").arg(addedAddress)]
@@ -1955,7 +2059,7 @@ Rectangle {
     // the first mail comes in; then done.
     readonly property string sceneMode: hold !== "" ? hold
         : view === "welcome" ? "idle"
-        : view === "waiting" || view === "looking" || view === "checking" || working
+        : view === "waiting" || view === "browserCheck" || view === "looking" || view === "checking" || working
           || (step === "proton" && bridge === "looking") ? "waiting" : "rest"
     // A tall step (server settings, Proton Mail Bridge) makes the scene compact, so the column fits.
     // It follows the step on show, not the live one: the scene resizes at the swap, with the new
@@ -2015,12 +2119,17 @@ Rectangle {
     // a path that already failed.
     readonly property var shownLinks: {
         const password = { key: "password", label: qsTr("Use an app password") }
+        const fastmail = { key: "fastmailPassword", label: qsTr("Use an app password instead") }
         const own = { key: "ownapp", label: qsTr("Use your own Google app") }
         const signIn = { key: "signin", label: qsTr("Use the Google sign-in") }
         switch (shownView) {
         case "gmail": return ownProject !== "" ? [password] : []
         case "gmailPassword": return googleSignIn ? [] : [own]
+        case "found": return shownFound?.appPassword ? [fastmail] : []
+        case "importSignIn": return importKind === "fastmail" ? [fastmail] : []
         case "browserError":
+            if (fastmailEnd === "refused") return []
+            if (step === "fastmail") return googleError?.state === "duplicate" ? [] : [fastmail]
             if (browserIssuer !== "google") return []
             if (googleState === "refused") return [own]
             return ["denied", "partial", "timedOut", "noClient", "badClient"].includes(googleState) ? [password] : []
@@ -2280,6 +2389,29 @@ Rectangle {
                         { state: "wait", label: qsTr("Settings published by %1").arg(root.domain) }
                     ]
                 }
+                // SetupFastmail checking and done: what one sign-in opened.
+                SetupSteps {
+                    id: signedInSteps
+                    visible: root.shownView === "browserCheck" || (root.shownView === "confirm" && root.browserIssuer === "fastmail")
+                    Layout.fillWidth: true
+                    steps: {
+                        const got = root.browserSignedIn
+                        if (!got) return [
+                            { state: "done", label: qsTr("Signed in as %1").arg(root.checkedAddress) },
+                            { state: "run", label: qsTr("Mail") },
+                            { state: "wait", label: qsTr("Sending") },
+                            { state: "wait", label: qsTr("Calendar") }
+                        ]
+                        const count = got.calendars ?? null
+                        return [
+                            { state: "done", label: qsTr("Mail"), meta: got.mail },
+                            { state: "done", label: qsTr("Sending"), meta: got.sending },
+                            count === null
+                                ? { state: "warn", label: qsTr("Calendar"), detail: qsTr("Hyperbox could not read your calendars. Connect them later on the calendar page.") }
+                                : { state: "done", label: qsTr("Calendar"), meta: count === 1 ? qsTr("1 calendar") : qsTr("%1 calendars").arg(count) }
+                        ]
+                    }
+                }
                 // Connecting and done: each check ends when its server answers (T7).
                 SetupSteps {
                     id: connectSteps
@@ -2344,7 +2476,8 @@ Rectangle {
                 // G2 and G4: how the browser sign-in ended, and the next step.
                 Banner {
                     id: googleBannerItem
-                    visible: root.shownView === "browserError"
+                    // The Fastmail pages say it in their words.
+                    visible: root.shownView === "browserError" && root.fastmailEnd === ""
                     Layout.fillWidth: true
                     tone: root.googleBanner ? root.googleBanner.tone : ""
                     icon: root.googleBanner ? root.googleBanner.icon : "info"
@@ -2832,7 +2965,7 @@ Rectangle {
                         id: primaryButton
                         // A browser sign-in shows it only after an error; a bad client
                         // file has no new try.
-                        visible: root.shownView !== "browserError" || root.googleError?.state !== "badClient"
+                        visible: root.shownView !== "browserError" || root.googleError?.state !== "badClient" || root.step === "fastmail"
                         Layout.fillWidth: true
                         variant: "primary"
                         size: "lg"
@@ -2850,6 +2983,7 @@ Rectangle {
                         Layout.topMargin: -2
                         links: root.shownLinks
                         onPicked: key => key === "password" ? root.useAppPassword()
+                            : key === "fastmailPassword" ? root.useFastmailPassword()
                             : key === "ownapp" ? root.useOwnApp() : root.openGmail(root.gmailFrom)
                     }
                     // The Gmail page: the two other paths.
@@ -2917,7 +3051,7 @@ Rectangle {
                         variant: "ghost"
                         size: "lg"
                         text: root.shownView === "calendar" ? qsTr("Skip the calendar")
-                            : (root.working && root.busy !== "keyring") || (root.inBrowser && !root.googleRefusal) ? qsTr("Cancel") : qsTr("Back")
+                            : (root.working && root.busy !== "keyring") || (root.inBrowser && !root.googleRefusal && root.fastmailEnd === "") ? qsTr("Cancel") : qsTr("Back")
                         enabled: root.busy !== "cancelling" && root.busy !== "saving"
                         onClicked: root.back()
                     }
@@ -3066,30 +3200,6 @@ Rectangle {
                 elide: Text.ElideRight
                 text: index % 2 === 0 ? fact.label : fact.value
             }
-        }
-    }
-
-    // The usage data notice of the first run (docs/adr/0026): a quiet line held at the bottom of
-    // the window, under the column, with no choice; the switch is in Settings › General.
-    RowLayout {
-        objectName: "usageNotice"
-        visible: root.firstRun && root.shownView === "welcome" && !Analytics.blocked
-        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.space6 }
-        width: Math.min(implicitWidth, parent.width - 2 * Theme.space6)
-        spacing: 6
-        Label {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            style: Theme.text.caption
-            color: Theme.fgSubtle
-            wrapMode: Text.WordWrap
-            text: qsTr("Hyperbox sends anonymous usage data, never your mail. You can turn it off in Settings.")
-        }
-        TextLink {
-            objectName: "usageNoticeLink"
-            Layout.alignment: Qt.AlignTop
-            text: qsTr("What Hyperbox sends")
-            onClicked: root.openUrl("https://hyperbox.email/privacy")
         }
     }
 

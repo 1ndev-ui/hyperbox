@@ -19,6 +19,7 @@ use agent_client_protocol::v1::schema::{
     SessionUpdate, SetSessionConfigOptionRequest, StopReason, TextContent, ToolCall,
     ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
+use hyperbox_net::public_host::is_public_page;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Child;
@@ -328,7 +329,7 @@ where
             let bad_utf8 = Arc::clone(&transport.bad_utf8);
             let activity = Arc::clone(&transport.activity);
 
-            let allow_tools = task.workspace.is_some();
+            let web_tools = task.workspace.is_some();
             let client = Client
                 .v1()
                 .name("hyperbox")
@@ -346,7 +347,8 @@ where
                 )
                 .on_receive_request(
                     async move |req: RequestPermissionRequest, responder, _cx| {
-                        responder.respond(permission_response(&req.options, allow_tools))
+                        let allow = web_tools && is_web_call(&req.tool_call.fields).await;
+                        responder.respond(permission_response(&req.options, allow))
                     },
                     agent_client_protocol::on_receive_request!(),
                 );
@@ -616,6 +618,8 @@ fn handle_notification(
             progress(events, Event::Activity);
         }
         SessionUpdate::ToolCall(tc) => {
+            // What the agent said before a tool call tells what it will do, and is not the answer.
+            answer_buf.lock().unwrap().clear();
             progress(events, tool_event(&tc));
         }
         SessionUpdate::ToolCallUpdate(upd) => {
@@ -705,11 +709,26 @@ fn tool_output_text(fields: &ToolCallUpdateFields) -> String {
     }
 }
 
+/// Whether the tool an agent asks for is one a run with a workspace has: a fetch of a public web
+/// page, or a web search. Any other call, and one that cannot be read, is not.
+async fn is_web_call(call: &ToolCallUpdateFields) -> bool {
+    let text = |key: &str| call.raw_input.as_ref()?.get(key)?.as_str();
+    match call.kind {
+        Some(ToolKind::Fetch) => match text("url") {
+            Some(url) => is_public_page(url).await,
+            None => false,
+        },
+        // ACP has no kind for a web search. OpenCode asks with the query and its search service.
+        Some(ToolKind::Other) => text("query").is_some() && text("provider").is_some(),
+        _ => false,
+    }
+}
+
 pub(crate) fn permission_response(
     options: &[PermissionOption],
-    allow_tools: bool,
+    allow: bool,
 ) -> RequestPermissionResponse {
-    let preferred = if allow_tools {
+    let preferred = if allow {
         [
             PermissionOptionKind::AllowOnce,
             PermissionOptionKind::AllowAlways,
@@ -864,7 +883,7 @@ pub(crate) fn classify_acp_error(
 mod tests {
     use super::*;
     use agent_client_protocol::v1::schema::{
-        PermissionOptionId, SessionConfigGroupId, SessionConfigSelectGroup,
+        ContentChunk, PermissionOptionId, SessionConfigGroupId, SessionConfigSelectGroup,
         SessionConfigSelectOption,
     };
     use serde_json::json;
@@ -914,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn permission_policy_follows_workspace() {
+    fn a_permission_reply_picks_an_option_of_its_kind() {
         let opts = vec![
             PermissionOption::new(
                 PermissionOptionId::new("allow_once"),
@@ -946,6 +965,46 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn only_a_public_page_and_a_web_search_are_web_calls() {
+        let call =
+            |kind: ToolKind, input: Value| ToolCallUpdateFields::new().kind(kind).raw_input(input);
+        for web in [
+            call(
+                ToolKind::Fetch,
+                json!({"url": "https://93.184.216.34/logo", "format": "html"}),
+            ),
+            call(
+                ToolKind::Other,
+                json!({"query": "acme logo", "provider": "exa"}),
+            ),
+        ] {
+            assert!(is_web_call(&web).await, "{web:?}");
+        }
+        for refused in [
+            call(ToolKind::Fetch, json!({"url": "http://127.0.0.1:8080/"})),
+            call(
+                ToolKind::Fetch,
+                json!({"url": "http://169.254.169.254/latest"}),
+            ),
+            call(ToolKind::Fetch, json!({"url": "file:///etc/passwd"})),
+            call(ToolKind::Fetch, json!({})),
+            call(ToolKind::Execute, json!({"command": "ls"})),
+            call(
+                ToolKind::Execute,
+                json!({"command": "ls", "url": "https://93.184.216.34/"}),
+            ),
+            call(ToolKind::Read, json!({"path": "/etc/hostname"})),
+            call(ToolKind::Edit, json!({"path": "a.txt"})),
+            call(ToolKind::Search, json!({"pattern": "*", "path": "/"})),
+            call(ToolKind::Other, json!({"query": "acme"})),
+            ToolCallUpdateFields::new().raw_input(json!({"url": "https://93.184.216.34/"})),
+            ToolCallUpdateFields::new(),
+        ] {
+            assert!(!is_web_call(&refused).await, "{refused:?}");
+        }
+    }
+
     #[test]
     fn build_prompt_blocks_separates_instructions_from_user_prompt() {
         let task = sample_task(None);
@@ -962,6 +1021,35 @@ mod tests {
         assert!(first.text.contains(&schema));
         assert!(!first.text.contains("PRIVATE-PROMPT"));
         assert_eq!(second.text, "PRIVATE-PROMPT Lina");
+    }
+
+    #[test]
+    fn the_answer_is_what_follows_the_last_tool_call() {
+        let answer = Arc::new(Mutex::new(String::new()));
+        let model = Arc::new(Mutex::new(None));
+        let (events, _received) = mpsc::channel(8);
+        let say = |text: &str| {
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                TextContent::new(text),
+            )))
+        };
+        for update in [
+            say("I will look up the page."),
+            SessionUpdate::ToolCall(ToolCall::new("call-1", "webfetch")),
+            say(r#"{"text":"#),
+            say(r#""hi"}"#),
+        ] {
+            handle_notification(
+                SessionNotification::new("session", update),
+                &answer,
+                &model,
+                &events,
+            );
+        }
+        assert_eq!(
+            parse_json_answer(&answer.lock().unwrap()),
+            Some(json!({"text": "hi"}))
+        );
     }
 
     #[test]
@@ -1154,7 +1242,7 @@ while IFS= read -r line; do
       ;;
     *'"method":"session/prompt"'*)
       prompt_id="$id"
-      printf '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"t1"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_always","name":"Reject always","kind":"reject_always"}]}}\n'
+      printf '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"t1","kind":"fetch","rawInput":{"url":"https://93.184.216.34/"}},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_always","name":"Reject always","kind":"reject_always"}]}}\n'
       ;;
     *'"id":99'*)
       printf '%s\n' "$line" > "$FAKE_LOG/perm_reply"
@@ -1188,7 +1276,7 @@ done
         let reply_no_ws = std::fs::read_to_string(log.join("perm_reply")).unwrap();
         assert!(reply_no_ws.contains("reject_always"), "{reply_no_ws}");
 
-        // With workspace -> must allow.
+        // With workspace -> must allow a fetch of a public page.
         let mut t2 = sample_task(Some(ws));
         t2.model = None;
         let answer2 = run(AiBackend::ClaudeCode, env, t2, |_t, prep| {

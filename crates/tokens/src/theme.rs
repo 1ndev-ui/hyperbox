@@ -11,12 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::Error;
-use crate::audit::{CODE, GROUNDS, Palette, RULES, SEND_EDGES, SEND_TINT, ThemeColors, audit};
+use crate::audit::{
+    CODE, CODE_FILLS, GROUNDS, Palette, RULES, SEND_EDGES, SEND_TINT, ThemeColors, audit,
+};
 use crate::color::{Oklch, parse_hex};
 use crate::color::{contrast, over};
 use crate::model::Tokens;
 use crate::qml;
-use crate::system::{DesktopColors, Scheme, build, copy_sources, lift, repair, thin};
+use crate::system::{
+    DesktopColors, Scheme, build, copy_sources, lift, repair, thin_code_fill, thin_tint,
+};
 
 /// The largest theme file Hyperbox reads.
 pub const MAX_FILE_BYTES: usize = 64 * 1024;
@@ -250,7 +254,7 @@ pub struct Made {
 }
 
 /// The ground lightness a neutral may keep, by version: outside it the designed steps stay.
-fn ground_range(scheme: Scheme) -> (f64, f64) {
+pub(crate) fn ground_range(scheme: Scheme) -> (f64, f64) {
     match scheme {
         Scheme::Dark => (0.14, 0.40),
         Scheme::Light => (0.90, 1.0),
@@ -333,7 +337,7 @@ pub fn make(tokens: &Tokens, scheme: Scheme, seed: &Seed) -> Result<Made, Error>
 /// The edits of `seed` with every edit that breaks a contrast rule moved, the least that passes.
 /// Edits that pass and every other token stay as they are. A color moves its lightness. A send
 /// edge gets less translucent, as the engine makes the edges the person did not set
-/// (`system::copy_sources`), and the failed banner's tint more translucent. An edge that does not
+/// (`system::copy_sources`), and the failed banner's tint and a code's label more translucent. An edge that does not
 /// show even when opaque is dropped: it shows its source again. Fix does not move a card: the send
 /// rules ask of the send colors only what an edited card allows ([`Palette::edge_fails`],
 /// [`Palette::tint_fails`]).
@@ -362,9 +366,16 @@ pub fn fix(tokens: &Tokens, scheme: Scheme, seed: &Seed) -> Result<Seed, Error> 
         }
     }
     if seed.tokens.contains_key(SEND_TINT) {
-        thin(&mut made.colors)?;
+        thin_tint(&mut made.colors)?;
         out.tokens
             .insert(SEND_TINT.to_string(), made.colors[SEND_TINT].clone());
+    }
+    for (fill, grounds) in CODE_FILLS {
+        if seed.tokens.contains_key(fill) {
+            thin_code_fill(&mut made.colors, fill, grounds)?;
+            out.tokens
+                .insert(fill.to_string(), made.colors[fill].clone());
+        }
     }
     Ok(out)
 }
@@ -770,16 +781,23 @@ mod tests {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
-    const SEND: [&str; 3] = [SEND_EDGES[0].0, SEND_EDGES[1].0, SEND_TINT];
+    const COPIES: [&str; 6] = [
+        SEND_EDGES[0].0,
+        SEND_EDGES[1].0,
+        SEND_TINT,
+        CODE_FILLS[0].0,
+        CODE_FILLS[1].0,
+        CODE_FILLS[2].0,
+    ];
 
-    fn assert_send_alphas_in_range(colors: &ThemeColors, what: &str) {
-        for (token, value) in SEND.iter().filter_map(|t| colors.get_key_value(*t)) {
+    fn assert_copy_alphas_in_range(colors: &ThemeColors, what: &str) {
+        for (token, value) in COPIES.iter().filter_map(|t| colors.get_key_value(*t)) {
             let alpha = Oklch::parse(value).unwrap().alpha;
             assert!((0.0..=1.0).contains(&alpha), "{what}: {token} is {value}");
         }
     }
 
-    /// A theme file can hold any number. Make and Fix end at once on each, keep every send
+    /// A theme file can hold any number. Make and Fix end at once on each, keep every copied
     /// color's alpha in 0..=1, and Fix still repairs the send colors. A set text color with a
     /// chroma far past sRGB ends too, and Fix repairs it.
     #[test]
@@ -797,7 +815,7 @@ mod tests {
             // Each send color as designed, at `alpha`.
             let version = |scheme: Scheme| {
                 let designed = t.colors(scheme.base_id()).unwrap();
-                let set: Map<String, Value> = SEND
+                let set: Map<String, Value> = COPIES
                     .iter()
                     .map(|token| {
                         let c = Palette(&designed).get(token).unwrap();
@@ -813,13 +831,13 @@ mod tests {
             let ignored = if alpha.parse::<f64>().unwrap().is_finite() {
                 0
             } else {
-                2 * SEND.len()
+                2 * COPIES.len()
             };
             assert_eq!(notes.unknown_tokens, ignored, "alpha {alpha}");
             for scheme in Scheme::ALL {
                 let what = format!("{scheme:?} at alpha {alpha}");
                 let seed = theme.seed(scheme);
-                assert_send_alphas_in_range(&seed.tokens, &format!("{what}, read"));
+                assert_copy_alphas_in_range(&seed.tokens, &format!("{what}, read"));
                 let (made, fixed, after) = ends(move || {
                     let t = tokens();
                     let fixed = fix(&t, scheme, &seed).unwrap();
@@ -827,8 +845,8 @@ mod tests {
                     let after = make(&t, scheme, &fixed).unwrap();
                     (made, fixed, after)
                 });
-                assert_send_alphas_in_range(&made.colors, &format!("{what}, made"));
-                assert_send_alphas_in_range(&fixed.tokens, &format!("{what}, fixed"));
+                assert_copy_alphas_in_range(&made.colors, &format!("{what}, made"));
+                assert_copy_alphas_in_range(&fixed.tokens, &format!("{what}, fixed"));
                 assert!(after.fails.is_empty(), "{what}, fixed: {:?}", after.fails);
             }
         }
@@ -861,12 +879,14 @@ mod tests {
         let fixed = |scheme: Scheme, alpha: &str| {
             let value = format!("oklch(0.6653 0.1809 280.0 / {alpha})");
             let seed = Seed {
-                tokens: SEND.map(|token| (token.to_string(), value.clone())).into(),
+                tokens: COPIES
+                    .map(|token| (token.to_string(), value.clone()))
+                    .into(),
                 ..Seed::default()
             };
             let fixed = ends(move || fix(&tokens(), scheme, &seed).unwrap());
             let what = format!("{scheme:?} at alpha {alpha}");
-            assert_send_alphas_in_range(&fixed.tokens, &what);
+            assert_copy_alphas_in_range(&fixed.tokens, &what);
             fixed
                 .tokens
                 .iter()

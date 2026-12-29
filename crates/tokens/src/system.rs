@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::audit::{
-    self, CODE, DOT_SEPARATION, DOTS, PICKED, Palette, RULES, SEND_EDGES, SEND_TINT, STATE_STEPS,
-    STATUS, STATUS_PAIR_SEPARATION, STATUS_SEPARATION, ThemeColors,
+    self, CODE, CODE_FILLS, DOT_SEPARATION, DOTS, PICKED, Palette, RULES, SEND_EDGES, SEND_TINT,
+    STATE_STEPS, STATUS, STATUS_PAIR_SEPARATION, STATUS_SEPARATION, ThemeColors,
 };
 use crate::color::{Oklch, Vision, contrast, delta_e, over};
 use crate::model::Tokens;
@@ -128,14 +128,18 @@ const ACCENT: [&str; 7] = [
 const CODE_CHROMA: (f64, f64) = (0.7, 1.35);
 
 /// Tokens that are another token at an alpha of their own: the send edges, seal and halo show the
-/// accent, and the failed edge and the failed banner's tint show danger.
-const COPIES: [(&str, &str); 6] = [
+/// accent, the failed edge and the failed banner's tint show danger, and the label of a sign-in
+/// code shows the text color.
+const COPIES: [(&str, &str); 9] = [
     ("send-edge-base", "accent-solid"),
     SEND_EDGES[0],
     SEND_EDGES[1],
     ("send-seal", "accent-solid"),
     ("send-halo", "accent-solid"),
     (SEND_TINT, "danger"),
+    (CODE_FILLS[0].0, "fg"),
+    (CODE_FILLS[1].0, "fg"),
+    (CODE_FILLS[2].0, "fg"),
 ];
 
 /// Shadow colors are copies of these tokens (with their own alpha); they follow them.
@@ -293,9 +297,9 @@ pub(crate) fn build(
 /// of the tokens). Then each send edge meets its rule on every card and on the pill, and the failed
 /// banner's tint on every card, each with the least change of alpha: an edge gets less translucent
 /// where it would show below 3:1 (a weak accent, an edited ground), and the tint more translucent
-/// where it would take the banner's text below AAA (an edited text, card or danger). A copy never
-/// fails a send rule, so a palette with no send color set has the audit it has without the send
-/// colors. The tokens in `edited` stay as the person set them.
+/// where it would take the banner's text below AAA (an edited text, card or danger). The label of a
+/// sign-in code gets more translucent in the same way, on the row states it shows on. A copy never
+/// fails its rule, so a palette with no copy set has the audit it has without the copies. The tokens in `edited` stay as the person set them.
 pub(crate) fn copy_sources(
     colors: &mut ThemeColors,
     designed: &ThemeColors,
@@ -316,7 +320,12 @@ pub(crate) fn copy_sources(
         lift(colors, edge, source)?;
     }
     if !edited.contains_key(SEND_TINT) {
-        thin(colors)?;
+        thin_tint(colors)?;
+    }
+    for (fill, grounds) in CODE_FILLS {
+        if !edited.contains_key(fill) {
+            thin_code_fill(colors, fill, grounds)?;
+        }
     }
     Ok(())
 }
@@ -331,9 +340,21 @@ pub(crate) fn lift(colors: &mut ThemeColors, edge: &str, source: &str) -> Result
 
 /// Makes the failed banner's tint more translucent, in steps of 0.01, the least that meets its
 /// rule on every card ([`Palette::tint_fails`]).
-pub(crate) fn thin(colors: &mut ThemeColors) -> Result<(), Error> {
+pub(crate) fn thin_tint(colors: &mut ThemeColors) -> Result<(), Error> {
     step_alpha(colors, SEND_TINT, -0.01, |colors| {
         Ok(Palette(colors).tint_fails()?.is_empty())
+    })
+}
+
+/// Makes the code label's `fill` more translucent, in steps of 0.01, the least that meets its rule
+/// on every row state of `grounds` ([`Palette::code_fill_fails`]).
+pub(crate) fn thin_code_fill(
+    colors: &mut ThemeColors,
+    fill: &str,
+    grounds: &[&str],
+) -> Result<(), Error> {
+    step_alpha(colors, fill, -0.01, |colors| {
+        Ok(Palette(colors).code_fill_fails(fill, grounds)?.is_empty())
     })
 }
 
@@ -879,14 +900,17 @@ mod tests {
         assert!(audit::audit(&theme.colors).unwrap().is_empty());
     }
 
-    /// Every palette the engine makes shows each send color as a copy of its source, never more
-    /// translucent than designed, with its send edges at 3:1 on every card and on the pill, and
+    /// Every palette the engine makes shows each copy as a copy of its source, with the text of a
+    /// sign-in code at AAA on its label on every row state and the label still there to see. No
+    /// send color is more translucent than designed, with its send edges at 3:1 on every card and on the pill, and
     /// the failed banner's text at AAA on every card: the designed themes as they are, the
     /// engine's palettes with a less translucent edge where the accent needs it, and a palette
     /// with an edited accent. The audit asks less only on a ground that a theme sets; the engine's
     /// own grounds meet the full rule.
     #[test]
-    fn send_edges_pass_the_audit() {
+    fn copies_pass_the_audit() {
+        /// The least opacity at which a code's label still reads as one.
+        const LABEL_SEEN: f64 = 0.06;
         use crate::audit::{AAA, CARDS, EDGE_GROUNDS, NON_TEXT, TINT_TEXT};
         use crate::stock;
         use crate::theme::{Seed, make};
@@ -905,6 +929,12 @@ mod tests {
                     s.with_alpha(1.0).to_string(),
                     "{what}: {copy} shows {source}"
                 );
+                if let Some((fill, grounds)) = CODE_FILLS.iter().find(|(fill, _)| *fill == copy) {
+                    assert!(c.alpha >= LABEL_SEEN, "{what}: {copy} at {}", c.alpha);
+                    let text = p.worst_on(&["fg"], fill, grounds).unwrap();
+                    assert!(text >= AAA, "{what}: the code on {fill} at {text:.2}");
+                    continue;
+                }
                 assert!(c.alpha >= alpha, "{what}: {copy} below its alpha {alpha}");
                 lifted += usize::from(c.alpha > alpha);
             }
@@ -955,14 +985,14 @@ mod tests {
         assert_eq!(made.colors["send-seal"], "oklch(0.6500 0.1500 150.0 / 0.6)");
     }
 
-    /// The send colors change no theme's audit. A theme file can set every color that the send
-    /// rules read (the cards, the pill's ground, the banner's text, the sources), also the island
+    /// The copies change no theme's audit. A theme file can set every color that their rules read
+    /// (the cards, the pill's ground, the banner's text, the rows, the sources), also the island
     /// cards, which no other rule reads and the editor does not show. For each such edit, alone
-    /// across its whole range and several together, the copies meet every send rule, each the
+    /// across its whole range and several together, the copies meet every rule of theirs, each the
     /// least change of alpha away from its designed alpha, and every other color is as the edits
     /// made it.
     #[test]
-    fn a_copy_never_fails_a_send_rule() {
+    fn a_copy_never_fails_its_rule() {
         use crate::audit::{EDGE_GROUNDS, TINT_TEXT};
         use crate::theme::{Seed, derive, make};
 
@@ -982,6 +1012,7 @@ mod tests {
             .into_iter()
             .chain(TINT_TEXT)
             .chain(SEND_EDGES.map(|(_, source)| source))
+            .chain(CODE_FILLS[0].1.iter().copied())
             .collect();
         let mut edits: Vec<BTreeMap<String, String>> = Vec::new();
         for token in &read {
@@ -1053,6 +1084,15 @@ mod tests {
                     let stronger = back(SEND_TINT, 0.01);
                     let fails = Palette(&stronger).tint_fails().unwrap();
                     assert_ne!(fails, none, "{what}: the tint at {alpha} is not the least");
+                }
+                for (fill, grounds) in CODE_FILLS {
+                    assert_eq!(p.code_fill_fails(fill, grounds).unwrap(), none, "{what}");
+                    let alpha = p.get(fill).unwrap().alpha;
+                    if alpha < Palette(&designed).get(fill).unwrap().alpha {
+                        let stronger = back(fill, 0.01);
+                        let fails = Palette(&stronger).code_fill_fails(fill, grounds).unwrap();
+                        assert_ne!(fails, none, "{what}: {fill} at {alpha} is not the least");
+                    }
                 }
             }
         }

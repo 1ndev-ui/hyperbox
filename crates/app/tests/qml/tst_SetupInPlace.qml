@@ -98,6 +98,8 @@ Item {
                   type("lina@fastmail.com")
                   key(Qt.Key_Return)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => first.settled && first.result === "fastmail" && first.view === "found",
+              then: () => click(first.fastmailPasswordButton) },
             { what: "Fastmail found: the password", until: () => first.settled && first.view === "password" && first.passwordField.input.activeFocus,
               then: () => {
                   check(test.same(first) && first.sceneTitle.text === "Sign in to Fastmail", "the same scene, Sign in to Fastmail")
@@ -116,6 +118,8 @@ Item {
                   check(first.address === "lina@fastmail.com" && first.found === null, "the address stays, what was found goes")
                   key(Qt.Key_Return)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => first.settled && first.result === "fastmail" && first.view === "found",
+              then: () => click(first.fastmailPasswordButton) },
             { what: "the password again", until: () => first.settled && first.view === "password" && first.passwordField.input.activeFocus,
               then: () => {
                   type("wrong-password")

@@ -9,6 +9,7 @@ mod qt;
 pub mod redact;
 mod stacks;
 
+pub use hang::hanging;
 pub use stacks::{native_stack, run_started};
 
 use std::ffi::{CStr, c_char};

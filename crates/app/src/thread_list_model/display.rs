@@ -320,6 +320,7 @@ pub(super) fn virtual_row(
         snippet: &'a str,
         automated: bool,
         files: bool,
+        sent: bool,
     }
     let mut items: Vec<Item> = Vec::new();
     for m in messages {
@@ -337,6 +338,7 @@ pub(super) fn virtual_row(
                 },
                 automated: m.automated,
                 files: s.files || m.has_attachments,
+                sent: true,
             },
             None => Item {
                 order: (m.date, false, m.id.0),
@@ -344,6 +346,7 @@ pub(super) fn virtual_row(
                 snippet: &m.snippet,
                 automated: m.automated,
                 files: m.has_attachments,
+                sent: false,
             },
         };
         items.push(item);
@@ -367,6 +370,7 @@ pub(super) fn virtual_row(
             },
             automated: false,
             files: s.files,
+            sent: true,
         });
     }
     items.sort_by_key(|item| item.order);
@@ -389,6 +393,7 @@ pub(super) fn virtual_row(
         senders,
         automated: items.iter().all(|i| i.automated),
         has_attachments: items.iter().any(|i| i.files),
+        code: row.code.clone().filter(|_| !newest.sent),
         ..row.clone()
     }
 }
@@ -480,12 +485,14 @@ mod tests {
                 starred: false,
                 automated: false,
                 has_attachments: false,
+                code: None,
             },
             from: sender.into(),
             sender_email: format!("{}@example.com", sender.to_lowercase()),
             tone: 1,
             group: String::new(),
             no_reply: false,
+            code: String::new(),
         }
     }
 

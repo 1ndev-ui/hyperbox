@@ -1,0 +1,77 @@
+# Updates a real Hyperbox to a build before the build is published (packaging/update_check.py says
+# what it tests). release.yml publishes nothing when this fails: an app that cannot update stays
+# broken, because no later release can reach it.
+#
+# It installs Hyperbox and replaces it, so it runs on GitHub's own runners, never on agent-env. The
+# Mac mini is a test computer, so the arm64 Mac part runs there (docs/release.md): GitHub's Macs
+# often keep a release waiting. Actions → Update check → Run workflow tests a version that is
+# already published, for example after a change of the check.
+name: Update check
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      draft:
+        description: "true: the files are in the draft release; else they are artifacts of this run"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A published version (for example 0.1.86 or the last nightly, 0.1.87-nightly.2)
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { channel: linux-x86_64, runner: ubuntu-24.04 }
+          - { channel: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { channel: macos-arm64, runner: "${{ vars.RUNNER_MACOS_ARM64 || 'macos-15' }}" }
+          - { channel: macos-x86_64, runner: macos-15-intel }
+          - { channel: windows-x86_64, runner: windows-2025 }
+          - { channel: windows-arm64, runner: windows-11-arm }
+    name: update (${{ matrix.channel }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    # Only a token that can write sees a draft release.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      # The check of the workflow's own commit: a correction of the check also tests an older build.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: inputs.draft == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.channel }}
+          path: files
+      - name: The files of the release
+        if: inputs.draft != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$VERSION" in *-nightly.*) tag=nightly ;; *) tag=v$VERSION ;; esac
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir files \
+            --pattern "releases.$CHANNEL.json" --pattern "Hyperbox-$VERSION-$CHANNEL-*.nupkg"
+      - name: Update
+        run: |
+          set -- files --version "$VERSION" --channel "$CHANNEL"
+          if [ "$RUNNER_OS" = Linux ]; then
+            docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 packaging/appimage/update-check.sh "$@"
+          else
+            python3 packaging/update_check.py "$@" --throwaway
+          fi

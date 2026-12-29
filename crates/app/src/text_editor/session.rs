@@ -352,14 +352,25 @@ mod tests {
     #[test]
     fn an_editor_that_hands_off_still_reports_saves_until_stop() {
         let dir = Dir::new();
-        // Ends at once; a "running instance" saves later.
+        // Ends at once; a "running instance" saves later, in one step.
         let ed = dir.program(
             "ed",
-            r#"(sleep 0.6; printf 'from the window' > "$1") >/dev/null 2>&1 &"#,
+            r#"(sleep 0.6; printf 'from the window' > "$1.new"; mv "$1.new" "$1") >/dev/null 2>&1 &"#,
         );
-        let got = events(&dir, gui(ed), "x", |stop| {
-            std::thread::sleep(Duration::from_millis(1500));
-            stop.stop();
+        // The save stops the session, however late it comes on a busy machine. The limit is for a
+        // save that never comes.
+        let stop = Stop::default();
+        let limit = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(30));
+            limit.stop();
+        });
+        let mut got = Vec::new();
+        run(&gui(ed), &dir.0, "x", &stop, |event| {
+            if matches!(event, Event::Saved(_)) {
+                stop.stop();
+            }
+            got.push(event);
         });
         assert_eq!(
             got,

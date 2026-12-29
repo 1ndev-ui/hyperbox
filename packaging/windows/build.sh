@@ -14,7 +14,7 @@
 # its prefix, default ~/qt-win for x86_64 and ~/qt-win-arm64 for arm64) and vpk (dotnet tool install -g vpk --version 1.3.39-g8d2844f).
 # Signing: with WINDOWS_SIGN_PFX (a code signing certificate and key, PKCS #12) and
 # WINDOWS_SIGN_PASSWORD_FILE, vpk signs every file through packaging/windows/sign.sh
-# (osslsigncode). Without them the release is unsigned, and SmartScreen warns before the first
+# (osslsigncode), which leaves the signed DLLs of Qt and Microsoft as they are. Without them the release is unsigned, and SmartScreen warns before the first
 # start. A self-signed certificate signs too, but only a PC that trusts it sees a publisher.
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
@@ -57,20 +57,19 @@ mkdir -p "$out"
 # --aumid is the app ID that the app gives its process (crates/app/src/platform/windows.rs).
 # Without it, vpk writes velopack.Hyperbox to the shortcuts, also to a taskbar pin at each
 # update, and the taskbar shows the running app as a second icon beside its pin.
-if [ -n "${PREVIOUS_RELEASES:-}" ]; then
-  vpk "[win]" download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" \
-    --outputDir "$out" || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
-fi
+packaging/previous-package.sh "$version" "$channel" "$out" "[win]"
 sign_args=()
 if [ -n "${WINDOWS_SIGN_PFX:-}" ]; then
   export WINDOWS_SIGN_PFX WINDOWS_SIGN_PASSWORD_FILE
   sign_args+=(--signTemplate "$PWD/packaging/windows/sign.sh {{file}}")
 fi
+# The feed tells the app which data this version reads (crates/app/src/updater/choice.rs).
+printf '<!-- data: %s -->\n' "$(cat packaging/data-format)" > "$work/notes.md"
 vpk "[win]" pack --yes --packId Hyperbox --packTitle Hyperbox --packAuthors Hyperbox \
   --packVersion "$version" --channel "$channel" --packDir "$work/Hyperbox" \
   --mainExe hyperbox.exe --icon crates/desktop/data/icons/windows/hyperbox.ico \
   --runtime "$runtime" --shortcuts Desktop,StartMenuRoot --aumid email.hyperbox.Hyperbox \
-  --outputDir "$out" \
+  --releaseNotes "$work/notes.md" --outputDir "$out" \
   ${sign_args[@]+"${sign_args[@]}"}
 # Every file people download names its version (owner, 2026-12-05).
 mv -f "$out/Hyperbox-$channel-Setup.exe" "$out/Hyperbox-$version-$channel-Setup.exe"

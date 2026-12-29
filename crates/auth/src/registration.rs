@@ -117,16 +117,14 @@ async fn register(profile: &'static OAuthProfile, endpoint: &Url) -> Result<Stri
             .bytes()
             .await
             .map_err(|e| error::from_reqwest(name, e))?;
+        error::log_refusal(profile, "the registration", status, &body);
         // `invalid_client_metadata` or `invalid_redirect_uri`: a new sign-in sends the same.
         return Err(match error::from_status(name, status, &headers, &body) {
             Error::Auth(m) => Error::Rejected(m),
             e => e,
         });
     }
-    let registered: Registered = response
-        .json()
-        .await
-        .map_err(|e| error::from_reqwest(name, e))?;
+    let registered: Registered = error::read_json(name, response).await?;
     if registered.client_id.trim().is_empty() {
         return Err(Error::Server {
             message: format!("{name} gave no client id"),

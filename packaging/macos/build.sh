@@ -84,13 +84,13 @@ fi
 # package, a delta from the last release when that release's full package is in the folder, and
 # the feed releases.macos-<arch>.json. The pack ID and the channels name the packages and the
 # updater's folders: never change them.
-if [ -n "${PREVIOUS_RELEASES:-}" ]; then
-  vpk download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" --outputDir "$out" \
-    || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
-fi
+packaging/previous-package.sh "$version" "$channel" "$out"
+# The feed tells the app which data this version reads (crates/app/src/updater/choice.rs).
+printf '<!-- data: %s -->\n' "$(cat packaging/data-format)" > "$work/notes.md"
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
   --channel "$channel" --packDir "$app" --mainExe hyperbox \
-  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst --outputDir "$out" \
+  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst \
+  --releaseNotes "$work/notes.md" --outputDir "$out" \
   ${sign_args[@]+"${sign_args[@]}"}
 
 # The finished app (with the updater) comes out of the portable zip; the DMG holds it.

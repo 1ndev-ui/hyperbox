@@ -67,6 +67,8 @@ Item {
                   type("lina@fastmail.com")
                   click(flow.primaryButton)
               } },
+            { what: "Fastmail signs in in the browser; the link takes an app password", until: () => flow.settled && flow.result === "fastmail" && flow.view === "found",
+              then: () => click(flow.fastmailPasswordButton) },
             { what: "Fastmail found", until: () => flow.settled && flow.result === "provider" && flow.passwordField.input.activeFocus,
               then: () => {
                   type("mail-app-password")

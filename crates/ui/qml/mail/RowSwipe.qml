@@ -92,6 +92,30 @@ Item {
         row.background.x = backgroundX + x
         row.contentItem.x = contentX + x
     }
+    // When its size changes, the row lays out its background and its content again, in their own
+    // place. So both go home first, and aside again after.
+    property Item resized: null
+    function sizeChanged() {
+        if (!resized) {
+            resized = row
+            row.background.x = backgroundX
+            row.contentItem.x = contentX
+        }
+        Qt.callLater(goAside)
+    }
+    function goAside() {
+        const same = row !== null && resized === row
+        resized = null
+        if (!same) return
+        backgroundX = row.background.x
+        contentX = row.contentItem.x
+        place(offset)
+    }
+    Connections {
+        target: swipe.row
+        function onWidthChanged() { swipe.sizeChanged() }
+        function onHeightChanged() { swipe.sizeChanged() }
+    }
     function begin(dx) {
         const next = rowAt(view.Gestures.startPosition)
         if (!next) return

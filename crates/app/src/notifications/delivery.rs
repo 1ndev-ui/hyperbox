@@ -1,12 +1,18 @@
 //! One native alert per account for the mail its "Notify me about" choice covers. Keep only
 //! the message identities in the current alert, so a sync can withdraw read or archived mail
-//! without loading bodies. Calendar reminders: one per event occurrence (`reminders`).
+//! without loading bodies. A mail with a sign-in code has an alert of its own that shows the code.
+//! Calendar reminders: one per event occurrence (`reminders`).
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::original_message::qobject::{
+    hyperbox_app_copy_text as copy_text, hyperbox_app_owns_clipboard as owns_clipboard,
+};
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QString;
-use hyperbox_core::contract::model::{AccountId, MessageId, Timestamp};
+use hyperbox_core::contract::model::{
+    AccountId, CODE_LIFETIME_MS, MessageId, ThreadId, ThreadRow, Timestamp,
+};
 use hyperbox_core::contract::store::NoticeMessage;
 use hyperbox_desktop::notifications::{
     self as desktop, Category, NoticeEvent, NoticeId, Notifier, debug,
@@ -34,6 +40,8 @@ fn mail_blocked(prefs: &Preferences, account: AccountId) -> Option<&'static str>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Mail(AccountId),
+    /// The newest sign-in code of one sender, by a hash of the sender's address.
+    Code(AccountId, u64),
     /// "Remind me if no reply" fired for this thread.
     NoReply(AccountId, i64),
     SignIn(AccountId),
@@ -74,11 +82,15 @@ impl Key {
     }
 }
 
-fn booking_key(id: &str) -> u64 {
+fn hash(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    hasher.finish().max(1)
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn booking_key(id: &str) -> u64 {
+    hash(id).max(1)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +125,8 @@ enum Notifies {
 }
 
 const JOIN: &str = "join";
+/// The button of a sign-in code.
+const COPY: &str = "copy";
 /// The app update's button: "Update now" or "Restart to update".
 const UPDATE: &str = "update";
 const ANSWERS: [(&str, &str); 3] = [
@@ -120,6 +134,25 @@ const ANSWERS: [(&str, &str); 3] = [
     ("tentative", "Maybe"),
     ("declined", "No"),
 ];
+
+/// How long the compositor has to refuse a copy.
+const COPY_ANSWER: Duration = Duration::from_millis(300);
+
+/// Puts the code on the clipboard. The notification has the focus then, not Hyperbox, and GNOME
+/// refuses such a copy a moment later without an error: the copy goes another way then.
+fn copy_code(qt: &CxxQtThread<DesktopNotifications>, code: String) {
+    let text = QString::from(code.as_str());
+    let _ = qt.queue(move |_| copy_text(&text));
+    let qt = qt.clone();
+    service().spawn(async move {
+        tokio::time::sleep(COPY_ANSWER).await;
+        let _ = qt.queue(move |_| {
+            if !owns_clipboard() {
+                crate::platform::current().copy_refused(&code);
+            }
+        });
+    });
+}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -204,12 +237,87 @@ fn mail_notice(
     })
 }
 
+/// The code on show in a notification, and the mail it came in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SentCode {
+    message: MessageId,
+    code: String,
+    /// When the code is too old to type.
+    until_ms: i64,
+}
+
+/// The newest code of each sender in `rows` that can still be typed, and every Message of `rows`
+/// that has a code. `threads` are the Threads of `rows`: a Thread's code is its newest Message's.
+fn code_notices(
+    rows: &[NoticeMessage],
+    threads: &[ThreadRow],
+    account: Option<&str>,
+    now_ms: i64,
+) -> (Vec<(u64, Notice, SentCode)>, HashSet<MessageId>) {
+    let codes: HashMap<ThreadId, (&str, Timestamp)> = threads
+        .iter()
+        .filter_map(|t| Some((t.id, (t.code.as_deref()?, t.date))))
+        .collect();
+    let mut found: Vec<(&NoticeMessage, &str)> = rows
+        .iter()
+        .filter_map(|r| {
+            let &(code, date) = codes.get(&r.thread)?;
+            (date == r.date).then_some((r, code))
+        })
+        .collect();
+    let held = found.iter().map(|(r, _)| r.id).collect();
+    found.sort_unstable_by_key(|(r, _)| std::cmp::Reverse((r.date, r.id)));
+    let mut senders = HashSet::new();
+    let notices = found
+        .into_iter()
+        .filter_map(|(row, code)| {
+            let from = hash(&row.from.email.to_lowercase());
+            let until_ms = row
+                .date
+                .saturating_mul(1000)
+                .saturating_add(CODE_LIFETIME_MS);
+            if !senders.insert(from) || until_ms <= now_ms {
+                return None;
+            }
+            let mut title = format!("{code} · {}", sender(row));
+            if let Some(name) = account {
+                title.push_str(" · ");
+                title.push_str(&line(name));
+            }
+            // The title has the code already.
+            let body = if row.subject.contains(code) {
+                "Your sign-in code".into()
+            } else {
+                text_or(&row.subject, "Your sign-in code")
+            };
+            let notice = Notice {
+                title,
+                body,
+                thread: Some(row.thread.0),
+                event: None,
+            };
+            let sent = SentCode {
+                message: row.id,
+                code: code.into(),
+                until_ms,
+            };
+            Some((from, notice, sent))
+        })
+        .collect();
+    (notices, held)
+}
+
 /// Above the [`Notifier`]: which mail gets a notification, one per account, kept current.
 /// The same on every OS; only the notifier is per OS (docs/adr/0010).
 struct Delivery<N> {
     desktop: Option<N>,
     shown: HashMap<Key, (NoticeId, Notice)>,
     arrivals: HashMap<AccountId, Arrivals>,
+    /// New mail that shows its code, or whose code can still come: an IMAP body comes after its
+    /// mail. Each until this time (ms), whatever "Mail from people" says of it.
+    code_mail: HashMap<AccountId, BTreeMap<MessageId, i64>>,
+    /// What each [`Key::Code`] in `shown` shows.
+    codes: HashMap<Key, SentCode>,
     sign_in: std::collections::HashSet<AccountId>,
     /// Answers sent from a notification, by request: the event, its title and day, for C9.
     answers: HashMap<String, (i64, String, String)>,
@@ -227,6 +335,8 @@ impl<N: Notifier> Delivery<N> {
             desktop,
             shown: HashMap::new(),
             arrivals: HashMap::new(),
+            code_mail: HashMap::new(),
+            codes: HashMap::new(),
             sign_in: Default::default(),
             answers: HashMap::new(),
             synced: false,
@@ -280,7 +390,7 @@ impl<N: Notifier> Delivery<N> {
             return true;
         }
         let category = match key {
-            Key::Mail(_) => Category::MailArrived,
+            Key::Mail(_) | Key::Code(..) => Category::MailArrived,
             _ if key.calendar() => Category::Calendar,
             _ => Category::Mail,
         };
@@ -298,6 +408,7 @@ impl<N: Notifier> Delivery<N> {
                 }
                 None => &[],
             },
+            None if matches!(key, Key::Code(..)) => &[(COPY, "Copy code")],
             _ => &[],
         };
         let text = desktop::Notice {
@@ -327,12 +438,134 @@ impl<N: Notifier> Delivery<N> {
         if let Key::Mail(account) = key {
             self.arrivals.remove(&account);
         }
+        self.forget_code(key);
         if let Some((id, _)) = self.shown.remove(&key)
             && let Some(bus) = &mut self.desktop
         {
             debug(|| format!("{key:?}: closed id {}", id.number()));
             if let Err(e) = bus.close(&id).await {
                 log::warn!("closing a desktop notification failed: {e}");
+            }
+        }
+    }
+
+    /// The code that `key` showed: its mail does not notify again.
+    fn forget_code(&mut self, key: Key) -> Option<String> {
+        let sent = self.codes.remove(&key)?;
+        if let Key::Code(account, _) = key
+            && let Some(mail) = self.code_mail.get_mut(&account)
+        {
+            mail.remove(&sent.message);
+        }
+        Some(sent.code)
+    }
+
+    /// Withdraws the account's codes that `keep` does not name.
+    async fn withdraw_codes(&mut self, account: AccountId, keep: &HashSet<Key>) {
+        let gone: Vec<Key> = self
+            .shown
+            .keys()
+            .filter(|k| matches!(k, Key::Code(a, _) if *a == account) && !keep.contains(k))
+            .copied()
+            .collect();
+        for key in gone {
+            self.withdraw(key).await;
+        }
+    }
+
+    /// Withdraws the codes that are too old to type.
+    async fn expire_codes(&mut self, now_ms: i64) {
+        let old: Vec<Key> = self
+            .codes
+            .iter()
+            .filter(|(_, sent)| sent.until_ms <= now_ms)
+            .map(|(k, _)| *k)
+            .collect();
+        for key in old {
+            self.withdraw(key).await;
+        }
+    }
+
+    /// Shows the codes of the account's new mail, before `refresh` names the rest of it.
+    async fn refresh_codes(&mut self, account: AccountId, prefs: &Preferences) {
+        let now = now_ms();
+        let owner = service().account(account);
+        if !prefs.codes || owner.is_none() || mail_blocked(prefs, account).is_some() {
+            self.code_mail.remove(&account);
+            self.withdraw_codes(account, &HashSet::new()).await;
+            return;
+        }
+        let Some(mail) = self.code_mail.get_mut(&account) else {
+            return;
+        };
+        mail.retain(|_, until| *until > now);
+        if mail.is_empty() {
+            self.code_mail.remove(&account);
+            self.withdraw_codes(account, &HashSet::new()).await;
+            return;
+        }
+        let ids: Vec<_> = mail.keys().copied().collect();
+        let read = service()
+            .read(move |s| {
+                let rows = s.notification_mail(account, &ids)?;
+                let mut threads: Vec<_> = rows.iter().map(|r| r.thread).collect();
+                threads.sort_unstable();
+                threads.dedup();
+                let threads = s.thread_rows(&threads)?;
+                Ok((rows, threads))
+            })
+            .await;
+        let (rows, threads) = match read {
+            Ok(read) => read,
+            Err(e) => {
+                log::warn!("sign-in codes could not be read: {e}");
+                return;
+            }
+        };
+        let name = owner
+            .filter(|_| service().accounts().len() > 1)
+            .map(|a| a.name);
+        self.show_codes(account, &rows, &threads, name.as_deref(), now)
+            .await;
+    }
+
+    /// `rows` are the account's `code_mail` that is still unread in the Inbox.
+    async fn show_codes(
+        &mut self,
+        account: AccountId,
+        rows: &[NoticeMessage],
+        threads: &[ThreadRow],
+        name: Option<&str>,
+        now_ms: i64,
+    ) {
+        let (notices, held) = code_notices(rows, threads, name, now_ms);
+        let keep = notices
+            .iter()
+            .map(|(from, ..)| Key::Code(account, *from))
+            .collect();
+        self.withdraw_codes(account, &keep).await;
+        if let Some(mail) = self.code_mail.get_mut(&account) {
+            let current: HashSet<_> = notices.iter().map(|(.., sent)| sent.message).collect();
+            mail.retain(|id, _| {
+                rows.iter().any(|r| r.id == *id) && (current.contains(id) || !held.contains(id))
+            });
+        }
+        // The account's own notice does not name this mail again.
+        if let Some(arrivals) = self.arrivals.get_mut(&account) {
+            arrivals.retain(|id, _| !held.contains(id));
+        }
+        for (from, notice, sent) in notices {
+            let key = Key::Code(account, from);
+            // A notice that named only this mail, before its body came, becomes the code's.
+            if !self.shown.contains_key(&key)
+                && self.arrivals.get(&account).is_some_and(|a| a.is_empty())
+                && let Some(mail) = self.shown.remove(&Key::Mail(account))
+            {
+                self.shown.insert(key, mail);
+            }
+            self.codes.insert(key, sent);
+            if !self.show(key, notice).await {
+                self.withdraw(key).await;
             }
         }
     }
@@ -344,6 +577,9 @@ impl<N: Notifier> Delivery<N> {
                 prefs.scope, prefs.foreground, prefs.accounts
             )
         });
+        if prefs.foreground {
+            self.code_mail.clear();
+        }
         let keys = self.shown.keys().copied().collect::<Vec<_>>();
         for key in keys {
             // Reminders show also while the window is active (CR4).
@@ -353,7 +589,7 @@ impl<N: Notifier> Delivery<N> {
                 && !key.calendar()
             {
                 self.withdraw(key).await;
-            } else if let Key::Mail(account) = key {
+            } else if let Key::Mail(account) | Key::Code(account, _) = key {
                 // A narrower scope drops the mail it no longer covers; Nothing withdraws.
                 self.refresh(account, &prefs).await;
             }
@@ -361,6 +597,7 @@ impl<N: Notifier> Delivery<N> {
     }
 
     async fn refresh(&mut self, account: AccountId, prefs: &Preferences) {
+        self.refresh_codes(account, prefs).await;
         let Some(arrivals) = self.arrivals.get(&account) else {
             return;
         };
@@ -431,6 +668,13 @@ impl<N: Notifier> Delivery<N> {
                     )
                 });
                 if blocked.is_none() {
+                    if prefs.codes {
+                        let until = now_ms().saturating_add(CODE_LIFETIME_MS);
+                        self.code_mail
+                            .entry(account)
+                            .or_default()
+                            .extend(messages.iter().map(|(id, _)| (*id, until)));
+                    }
                     self.arrivals.entry(account).or_default().extend(messages);
                     self.refresh(account, &prefs).await;
                 }
@@ -912,6 +1156,12 @@ impl<N: Notifier> Delivery<N> {
                 self.shown.retain(|_, (id, _)| id.service() != owner);
                 self.arrivals
                     .retain(|account, _| self.shown.contains_key(&Key::Mail(*account)));
+                let lost: Vec<Key> = (self.codes.keys().copied())
+                    .filter(|k| !self.shown.contains_key(k))
+                    .collect();
+                for key in lost {
+                    self.forget_code(key);
+                }
                 return;
             }
         };
@@ -927,7 +1177,13 @@ impl<N: Notifier> Delivery<N> {
         if let Key::Mail(account) = key {
             self.arrivals.remove(&account);
         }
+        let code = self.forget_code(key);
         if let Some((token, action)) = activation {
+            // Copy code: the window stays where it is.
+            if let (Some(code), Some(COPY)) = (&code, action.as_deref()) {
+                copy_code(qt, code.clone());
+                return;
+            }
             // Yes, Maybe, No: the answer goes to the queue like the event card's;
             // the window stays where it is.
             if let (
@@ -973,6 +1229,7 @@ impl<N: Notifier> Delivery<N> {
                     Some(t) => ("thread", a.0, t, String::new()),
                     None => ("inbox", a.0, -1, String::new()),
                 },
+                Key::Code(a, _) => ("thread", a.0, notice.thread.unwrap_or(-1), String::new()),
                 Key::NoReply(a, thread) => ("thread", a.0, thread, String::new()),
                 Key::SignIn(a) => ("signin", a.0, -1, String::new()),
                 Key::Failed(a, id) => ("outbox", a.0, id.0, String::new()),
@@ -1069,6 +1326,7 @@ pub(super) async fn run<N, F>(
                     None => {
                         debug(|| "the notification connection ended".into());
                         state.desktop = None; state.shown.clear(); state.arrivals.clear();
+                        state.codes.clear(); state.code_mail.clear();
                     }
                 }
             }
@@ -1085,6 +1343,7 @@ pub(super) async fn run<N, F>(
             },
             _ = &mut reminder, if state.desktop.is_some() => {
                 let current = prefs.borrow().clone();
+                state.expire_codes(now_ms()).await;
                 let next = state.remind(&current).await;
                 let wait = next.map_or(60_000, |at| (at - now_ms()).clamp(0, 60_000));
                 reminder.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(wait as u64));
@@ -1114,7 +1373,7 @@ pub(super) async fn run<N, F>(
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     // Reconcile visible notifications with SQLite. Historical arrivals are never replayed.
                     let current = prefs.borrow().clone();
-                    for account in state.arrivals.keys().copied().collect::<Vec<_>>() {
+                    for account in state.arrivals.keys().chain(state.code_mail.keys()).copied().collect::<HashSet<_>>() {
                         state.refresh(account, &current).await;
                     }
                 }
@@ -1198,6 +1457,152 @@ mod tests {
         assert_eq!(old.title, "4 new messages");
         let one = mail_notice(&mut rows[..1], &arrivals, None, false, 14000).unwrap();
         assert_eq!(one.title, "1 new message");
+    }
+
+    fn code_mail(id: i64, secs: i64, email: &str, subject: &str) -> NoticeMessage {
+        NoticeMessage {
+            date: secs,
+            from: Address {
+                name: Some("Codeyard".into()),
+                email: email.into(),
+            },
+            subject: subject.into(),
+            automated: true,
+            ..example(id)
+        }
+    }
+
+    /// The Thread of `mail` with this code.
+    fn code_thread(mail: &NoticeMessage, code: Option<&str>) -> ThreadRow {
+        ThreadRow {
+            id: mail.thread,
+            account: AccountId(1),
+            subject: mail.subject.clone(),
+            senders: vec![mail.from.clone()],
+            snippet: String::new(),
+            date: mail.date,
+            count: 1,
+            unread: true,
+            starred: false,
+            automated: true,
+            has_attachments: false,
+            code: code.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_code_is_the_title_of_its_notification() {
+        let one = code_mail(1, 9_000, "a@example.com", "Your sign-in\ncode");
+        let two = code_mail(2, 9_100, "b@example.com", "482913 is your code");
+        let old = code_mail(3, 5_000, "c@example.com", "Too old");
+        let plain = code_mail(4, 9_200, "d@example.com", "News");
+        let threads = [
+            code_thread(&one, Some("113377")),
+            code_thread(&two, Some("482913")),
+            code_thread(&old, Some("555555")),
+            code_thread(&plain, None),
+        ];
+        let rows = [one, two, old, plain];
+        let now = 5_000_000 + CODE_LIFETIME_MS;
+        let (notices, held) = code_notices(&rows, &threads, None, now);
+        let texts: Vec<_> = notices
+            .iter()
+            .map(|(_, n, _)| (n.title.as_str(), n.body.as_str(), n.thread))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                ("482913 · Codeyard", "Your sign-in code", Some(12)),
+                ("113377 · Codeyard", "Your sign-in code", Some(11)),
+            ]
+        );
+        assert_eq!(held, [1, 2, 3].map(MessageId).into());
+        let (named, _) = code_notices(&rows[..1], &threads, Some("Work"), now);
+        assert_eq!(named[0].1.title, "113377 · Codeyard · Work");
+        // A reply came after the code: the Thread's code is not of the older Message.
+        let mut later = threads[0].clone();
+        later.date += 60;
+        assert!(code_notices(&rows[..1], &[later], None, now).0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_code_replaces_the_notice_of_its_mail_and_the_older_code_of_its_sender() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        let account = AccountId(1);
+        let first = code_mail(1, 9_000, "a@example.com", "Sign in");
+        let now = 9_010_000;
+        let arrived = |delivery: &mut Delivery<_>, id| {
+            let code_mail = delivery.code_mail.entry(account).or_default();
+            code_mail.insert(MessageId(id), now + CODE_LIFETIME_MS);
+            delivery
+                .arrivals
+                .entry(account)
+                .or_default()
+                .insert(MessageId(id), Some(9_000));
+        };
+        // The mail came before its body: it has the account's notice, then its code.
+        arrived(&mut delivery, 1);
+        assert!(delivery.show(Key::Mail(account), text("Codeyard")).await);
+        let threads = [code_thread(&first, Some("113377"))];
+        delivery
+            .show_codes(account, std::slice::from_ref(&first), &threads, None, now)
+            .await;
+        assert!(delivery.arrivals[&account].is_empty());
+        // A new code of the same sender takes the place of the old one.
+        arrived(&mut delivery, 2);
+        let second = code_mail(2, 9_005, "A@example.com", "Sign in");
+        let threads = [
+            code_thread(&first, Some("113377")),
+            code_thread(&second, Some("482913")),
+        ];
+        delivery
+            .show_codes(account, &[first, second], &threads, None, now)
+            .await;
+        {
+            let log = driver.log();
+            let shown: Vec<_> = (log.shown.iter())
+                .map(|s| (s.number, s.summary.as_str(), s.buttons.clone()))
+                .collect();
+            assert_eq!(
+                shown,
+                [
+                    (1, "Codeyard", vec![]),
+                    (1, "113377 · Codeyard", vec![COPY.to_string()]),
+                    (1, "482913 · Codeyard", vec![COPY.to_string()]),
+                ]
+            );
+        }
+        let ids: Vec<_> = delivery.code_mail[&account].keys().copied().collect();
+        assert_eq!(ids, [MessageId(2)], "the old code does not come back");
+        // Too old to type: it goes.
+        delivery.expire_codes(now).await;
+        assert!(driver.log().closed.is_empty());
+        delivery.expire_codes(9_005_000 + CODE_LIFETIME_MS).await;
+        assert_eq!(driver.log().closed, [1]);
+        assert!(delivery.codes.is_empty() && delivery.code_mail[&account].is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_read_mail_takes_its_code_away() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        let account = AccountId(1);
+        let mail = code_mail(1, 9_000, "a@example.com", "Sign in");
+        let threads = [code_thread(&mail, Some("113377"))];
+        delivery
+            .code_mail
+            .insert(account, [(MessageId(1), i64::MAX)].into());
+        delivery
+            .show_codes(account, &[mail], &threads, None, 9_010_000)
+            .await;
+        delivery
+            .show_codes(account, &[], &[], None, 9_020_000)
+            .await;
+        assert_eq!(driver.log().closed, [1]);
+        assert!(delivery.code_mail[&account].is_empty());
     }
 
     fn text(title: &str) -> Notice {
@@ -1297,6 +1702,7 @@ mod tests {
                 foreground: true,
                 calendar_shown: false,
                 twelve_hour: false,
+                codes: true,
             })
             .await;
         assert!(driver.log().closed.is_empty());
@@ -1313,6 +1719,7 @@ mod tests {
             foreground,
             calendar_shown: false,
             twelve_hour: false,
+            codes: true,
         };
         let event = |thread| Event::NoReply {
             account: AccountId(1),
@@ -1354,6 +1761,7 @@ mod tests {
             foreground: false,
             calendar_shown: false,
             twelve_hour: false,
+            codes: true,
         };
         assert_eq!(prefs.scope(AccountId(1)), Scope::Nothing);
         assert_eq!(prefs.scope(AccountId(2)), Scope::All);

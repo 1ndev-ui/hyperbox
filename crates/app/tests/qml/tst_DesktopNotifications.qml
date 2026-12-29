@@ -33,6 +33,7 @@ Item {
         property bool backgroundReady: true
         property bool autostart: false
         property string scope: ""
+        property var shown: null
         property var accounts: []
         property int firstClose: 0
         property int loginRequests: 0
@@ -41,7 +42,7 @@ Item {
         function setForeground(value) { foreground = value }
         property bool calendarShown: false
         function setCalendarShown(value) { calendarShown = value }
-        function configure(all, json, twelveHour) { scope = all; accounts = JSON.parse(json) }
+        function configure(all, json, twelveHour, codes) { scope = all; accounts = JSON.parse(json); shown = codes }
         function stillRunning() { firstClose++ }
         // The Linux portal cannot be read: it asks again.
         function readBackground(login) { requestBackground(login) }
@@ -96,6 +97,10 @@ Item {
             { what: "the Notifications page shows", until: () => test.settings.section === "Notifications",
               then: () => {
                   test.check(portal.scope === "people" && portal.accounts.length === 0, "Mail from people for every account by default")
+                  test.check(portal.shown === true, "sign-in codes show by default")
+                  test.click(test.control(test.settings, "Sign-in codes"))
+                  test.check(portal.shown === false, "the switch reaches the bridge right away")
+                  test.click(test.control(test.settings, "Sign-in codes"))
                   test.click(test.select(test.settings, "Notify about").trigger)
               } },
             { what: "the choices for all accounts open", until: () => test.select(test.settings, "Notify about").list?.opened,

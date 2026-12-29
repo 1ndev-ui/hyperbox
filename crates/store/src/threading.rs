@@ -104,7 +104,8 @@ pub fn place(
     Ok(ThreadId(target))
 }
 
-/// Makes the Thread's list values match its Messages, or removes it when it has none.
+/// Makes the Thread's list values match its Messages, or removes it when it has none. A draft gives
+/// no title, unless the Thread has only drafts.
 pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
     struct Row {
         subject: String,
@@ -115,10 +116,15 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         starred: bool,
         automated: bool,
         has_attachments: bool,
+        draft: bool,
+        code: Option<String>,
     }
     let mut stmt = conn
         .prepare_cached(
-            "SELECT subject, sender, snippet, date, seen, starred, automated, has_attachments
+            "SELECT subject, sender, snippet, date, seen, starred, automated, has_attachments,
+                 draft OR EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder
+                     WHERE mf.message = messages.id AND f.role = 'drafts'),
+                 code
              FROM messages WHERE thread = ? ORDER BY date, id",
         )
         .db()?;
@@ -133,6 +139,8 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
                 starred: r.get(5)?,
                 automated: r.get(6)?,
                 has_attachments: r.get(7)?,
+                draft: r.get(8)?,
+                code: r.get(9)?,
             })
         })
         .db()?
@@ -144,6 +152,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
             .db()?;
         return Ok(());
     };
+    let titled = rows.iter().find(|r| !r.draft).unwrap_or(first);
     let mut senders: Vec<&Address> = Vec::new();
     for row in rows.iter().rev() {
         if !senders
@@ -155,12 +164,12 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
     }
     conn.prepare_cached(
         "UPDATE threads SET date = ?, subject = ?, senders = ?, snippet = ?, count = ?,
-         unread = ?, starred = ?, automated = ?, has_attachments = ? WHERE id = ?",
+         unread = ?, starred = ?, automated = ?, has_attachments = ?, code = ? WHERE id = ?",
     )
     .db()?
     .execute(params![
         last.date,
-        first.subject,
+        titled.subject,
         json(&senders)?,
         last.snippet,
         rows.len() as i64,
@@ -168,6 +177,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         rows.iter().any(|r| r.starred),
         rows.iter().all(|r| r.automated),
         rows.iter().any(|r| r.has_attachments),
+        last.code,
         thread.0,
     ])
     .db()?;

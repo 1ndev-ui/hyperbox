@@ -269,7 +269,7 @@ async fn run_without_workspace_isolates_config_and_refuses_permissions() {
 }
 
 #[tokio::test]
-async fn run_with_workspace_allows_permissions_and_keeps_mcp_disabled() {
+async fn run_with_workspace_allows_the_web_only_and_keeps_mcp_disabled() {
     let fake = Fake::new();
     let ws = fake.root.path().join("ws");
     std::fs::create_dir_all(&ws).unwrap();
@@ -289,9 +289,12 @@ async fn run_with_workspace_allows_permissions_and_keeps_mcp_disabled() {
       printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1"}}\n' "$id"
       ;;
     *'"method":"session/prompt"'*)
-      printf '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"toolCallId":"tc_1","title":"bash","kind":"execute"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"reject","name":"Reject","kind":"reject_once"}]}}\n'
+      printf '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"toolCallId":"tc_1","title":"bash","kind":"execute","rawInput":{"command":"ls"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"reject","name":"Reject","kind":"reject_once"}]}}\n'
       IFS= read -r perm
-      printf '%s\n' "$perm" > "$FAKE_LOG/perm"
+      printf '%s\n' "$perm" > "$FAKE_LOG/perm_bash"
+      printf '{"jsonrpc":"2.0","id":78,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"toolCallId":"tc_2","title":"https://93.184.216.34/","kind":"fetch","rawInput":{"url":"https://93.184.216.34/","format":"html"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"reject","name":"Reject","kind":"reject_once"}]}}\n'
+      IFS= read -r perm
+      printf '%s\n' "$perm" > "$FAKE_LOG/perm_fetch"
       printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\\"name\\":\\"Lina\\",\\"html\\":\\"<p>Lina</p>\\"}"}}}}\n'
       printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
       ;;"#,
@@ -306,10 +309,19 @@ async fn run_with_workspace_allows_permissions_and_keeps_mcp_disabled() {
 
     let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
     assert_eq!(cfg["plugin"], json!([]));
-    assert!(cfg.get("permission").is_none());
+    assert_eq!(cfg["default_agent"], json!("hyperbox"));
+    for rules in [&cfg["permission"], &cfg["agent"]["hyperbox"]["permission"]] {
+        assert_eq!(rules["*"], "deny");
+        assert_eq!(rules["bash"], json!({ "*": "deny", "?*": "deny" }));
+        assert_eq!(rules["webfetch"], "ask");
+    }
     assert_eq!(cfg["mcp"]["ws_mcp"], json!({ "enabled": false }));
-    let perm: Value = serde_json::from_str(&fake.read("perm")).unwrap();
-    assert_eq!(perm["result"]["outcome"]["optionId"], "allow");
+    let reply = |name: &str| {
+        let perm: Value = serde_json::from_str(&fake.read(name)).unwrap();
+        perm["result"]["outcome"]["optionId"].clone()
+    };
+    assert_eq!(reply("perm_bash"), "reject");
+    assert_eq!(reply("perm_fetch"), "allow");
 }
 
 #[tokio::test]

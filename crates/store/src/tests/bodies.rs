@@ -63,7 +63,7 @@ fn set_body_saves_the_body_attachments_and_index() {
     assert!(!row.has_attachments);
 
     f.store
-        .set_body(f.account, "a", &[attachment(false)], &text("glacier"))
+        .set_body(f.account, "a", &[attachment(false)], None, &text("glacier"))
         .unwrap();
 
     let (meta, body) = read(&f, "a");
@@ -76,7 +76,7 @@ fn set_body_saves_the_body_attachments_and_index() {
 
     // Saved again (a second download): replaced, indexed once.
     f.store
-        .set_body(f.account, "a", &[], &text("lagoon"))
+        .set_body(f.account, "a", &[], None, &text("lagoon"))
         .unwrap();
     assert_eq!(search(&f, "glacier"), 0);
     assert_eq!(search(&f, "lagoon"), 1);
@@ -110,14 +110,14 @@ fn a_summary_never_replaces_a_stored_body() {
 fn set_body_of_a_gone_message_is_not_found_and_a_missing_body_is_refused() {
     let mut f = fixture();
     assert!(matches!(
-        f.store.set_body(f.account, "gone", &[], &text("x")),
+        f.store.set_body(f.account, "gone", &[], None, &text("x")),
         Err(Error::NotFound(_))
     ));
     f.store
         .upsert_message(&message(f.account, "a"), &MISSING)
         .unwrap();
     assert!(matches!(
-        f.store.set_body(f.account, "a", &[], &MISSING),
+        f.store.set_body(f.account, "a", &[], None, &MISSING),
         Err(Error::Invalid(_))
     ));
     assert_eq!(read(&f, "a").1, MISSING);
@@ -136,4 +136,48 @@ fn remote_ids_since_leaves_out_older_messages() {
         ["b", "c"]
     );
     assert_eq!(f.store.remote_ids_since(f.account, 0).unwrap().len(), 3);
+}
+
+/// The code of the only row, and of the Message `remote_id`.
+fn codes(f: &Fixture, remote_id: &str) -> (Option<String>, Option<String>) {
+    let row = f.rows(&Query::default())[0].clone();
+    (row.code, read(f, remote_id).0.code)
+}
+
+#[test]
+fn a_sign_in_code_comes_with_the_body_and_stays_with_it() {
+    let mut f = fixture();
+    let summary = message(f.account, "a");
+    f.store.upsert_message(&summary, &MISSING).unwrap();
+    assert_eq!(codes(&f, "a"), (None, None));
+
+    let code = Some("481920".to_owned());
+    f.store
+        .set_body(f.account, "a", &[], code.as_deref(), &text("x"))
+        .unwrap();
+    assert_eq!(codes(&f, "a"), (code.clone(), code.clone()));
+
+    // A new listing of the Message knows no code, and a rename saves the body again.
+    f.store.upsert_message(&summary, &MISSING).unwrap();
+    assert_eq!(codes(&f, "a"), (code.clone(), code.clone()));
+    f.store.rename_message(f.account, "a", "b").unwrap();
+    assert_eq!(codes(&f, "b"), (code.clone(), code));
+}
+
+#[test]
+fn a_row_has_the_code_of_its_newest_message_only() {
+    let mut f = fixture();
+    let mut first = message(f.account, "a");
+    first.code = Some("111111".into());
+    f.add(&first);
+    let mut second = reply(f.account, "b", "a");
+    second.date = first.date + 60;
+    second.code = Some("222222".into());
+    f.add(&second);
+    assert_eq!(codes(&f, "a").0.as_deref(), Some("222222"));
+
+    let mut last = reply(f.account, "c", "b");
+    last.date = second.date + 60;
+    f.add(&last);
+    assert_eq!(codes(&f, "a"), (None, Some("111111".into())));
 }

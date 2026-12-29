@@ -399,6 +399,10 @@ pub struct MessageMeta {
     /// header is missing, is `NO` (people cannot post), or names no mail address.
     #[serde(default)]
     pub list_post: Option<String>,
+    /// The sign-in code that the mail carries (contract v20), ready to paste. Looked for once,
+    /// when the body of a Message younger than [`CODE_LIFETIME_MS`] is saved; else `None`.
+    #[serde(default)]
+    pub code: Option<String>,
     /// Bytes of the raw message.
     pub size: u64,
 }
@@ -414,12 +418,16 @@ pub struct MessageBody {
     pub missing: bool,
 }
 
+/// How long after its mail's date a sign-in code is of use (contract v20).
+pub const CODE_LIFETIME_MS: i64 = 60 * 60 * 1000;
+
 /// A Thread as a mail list shows it: one row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadRow {
     pub id: ThreadId,
     pub account: AccountId,
-    /// The oldest Message's subject.
+    /// The subject of the oldest Message that is not a draft; of the oldest draft when there are
+    /// only drafts.
     pub subject: String,
     /// The senders, newest first, without repeats.
     pub senders: Vec<Address>,
@@ -435,6 +443,10 @@ pub struct ThreadRow {
     pub automated: bool,
     /// Any Message has an attachment that is not inline.
     pub has_attachments: bool,
+    /// The newest Message's sign-in code (contract v20). `date` says how old it is: past
+    /// [`CODE_LIFETIME_MS`] it is not offered.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 /// A Message being written (CONTEXT.md). `hyperbox-mime` turns it into RFC 5322 bytes for the

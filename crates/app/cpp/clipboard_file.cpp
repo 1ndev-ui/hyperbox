@@ -153,3 +153,8 @@ void hyperbox_app_copy_text(const QString &text)
 {
     QGuiApplication::clipboard()->setText(text);
 }
+
+bool hyperbox_app_owns_clipboard()
+{
+    return QGuiApplication::clipboard()->ownsClipboard();
+}

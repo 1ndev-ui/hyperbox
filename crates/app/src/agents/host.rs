@@ -683,15 +683,9 @@ impl Host for AppHost {
             .first()
             .map(|(m, _)| m.account)
             .ok_or_else(|| Error::NotFound("The thread is gone.".into()))?;
-        let folders: HashMap<FolderId, String> = s
-            .read(move |store| {
-                Ok(store
-                    .folders(account)?
-                    .into_iter()
-                    .map(|f| (f.id, f.name))
-                    .collect())
-            })
-            .await?;
+        let folders = s.read(move |store| store.folders(account)).await?;
+        let names: HashMap<FolderId, &str> =
+            folders.iter().map(|f| (f.id, f.name.as_str())).collect();
         let max = if full { FULL_CHARS } else { BODY_CHARS };
         let list: Vec<Value> = messages
             .iter()
@@ -712,7 +706,7 @@ impl Host for AppHost {
                     "date": time(m.date * 1000),
                     "unread": !m.flags.seen,
                     "starred": m.flags.starred,
-                    "folders": m.folders.iter().filter_map(|f| folders.get(f)).collect::<Vec<_>>(),
+                    "folders": m.folders.iter().filter_map(|f| names.get(f)).collect::<Vec<_>>(),
                     "attachments": m.attachments.iter().filter(|a| !a.inline).map(|a| json!({
                         "part": a.part, "name": a.name, "type": a.mime_type, "size": a.size,
                     })).collect::<Vec<_>>(),
@@ -724,7 +718,7 @@ impl Host for AppHost {
             .collect();
         Ok(json!({
             "thread": Id::Thread(thread).to_string(),
-            "subject": messages.first().map(|(m, _)| m.subject.clone()),
+            "subject": crate::view::title(&messages, &folders),
             "untrusted": UNTRUSTED,
             "messages": list,
         }))
@@ -1691,6 +1685,7 @@ mod tests {
                 attachments: Vec::new(),
                 automated: false,
                 list_post: None,
+                code: None,
                 size: 1,
             };
             store.upsert_message(&meta, &body).unwrap();
@@ -1808,6 +1803,7 @@ mod tests {
             attachments: Vec::new(),
             automated: false,
             list_post: None,
+            code: None,
             size: 1,
         };
         let original_body = MessageBody {

@@ -22,6 +22,7 @@ Item {
     MailDocument { id: page; width: 600; images: true; defaultFont: Theme.text.body.font }
     property var asked: []
     property int synced: 0
+    property int before: 0
     Connections {
         target: page
         function onImageRequested(url) { test.asked.push(url.toString()) }
@@ -50,6 +51,16 @@ Item {
             { what: "back in a card, the page draws the same images with no new layout", until: () => page.measured, then: () => {
                 check(drawn() === 3, "the page draws its images: " + drawn())
                 check(page.decodedImages() === 0, "no layout was needed: no decoded image came back, got " + page.decodedImages())
+                page.listenForImages(false)
+                test.before = page.layouts
+                page.defaultFont = Theme.text.subtitle.font
+            } },
+            // A page that dropped its images before the sync laid out again for them, each time.
+            { what: "larger text lays the page out once on the shelf", until: () => page.layouts > test.before && driver.waited > 1000, then: () => {
+                check(page.layouts === test.before + 1, "one layout for the text, got " + (page.layouts - test.before))
+                check(drawn() === 3, "the page draws its images: " + drawn())
+                check(page.decodedImages() === 0, "it holds no decoded image, got " + page.decodedImages())
+                check(page.liveTextures() === 3, "it has the textures of its images, got " + page.liveTextures())
             } },
         ]
     }

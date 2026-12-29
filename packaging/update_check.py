@@ -14,8 +14,9 @@ later release can reach it. With the installers that people have, on each system
 After each update the app starts, reports the right version, stays up and still has its data. The
 next version is this build with a higher number, so it proves that this build is not a dead end.
 
-It installs Hyperbox, replaces it and ends it: run it only on a computer that is thrown away
-(--throwaway), never where a person uses Hyperbox. Linux: update-check.sh in this folder.
+It installs Hyperbox, replaces it and ends it: run it only on a computer that is thrown away or
+that is only for tests (--throwaway), never where a person uses Hyperbox. Linux: update-check.sh in
+this folder.
 """
 import argparse
 import ctypes
@@ -221,8 +222,15 @@ class Mac:
     def manifest(self):
         return (self.app / "Contents/MacOS/sq.version").read_bytes()
 
-    running = Linux.running
-    end = Linux.end
+    def pattern(self, name):
+        """Only the installed app: a test Mac can also run other builds."""
+        return ("-f", f"^{self.command()[0]}") if name == "hyperbox" else ("-x", name)
+
+    def running(self, name):
+        return run("pgrep", *self.pattern(name)).stdout.split()
+
+    def end(self, name):
+        run("pkill", "-9", *self.pattern(name))
 
     def quit(self, pid):
         """The system's own quit request."""

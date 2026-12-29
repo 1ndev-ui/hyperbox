@@ -2,9 +2,10 @@
 # what it tests). release.yml publishes nothing when this fails: an app that cannot update stays
 # broken, because no later release can reach it.
 #
-# It installs Hyperbox and replaces it, so it runs on GitHub's own runners only, never on ours (the
-# Mac mini and agent-env hold a person's app). Actions → Update check → Run workflow tests a
-# version that is already published, for example after a change of the check.
+# It installs Hyperbox and replaces it, so it runs on GitHub's own runners, never on agent-env. The
+# Mac mini is a test computer, so the arm64 Mac part runs there (docs/release.md): GitHub's Macs
+# often keep a release waiting. Actions → Update check → Run workflow tests a version that is
+# already published, for example after a change of the check.
 name: Update check
 on:
   workflow_call:
@@ -32,7 +33,7 @@ jobs:
         include:
           - { channel: linux-x86_64, runner: ubuntu-24.04 }
           - { channel: linux-aarch64, runner: ubuntu-24.04-arm }
-          - { channel: macos-arm64, runner: macos-15 }
+          - { channel: macos-arm64, runner: "${{ vars.RUNNER_MACOS_ARM64 || 'macos-15' }}" }
           - { channel: macos-x86_64, runner: macos-15-intel }
           - { channel: windows-x86_64, runner: windows-2025 }
           - { channel: windows-arm64, runner: windows-11-arm }

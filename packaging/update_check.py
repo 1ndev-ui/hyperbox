@@ -500,11 +500,12 @@ def main():
         following = make_next(system, args.folder, build, work / "next")
 
         check.fresh(stable[0], stable[2], base=stable[1] / stable[0]["FileName"])
+        # A stable release takes a nightly only when the person chose Nightly.
+        check.follow(args.version)
         if stable[0]["Version"] == args.version:
             say("this build is that release: no update to it")
         else:
             check.update(stable[0], build, args.folder)
-        check.follow(args.version)
         check.update(build, *following, reports=args.version)
 
         if nightly and key(nightly[0]["Version"]) < key(args.version):

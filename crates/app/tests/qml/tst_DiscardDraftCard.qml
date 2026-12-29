@@ -74,12 +74,12 @@ Item {
             } },
             { what: "Discard twice on a server draft, during a bulk discard", then: () => {
                 test.toasts = []
-                compose.bulk = { id: "0", kept: 0 }
+                compose.bulks = { "0": { keys: [], kept: 0, undone: false } }
                 compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
                 compose.discardDraftMessage({ id: 999999, draft: true, draft_key: "" })
-                Composer.draftsDiscarded("message:999999", 1, 0, "")
-                check(compose.bulk !== null, "the bulk discard still runs")
-                compose.bulk = null
+                Composer.draftsDiscarded("message:999999", 1, "[]", "")
+                check(!!compose.bulks["0"], "the bulk discard still runs")
+                compose.bulks = {}
             } },
             { what: "one toast, with Undo", until: () => compose.toast.opened && test.answers >= 2, then: () => {
                 check(compose.undoAction !== null, "Undo is there")

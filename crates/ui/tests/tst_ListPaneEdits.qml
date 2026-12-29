@@ -127,13 +127,13 @@ Item {
     // A bulk action: some rows in view fade and fold, then leave the model.
     function bulk() {
         const top = Math.max(0, pane.topRow())
-        pane.leavingThreads = [0, 2, 3, 7].map(k => threads.get(Math.min(threads.count - 1, top + k)).threadId)
+        pane.leavingRows = [0, 2, 3, 7].map(k => threads.get(Math.min(threads.count - 1, top + k)).threadId)
         settled = Date.now() + Theme.duration.exit + Theme.duration.base + 100
     }
     function bulkDone() {
-        const gone = new Set(pane.leavingThreads)
+        const gone = new Set(pane.leavingRows)
         apply(ids().filter(id => !gone.has(id)).map(id => ({ id: id, group: group(id, false) })))
-        pane.leavingThreads = []
+        pane.leavingRows = []
     }
     function step(kind) {
         const found = problems()

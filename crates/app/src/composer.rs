@@ -105,15 +105,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "discardDrafts"]
         fn discard_drafts(self: &Composer, batch: &QString, drafts: &QString);
-        /// The answer to discardDrafts: how many are discarded, how many stay, and why the first
-        /// of those stays.
+        /// The answer to discardDrafts: how many are discarded, the places in the batch of those
+        /// that stay (a JSON list), and why the first of those stays.
         #[qsignal]
         #[cxx_name = "draftsDiscarded"]
         fn drafts_discarded(
             self: Pin<&mut Composer>,
             batch: QString,
             done: i32,
-            failed: i32,
+            failed: QString,
             reason: QString,
         );
         /// Undoes discardDrafts. The drafts that did not come back stay in the batch, so a second

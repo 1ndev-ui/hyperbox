@@ -27,9 +27,10 @@ T.Control {
     // Multi-select (ActionBar README): some rows are checked. Rows show their checkbox, the
     // current row is the keyboard cursor (an outline), and a click opens a row without a check.
     property bool selecting: false
-    // Threads a bulk action takes out: they fade together over duration-exit, then fold over
-    // duration-base while the rows below close the gap; then they can leave the model.
-    property var leavingThreads: []
+    // The rows a bulk action takes out, by thread id (by `entryKey` when a row is not a thread):
+    // they fade together over duration-exit, then fold over duration-base while the rows below
+    // close the gap; then they can leave the model.
+    property var leavingRows: []
     signal threadMenuRequested(real thread, Item anchor, real x, real y, bool keyboard)
     // The same on a row that is not a thread (`plainRows`) and can be checked.
     signal rowMenuRequested(int index, Item anchor, real x, real y, bool keyboard)
@@ -1064,8 +1065,17 @@ T.Control {
                 // it (QQuickItemViewPrivate::createItem).
                 // A bulk action's rows fade together, then fold to no height while the rows below
                 // close the gap; then they leave the model. A reused row starts whole.
-                readonly property bool leaving: root.leavingThreads.includes(model.threadId)
-                onLeavingChanged: if (leaving) leave.restart()
+                readonly property bool leaving: root.leavingRows.includes(model.threadId ?? model.entryKey)
+                // One that stays after all is whole again.
+                onLeavingChanged: {
+                    if (leaving) {
+                        leave.restart()
+                    } else {
+                        leave.stop()
+                        opacity = 1
+                        fold = 1
+                    }
+                }
                 property real fold: 1
                 height: implicitHeight * fold
                 SequentialAnimation {

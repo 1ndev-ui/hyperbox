@@ -129,6 +129,18 @@ impl DemoSource {
         }
     }
 
+    /// The Account's demo mail and a sign-in code that came two minutes ago.
+    pub fn with_code(tone: u8) -> Self {
+        let owner = demo().account(tone).map(|a| a.address.clone());
+        let mut source = Self::new(tone);
+        let mail = source
+            .mail
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        mail.insert(0, mail::code(&owner.unwrap_or_default()));
+        source
+    }
+
     /// The Account's demo mail `copies` times, for speed checks of long lists: copy 0 is the
     /// approved mail; each later copy has its own ids (remote, thread and Message-ID), so every
     /// copy is its own Thread. The quoted images thread is in copy 0 only: it makes no Inbox row,

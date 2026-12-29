@@ -12,6 +12,7 @@ pub mod appimage;
 pub mod dev_launcher;
 pub mod tray;
 mod update_folder;
+mod x11_clipboard;
 // The bridge file sits in `src/`: the cxx-qt build wants every bridge file in one folder.
 #[path = "../linux_ffi.rs"]
 mod linux_ffi;
@@ -23,6 +24,10 @@ use appimage::{AppImage, Integration};
 pub struct Linux;
 
 impl Platform for Linux {
+    fn copy_refused(&self, text: &str) {
+        x11_clipboard::copy(text.to_owned());
+    }
+
     /// The portal theme: file dialogs come from xdg-desktop-portal, so they match the desktop.
     /// The `kde` theme loads about 30 KDE Frameworks libraries before the first frame (about
     /// 75 ms on the dev machine, 2026-11-12), and the app uses none of its styling: Theme and

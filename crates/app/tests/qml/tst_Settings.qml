@@ -1,3 +1,4 @@
+// env: QV4_GC_TIMELIMIT=0
 import QtCore
 import QtQuick
 import QtTest
@@ -15,6 +16,8 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // to the rail's Settings button; the mail's one-key shortcuts stay off while Settings shows. Main
 // keeps the Settings view between opens (hidden, so the next open costs no page creation): the
 // second open shows the same view, and Back to mail hides it with the focus back in the mail.
+// Qt 6.12.0's incremental collector can empty the values of a page's controls while the page lives
+// (QTBUG-152364, docs/agents/qml.md): it is off.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -300,6 +303,11 @@ Item {
                   // Back to the defaults, for the next test in the same settings folder.
                   test.settings.notifications.setScope(JSON.parse(MailService.accountsJson)[0], "same")
                   test.settings.notifications.scope = "people"
+                  check(test.named("signInCodes").checked && test.shell.signInCodes, "sign-in codes start on")
+                  test.click(test.named("signInCodes"))
+                  check(!test.settings.notifications.codes && !test.shell.signInCodes, "the switch takes the codes out of the list")
+                  test.click(test.named("signInCodes"))
+                  check(test.settings.notifications.codes && test.shell.signInCodes, "and brings them back")
                   check(test.named("bookingNotifyHere").checked, "booking notifications start on")
                   test.click(test.named("bookingNotifyHere"))
               } },

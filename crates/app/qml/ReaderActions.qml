@@ -68,9 +68,12 @@ Item {
         if (rows.some(c => !c.canArchive)) return qsTr("This account has no Archive folder. Choose one in Settings › Accounts.")
         return ""
     }
+    // The verification code the thread's row shows, or "".
+    function codeOf(c) { return windowed || inDrafts ? "" : shell.threads.codeOf(c.id) }
     function threadItems(rows, alone = false) {
         const first = rows[0], bulk = !alone && (rows.length > 1 || selected.includes(first.id))
         const entries = bulk ? [{title: qsTr("%n selected", "", rows.length)}] : replies(first.canReplyAll, "", first.canReplyList).concat([{separator:true}])
+        if (!bulk && codeOf(first) !== "") entries.unshift(action("copyCode", qsTr("Copy code"), "copy"), {separator:true})
         const archive = rows.every(c => c.inInbox)
         const moveReason = rows.some(c => c.accountId !== first.accountId) ? qsTr("Pick threads from one account to move them.") : ""
         entries.push(archive
@@ -291,6 +294,14 @@ Item {
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.bulk = onChecked(rows); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return
         case "openWindow": shell.openThreadWindow(c.id); return
+        case "copyCode": {
+            // The code can expire while the menu is open.
+            const code = codeOf(c)
+            if (code === "") return
+            stack.copyText(code)
+            stack.copied(qsTr("Code copied"))
+            return
+        }
         case "select": toggleSelection(c.id); return
         case "selectUnread": shell.selectUnread(); return
         case "clear": shell.threads.clearChecked(); return

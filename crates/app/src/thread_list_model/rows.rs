@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use cxx_qt_lib::{QString, QVariant};
-use hyperbox_core::contract::model::{AccountId, Address, ThreadId, ThreadRow};
+use hyperbox_core::contract::model::{AccountId, Address, CODE_LIFETIME_MS, ThreadId, ThreadRow};
 
 use super::selection;
 use crate::service::Service;
@@ -33,10 +33,11 @@ pub(super) enum Role {
     Checked,
     Group,
     NoReply,
+    Code,
 }
 
 impl Role {
-    pub(super) const ALL: [Role; 17] = [
+    pub(super) const ALL: [Role; 18] = [
         Role::ThreadId,
         Role::From,
         Role::Subject,
@@ -54,6 +55,7 @@ impl Role {
         Role::Checked,
         Role::Group,
         Role::NoReply,
+        Role::Code,
     ];
 
     pub(super) fn id(self) -> i32 {
@@ -85,6 +87,7 @@ impl Role {
             Role::Checked => "checked",
             Role::Group => "group",
             Role::NoReply => "noReply",
+            Role::Code => "code",
         }
     }
 
@@ -112,6 +115,7 @@ impl Role {
             Role::Checked => QVariant::from(&false),
             Role::Group => QVariant::from(&QString::from(row.group.as_str())),
             Role::NoReply => QVariant::from(&row.no_reply),
+            Role::Code => QVariant::from(&QString::from(row.code.as_str())),
         }
     }
 }
@@ -129,6 +133,38 @@ pub(super) struct Row {
     pub(super) group: String,
     /// A "Remind me if no reply" reminder fired for it: it shows "No reply yet".
     pub(super) no_reply: bool,
+    /// The sign-in code the row shows (`show_codes`), else empty.
+    pub(super) code: String,
+}
+
+/// Gives each row its code: the Thread's code while it can still be typed, only the newest one of
+/// a sender in an Account, and none with `on` false. Returns when the next one is too old (ms).
+/// A list without codes costs one look at each row.
+pub(super) fn show_codes(rows: &mut [Row], on: bool, now_ms: i64) -> Option<i64> {
+    let mut fresh: Vec<usize> = Vec::new();
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.code.clear();
+        if on && row.thread.code.is_some() && until(&row.thread) > now_ms {
+            fresh.push(i);
+        }
+    }
+    fresh.sort_by_key(|&i| std::cmp::Reverse((rows[i].thread.date, rows[i].thread.id)));
+    let mut senders = HashSet::new();
+    let mut next = None;
+    for i in fresh {
+        let row = &mut rows[i];
+        if !senders.insert((row.thread.account, row.sender_email.to_lowercase())) {
+            continue;
+        }
+        row.code = row.thread.code.clone().unwrap_or_default();
+        next = Some(until(&row.thread));
+    }
+    next
+}
+
+/// When the code of `thread` is too old to type (ms).
+fn until(thread: &ThreadRow) -> i64 {
+    (thread.date.saturating_mul(1000)).saturating_add(CODE_LIFETIME_MS)
 }
 
 /// The name and the address that a row shows: its newest sender who is not the Account itself
@@ -175,6 +211,7 @@ pub(super) fn rows(s: &Service, threads: Vec<ThreadRow>) -> Vec<Row> {
                 tone,
                 group: String::new(),
                 no_reply: false,
+                code: String::new(),
             }
         })
         .collect()
@@ -306,6 +343,59 @@ mod tests {
         assert_eq!(shown(&[&blank, &own]), pair("You", "me@example.com"));
         assert_eq!(shown(&[&own, &sam]), pair("Sam", "sam@example.org"));
         assert_eq!(shown(&[&blank]), pair("", ""));
+    }
+
+    fn code_row(id: i64, account: i64, secs: i64, email: &str, code: Option<&str>) -> Row {
+        Row {
+            thread: ThreadRow {
+                id: ThreadId(id),
+                account: AccountId(account),
+                subject: String::new(),
+                senders: Vec::new(),
+                snippet: String::new(),
+                date: secs,
+                count: 1,
+                unread: true,
+                starred: false,
+                automated: true,
+                has_attachments: false,
+                code: code.map(Into::into),
+            },
+            server: false,
+            from: String::new(),
+            sender_email: email.into(),
+            tone: 1,
+            group: String::new(),
+            no_reply: false,
+            code: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_row_shows_the_newest_code_of_its_sender_until_it_is_too_old() {
+        const HOUR: i64 = CODE_LIFETIME_MS / 1000;
+        let mut rows = [
+            code_row(1, 1, 10_000, "no-reply@example.com", Some("482913")),
+            // The older code of the same sender does not work any more.
+            code_row(2, 1, 9_000, "No-Reply@example.com", Some("111111")),
+            // The same sender in another Account, and another sender.
+            code_row(3, 2, 9_500, "no-reply@example.com", Some("222222")),
+            code_row(4, 1, 9_800, "bank@example.org", Some("333333")),
+            code_row(5, 1, 10_100, "person@example.org", None),
+            code_row(6, 1, 10_000 - HOUR, "old@example.org", Some("444444")),
+        ];
+        let shown = |rows: &[Row]| rows.iter().map(|r| r.code.clone()).collect::<Vec<_>>();
+        let next = show_codes(&mut rows, true, 10_000_000);
+        assert_eq!(shown(&rows), ["482913", "", "222222", "333333", "", ""]);
+        assert_eq!(
+            next,
+            Some((9_500 + HOUR) * 1000),
+            "the first that gets too old"
+        );
+        assert!(show_codes(&mut rows, true, next.unwrap()).is_some());
+        assert_eq!(shown(&rows), ["482913", "", "", "333333", "", ""]);
+        assert_eq!(show_codes(&mut rows, false, 10_000_000), None);
+        assert_eq!(shown(&rows), [""; 6]);
     }
 
     fn ids(v: &[i64]) -> Vec<ThreadId> {

@@ -102,6 +102,7 @@ pub fn parse(
         attachments: attachments(&message),
         automated: automated(&headers),
         list_post: list_post(&headers),
+        code: None,
         size: raw.len() as u64,
     };
     Ok((meta, body))

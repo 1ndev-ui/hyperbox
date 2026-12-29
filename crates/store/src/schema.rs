@@ -448,6 +448,12 @@ const MIGRATIONS: &[Migration] = &[
     // 27: Twelve account colors. Tones 5 … 8 were rings in the colors of 1 … 4 and now name new
     // colors: an account with a ring (or a tone out of range) takes a free color. Frozen in `m27`.
     Code(m27::upgrade),
+    // 28: Contract v20. The sign-in code of a Message, and of the newest Message of a Thread.
+    // Rows saved before this have none: a code in old mail is of no use.
+    Sql(r#"
+    ALTER TABLE messages ADD COLUMN code TEXT;
+    ALTER TABLE threads ADD COLUMN code TEXT;
+    "#),
 ];
 
 /// The schema version this build writes.

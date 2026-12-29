@@ -60,7 +60,7 @@ Item {
             const y = a.mapToItem(waiting, 0, 0).y, realY = b.mapToItem(filled, 0, 0).y
             check(y === realY, "row " + i + " starts at " + y + " vs " + realY)
             compareCell(a.senderItems[0].children[0], b.senderItems[0], a, b, "sender")
-            compareCell(a.subjectItems[0].children[0], b.subjectItems[2], a, b, "subject")
+            compareCell(a.subjectItems[0].children[0], Array.from(b.subjectItems).find(c => c instanceof Label), a, b, "subject")
             compareCell(a.metaItems[1].children[0], Array.from(b.metaItems).find(c => c instanceof MailTimestamp), a, b, "time")
             const size = comfortable ? 32 : 20
             const circle = find(a, c => c.visible && c.width === size && c.radius === size / 2)

@@ -21,3 +21,6 @@ QString hyperbox_app_file_mime(const QString &path);
 
 // Puts text on the clipboard. Call on the GUI thread.
 void hyperbox_app_copy_text(const QString &text);
+
+// Whether the clipboard still holds what Hyperbox put there. Call on the GUI thread.
+bool hyperbox_app_owns_clipboard();

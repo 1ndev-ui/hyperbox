@@ -94,6 +94,9 @@ QtObject {
     readonly property color sendSeal: _palette.sendSeal
     readonly property color sendHalo: _palette.sendHalo
     readonly property color sendFailedTint: _palette.sendFailedTint
+    readonly property color codeFill: _palette.codeFill
+    readonly property color codeFillHover: _palette.codeFillHover
+    readonly property color codeFillOpenHover: _palette.codeFillOpenHover
     readonly property color markFaceTop: _palette.markFaceTop
     readonly property color markFaceLeft: _palette.markFaceLeft
     readonly property color markFaceRight: _palette.markFaceRight
@@ -439,6 +442,9 @@ QtObject {
             sendSeal: "#998182ff",
             sendHalo: "#598182ff",
             sendFailedTint: "#1affbbbd",
+            codeFill: "#24f7f7f8",
+            codeFillHover: "#30f7f7f8",
+            codeFillOpenHover: "#2bf7f7f8",
             markFaceTop: "#26272a",
             markFaceLeft: "#202023",
             markFaceRight: "#1a1a1d",
@@ -591,6 +597,9 @@ QtObject {
             sendSeal: "#a85f4df0",
             sendHalo: "#385f4df0",
             sendFailedTint: "#1a83171d",
+            codeFill: "#240a0a0b",
+            codeFillHover: "#300a0a0b",
+            codeFillOpenHover: "#2b0a0a0b",
             markFaceTop: "#e5e5e8",
             markFaceLeft: "#efeff2",
             markFaceRight: "#f6f6f9",
@@ -743,6 +752,9 @@ QtObject {
             sendSeal: "#998bd5b5",
             sendHalo: "#598bd5b5",
             sendFailedTint: "#1affbcbe",
+            codeFill: "#24f1f4f2",
+            codeFillHover: "#30f1f4f2",
+            codeFillOpenHover: "#2bf1f4f2",
             markFaceTop: "#232924",
             markFaceLeft: "#1c221d",
             markFaceRight: "#161c18",
@@ -895,6 +907,9 @@ QtObject {
             sendSeal: "#a8276b51",
             sendHalo: "#38276b51",
             sendFailedTint: "#1a83171d",
+            codeFill: "#24181d19",
+            codeFillHover: "#30181d19",
+            codeFillOpenHover: "#2b181d19",
             markFaceTop: "#dfe6e1",
             markFaceLeft: "#e9f0eb",
             markFaceRight: "#f0f7f2",

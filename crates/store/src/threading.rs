@@ -117,12 +117,14 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         automated: bool,
         has_attachments: bool,
         draft: bool,
+        code: Option<String>,
     }
     let mut stmt = conn
         .prepare_cached(
             "SELECT subject, sender, snippet, date, seen, starred, automated, has_attachments,
                  draft OR EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder
-                     WHERE mf.message = messages.id AND f.role = 'drafts')
+                     WHERE mf.message = messages.id AND f.role = 'drafts'),
+                 code
              FROM messages WHERE thread = ? ORDER BY date, id",
         )
         .db()?;
@@ -138,6 +140,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
                 automated: r.get(6)?,
                 has_attachments: r.get(7)?,
                 draft: r.get(8)?,
+                code: r.get(9)?,
             })
         })
         .db()?
@@ -161,7 +164,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
     }
     conn.prepare_cached(
         "UPDATE threads SET date = ?, subject = ?, senders = ?, snippet = ?, count = ?,
-         unread = ?, starred = ?, automated = ?, has_attachments = ? WHERE id = ?",
+         unread = ?, starred = ?, automated = ?, has_attachments = ?, code = ? WHERE id = ?",
     )
     .db()?
     .execute(params![
@@ -174,6 +177,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         rows.iter().any(|r| r.starred),
         rows.iter().all(|r| r.automated),
         rows.iter().any(|r| r.has_attachments),
+        last.code,
         thread.0,
     ])
     .db()?;

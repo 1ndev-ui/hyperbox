@@ -383,10 +383,11 @@ impl Store for SqliteStore {
         account: AccountId,
         remote_id: &str,
         attachments: &[AttachmentInfo],
+        code: Option<&str>,
         body: &MessageBody,
     ) -> Result<()> {
         let tx = self.conn.transaction().db()?;
-        if !messages::set_body(&tx, account, remote_id, attachments, body)? {
+        if !messages::set_body(&tx, account, remote_id, attachments, code, body)? {
             return Err(not_found(remote_id));
         }
         tx.commit().db()
@@ -544,7 +545,8 @@ impl Store for SqliteStore {
                 && let Some((_, meta, body)) = messages::by_id(&tx, id)?
                 && !body.missing
             {
-                messages::set_body(&tx, account, new, &meta.attachments, &body)?;
+                let code = meta.code.as_deref();
+                messages::set_body(&tx, account, new, &meta.attachments, code, &body)?;
             }
             messages::delete(&tx, id)?;
             threading::refresh(&tx, thread)?;

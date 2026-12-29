@@ -1,6 +1,7 @@
 //! The color rules, for one theme: text contrast (AAA), non-text
 //! contrast, state steps, the search highlight, skeletons, the Account dot separation, the send
-//! edges on a message card and on the pill, and the failed banner's tint on a message card.
+//! edges on a message card and on the pill, the failed banner's tint on a message card, and the
+//! label of a sign-in code on a thread row.
 //! The System theme runs them on the palette it makes from the desktop.
 
 use std::collections::BTreeMap;
@@ -223,6 +224,41 @@ pub const SEND_TINT: &str = "send-failed-tint";
 /// The text of that banner: its label and buttons.
 pub const TINT_TEXT: [&str; 2] = ["fg", "fg-muted"];
 
+/// The label of a sign-in code in a thread row, by its state, each with the row grounds it shows on
+/// (classic, islands and inverted islands): at rest on every row state, under the pointer on a row
+/// that is hovered or pressed, and under the pointer on an open or checked row. Its text is `fg`.
+pub const CODE_FILLS: [(&str, &[&str]); 3] = [
+    (
+        "code-fill",
+        &[
+            "surface",
+            "surface-hover",
+            "surface-selected",
+            "surface-pressed",
+            "island",
+            "island-hover",
+            "island-selected",
+            "island-pressed",
+            "inverted-island",
+            "inverted-island-hover",
+            "inverted-island-selected",
+            "inverted-island-pressed",
+        ],
+    ),
+    (
+        "code-fill-hover",
+        &["surface-hover", "island-hover", "inverted-island-hover"],
+    ),
+    (
+        "code-fill-open-hover",
+        &[
+            "surface-selected",
+            "island-selected",
+            "inverted-island-selected",
+        ],
+    ),
+];
+
 /// The Account dots and the colors they must stay apart from.
 pub const DOTS: [&str; 4] = ["acct-1", "acct-2", "acct-3", "acct-4"];
 /// The account colors a person picks beyond the four dots (AccountMark README). Twelve colors
@@ -334,6 +370,20 @@ impl Palette<'_> {
         }
         Ok(fails)
     }
+
+    /// One line for each of `grounds` where the code label's `fill` takes its text below AAA, or
+    /// lowers a text that is already below AAA on the bare row.
+    pub fn code_fill_fails(&self, fill: &str, grounds: &[&str]) -> Result<Vec<String>, Error> {
+        let mut fails = Vec::new();
+        for ground in grounds {
+            let ratio = self.worst_on(&["fg"], fill, &[ground])?;
+            let need = AAA.min(self.worst("fg", &[ground])?);
+            if ratio < need {
+                fails.push(format!("fg on {fill} over {ground} {ratio:.2} < {need:.2}"));
+            }
+        }
+        Ok(fails)
+    }
 }
 
 /// Every rule `colors` breaks, as one line each; empty when the theme passes.
@@ -392,6 +442,9 @@ pub fn audit(colors: &ThemeColors) -> Result<Vec<String>, Error> {
         fails.extend(p.edge_fails(edge, source)?);
     }
     fails.extend(p.tint_fails()?);
+    for (fill, grounds) in CODE_FILLS {
+        fails.extend(p.code_fill_fails(fill, grounds)?);
+    }
     // Text keeps its order: fg, then fg-muted, then fg-subtle, each further from the text color.
     let dark = p.get("canvas")?.l < 0.5;
     let l = |t: &str| p.get(t).map(|c| if dark { c.l } else { 1.0 - c.l });

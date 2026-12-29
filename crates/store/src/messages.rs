@@ -15,8 +15,8 @@ use crate::{Db, text, threading};
 const COLUMNS: &str = "account, thread, remote_id, message_id, in_reply_to, refs, \
     provider_thread, subject, sender, reply_to, to_list, cc_list, date, snippet, seen, starred, \
     answered, draft, attachments, has_attachments, automated, size, body_missing, bcc_list, \
-    list_post";
-const COLUMN_COUNT: usize = 25;
+    list_post, code";
+const COLUMN_COUNT: usize = 26;
 
 fn placeholders() -> String {
     (1..=COLUMN_COUNT)
@@ -95,9 +95,9 @@ pub fn upsert(
         Some(o) if body.missing && !o.body_missing => Some(stored_body(conn, o.id)?),
         _ => None,
     };
-    let (attachments, body) = match &kept {
-        Some((attachments, body)) => (attachments.as_slice(), body),
-        None => (meta.attachments.as_slice(), body),
+    let (attachments, code, body) = match &kept {
+        Some((attachments, code, body)) => (attachments.as_slice(), code, body),
+        None => (meta.attachments.as_slice(), &meta.code, body),
     };
     let answered =
         meta.flags.answered || (keep_answered && own.as_ref().is_some_and(|o| o.answered));
@@ -136,6 +136,7 @@ pub fn upsert(
         &body.missing,
         &bcc,
         &meta.list_post,
+        code,
     ];
     let id = match own.map(|o| o.id) {
         Some(id) => {
@@ -167,13 +168,14 @@ pub fn upsert(
     Ok(id)
 }
 
-/// Saves the body of a stored Message (contract v8) and indexes it. Call in a transaction.
+/// Saves the body of a stored Message (contract v8) with what only the body shows, and indexes it. Call in a transaction.
 /// Returns `false` when there is no such Message.
 pub fn set_body(
     conn: &Connection,
     account: AccountId,
     remote_id: &str,
     attachments: &[AttachmentInfo],
+    code: Option<&str>,
     body: &MessageBody,
 ) -> Result<bool> {
     if body.missing {
@@ -185,12 +187,14 @@ pub fn set_body(
         return Ok(false);
     };
     conn.prepare_cached(
-        "UPDATE messages SET attachments = ?, has_attachments = ?, body_missing = 0 WHERE id = ?",
+        "UPDATE messages SET attachments = ?, has_attachments = ?, code = ?, body_missing = 0
+         WHERE id = ?",
     )
     .db()?
     .execute(params![
         json(&attachments)?,
         attachments.iter().any(|a| !a.inline),
+        code,
         id.0
     ])
     .db()?;
@@ -232,19 +236,23 @@ fn save_body(
     Ok(())
 }
 
-/// The stored attachments and body of a Message.
-fn stored_body(conn: &Connection, id: MessageId) -> Result<(Vec<AttachmentInfo>, MessageBody)> {
+/// The stored body of a Message, and the attachments and sign-in code that came with it.
+fn stored_body(
+    conn: &Connection,
+    id: MessageId,
+) -> Result<(Vec<AttachmentInfo>, Option<String>, MessageBody)> {
     conn.prepare_cached(
-        "SELECT m.attachments, b.text, b.html FROM messages m
+        "SELECT m.attachments, m.code, b.text, b.html FROM messages m
          LEFT JOIN bodies b ON b.message = m.id WHERE m.id = ?",
     )
     .db()?
     .query_row([id.0], |r| {
         Ok((
             r.get::<_, Json<_>>(0)?.0,
+            r.get(1)?,
             MessageBody {
-                text: r.get(1)?,
-                html: r.get(2)?,
+                text: r.get(2)?,
+                html: r.get(3)?,
                 missing: false,
             },
         ))
@@ -348,7 +356,7 @@ macro_rules! message_columns {
          m.automated, m.size, b.text, b.html, m.reply_to,
          (SELECT json_group_array(folder) FROM (
              SELECT folder FROM message_folders WHERE message = m.id ORDER BY folder)),
-         m.body_missing, m.bcc_list, m.list_post"
+         m.body_missing, m.bcc_list, m.list_post, m.code"
     };
 }
 
@@ -381,7 +389,7 @@ pub fn by_id(
         .db()?;
     stmt.query_row([id.0], |r| {
         let (meta, body) = read(r)?;
-        Ok((ThreadId(r.get(27)?), meta, body))
+        Ok((ThreadId(r.get(28)?), meta, body))
     })
     .optional()
     .db()
@@ -414,6 +422,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<(MessageMeta, MessageBody)> {
         attachments: r.get::<_, Json<_>>(17)?.0,
         automated: r.get(18)?,
         list_post: r.get(26)?,
+        code: r.get(27)?,
         size: r.get::<_, i64>(19)?.try_into().unwrap_or(0),
     };
     let body = MessageBody {

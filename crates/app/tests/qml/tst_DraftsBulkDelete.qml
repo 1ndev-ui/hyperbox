@@ -102,7 +102,7 @@ Item {
     }
     // Every draft is there again after Undo, and none is checked.
     function undone() {
-        return { what: "Undo brings every draft back", until: () => view.count === 4 && !compose.bulk && !toast.visible, then: () => {
+        return { what: "Undo brings every draft back", until: () => view.count === 4 && !Object.keys(compose.bulks).length && !toast.visible, then: () => {
             check(subjects() === test.before, "the same drafts: " + subjects())
             check(!shell.selecting, "none is checked")
             toasts = []
@@ -151,6 +151,9 @@ Item {
                 check(!!find(shell.summaryPane, c => c.text === "4 drafts selected"), "the summary counts four")
                 check(shell.threads.checkedCount === 0, "no thread is checked")
                 click(barButton("Delete"))
+                check(shell.listPane.leavingRows.length === 4 && [0, 1, 2, 3].every(i => view.itemAtIndex(i).leaving), "the four rows leave together, on the click")
+                shell.endRemoval()
+                check(view.count === 0 && test.saved.length === 4 && toast.visible, "the list and the toast do not wait for the store")
             } },
             { what: "Delete discards the four", until: () => test.saved.length === 0 && view.count === 0 && toast.opened, then: () => {
                 oneToast("4 drafts discarded")
@@ -204,8 +207,8 @@ Item {
                 check(shell.checks.checkedCount === 1, "the selection stays")
                 undo()
             } },
-            { what: "Undo", until: () => view.count === 4 && test.saved.length === 4 && compose.sheet.opened, then: () => compose.sheet.close() },
-            { what: "add one", until: () => !compose.sheet.visible, then: () => {
+            { what: "Undo", until: () => view.count === 4 && test.saved.length === 4 && !toast.visible, then: () => {
+                check(!compose.sheet.visible, "the draft is back in the list, not open")
                 if (toast.visible) toast.close()
                 click(view.itemAtIndex(row("Plan 3")), Qt.LeftButton, Qt.ControlModifier)
                 check(shell.checks.checkedCount === 2, "Ctrl click adds it")
@@ -251,14 +254,16 @@ Item {
                 const rows = shell.checks.entries.filter(r => r.subject === "Plan 1" || r.subject === "Plan 2")
                 compose.discardDrafts(rows.concat([{ entryKey: "server/1/987654", draftId: "", serverMessage: 987654 }]))
             } },
-            { what: "a draft that fails stops no other", until: () => toast.opened && view.count === 2, then: () => {
+            { what: "a draft that fails stops no other", until: () => toast.opened && view.count === 2 && toast.message.includes("could not"), then: () => {
+                // The toast that came at once says what happened in the end.
+                toasts = [toast.message]
                 oneToast("2 drafts discarded, but Hyperbox could not discard 1")
                 undo()
             } },
             undone(),
             { what: "only drafts that fail", then: () => compose.discardDrafts([{ entryKey: "server/1/987654", draftId: "", serverMessage: 987654 }]) },
-            { what: "the person is told", until: () => toast.opened, then: () => {
-                check(!toasts[0].includes("discarded") && view.count === 4, "an error, and every draft stays: " + toasts)
+            { what: "the person is told", until: () => toast.opened && toast.error, then: () => {
+                check(!toast.message.includes("discarded") && view.count === 4, "an error, and every draft stays: " + toasts)
                 toast.close()
             } },
             { what: "the toast goes", until: () => !toast.visible },

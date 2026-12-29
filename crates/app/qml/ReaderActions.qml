@@ -445,7 +445,7 @@ Item {
         onShortcutsRequested: { close(); shell.openShortcutSheet("palette") }
         onActivated: item => {
             if (bulk)
-                actions.shell.removeTogether(rows, "move", item.folderId, item.label)
+                actions.shell.removeTogether(rows, "move", { destination: item.folderId, name: item.label })
             else {
                 actions.move(rows, item.folderId)
                 actions.moved(rows.map(r => r.id))

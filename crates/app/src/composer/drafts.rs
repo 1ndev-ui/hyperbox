@@ -389,14 +389,14 @@ impl Worker {
             }
             Action::DiscardMany(batch, json) => {
                 let targets: Vec<Target> = serde_json::from_str(&json).unwrap_or_default();
-                let (mut dropped, mut failed, mut reason) = (Vec::new(), 0, String::new());
-                for target in &targets {
+                let (mut dropped, mut failed, mut reason) = (Vec::new(), Vec::new(), String::new());
+                for (at, target) in targets.iter().enumerate() {
                     // One that fails stops none of the others.
                     match drop_one(s, target, &self.failures).await {
                         Ok(one) => dropped.push(one),
                         Err(e) => {
                             log::warn!("a selected draft was not discarded: {e}");
-                            failed += 1;
+                            failed.push(at);
                             if reason.is_empty() {
                                 reason = e.to_string();
                             }
@@ -406,8 +406,14 @@ impl Worker {
                 let done = dropped.len() as i32;
                 self.batches.keep(batch.clone(), dropped);
                 refresh(s, qt).await;
+                let failed = to_json(&failed);
                 let _ = qt.queue(move |c| {
-                    c.drafts_discarded(QString::from(batch), done, failed, QString::from(reason))
+                    c.drafts_discarded(
+                        QString::from(batch),
+                        done,
+                        QString::from(failed.as_str()),
+                        QString::from(reason),
+                    )
                 });
                 return;
             }

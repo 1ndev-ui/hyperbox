@@ -414,24 +414,27 @@ AppFrame {
     // A bulk Archive, Delete, Move to Inbox or Move (ActionBar README "Motion"): the rows fade
     // together over duration-exit, then fold while the rows below close the gap over
     // duration-base, then leave. The cursor goes to the thread that comes back to the reader, or
-    // to the first row after them; the toast names the count.
+    // to the first row after them; the toast names the count. The checked drafts leave the same
+    // way (`kind` "drafts"), each row by its entryKey. `detail`: a move's { destination, name },
+    // and for drafts how many checked ones stay (`kept`).
     property var removal: null
-    function removeTogether(rows, kind, destination = -1, name = "") {
+    function removeTogether(rows, kind, detail = {}) {
         // A second action while rows still leave: the first ends at once, so neither is lost.
         if (removal) {
             endRemoval()
-            rows = rows.filter(r => inbox.rowOf(r.id) >= 0)
+            rows = rows.filter(r => checks.rowOf(r.id) >= 0)
             if (rows.length === 0) return
         }
         const ids = rows.map(r => r.id)
-        const at = ids.map(id => inbox.rowOf(id)).filter(i => i >= 0)
-        let next = !paged && paneOpen && inbox.rowOf(heldThread) >= 0 && !ids.includes(heldThread) ? heldThread : -1
-        for (let i = Math.max(...at) + 1; i < list.listView.count && next < 0; i++)
-            if (!ids.includes(inbox.threadId(i))) next = inbox.threadId(i)
-        for (let i = Math.min(...at) - 1; i >= 0 && next < 0; i--)
-            if (!ids.includes(inbox.threadId(i))) next = inbox.threadId(i)
-        removal = { rows, kind, destination, name, next }
-        list.leavingThreads = ids
+        const at = ids.map(id => checks.rowOf(id)).filter(i => i >= 0)
+        const idAt = i => kind === "drafts" ? draftRows.get(i).entryKey : inbox.threadId(i)
+        let next = kind !== "drafts" && !paged && paneOpen && inbox.rowOf(heldThread) >= 0 && !ids.includes(heldThread) ? heldThread : null
+        for (let i = Math.max(...at) + 1; i < list.listView.count && next === null; i++)
+            if (!ids.includes(idAt(i))) next = idAt(i)
+        for (let i = Math.min(...at) - 1; i >= 0 && next === null; i--)
+            if (!ids.includes(idAt(i))) next = idAt(i)
+        removal = Object.assign({ rows, kind, next }, detail)
+        list.leavingRows = ids
         fadeRows.restart()
     }
     Timer {
@@ -448,15 +451,21 @@ AppFrame {
     function finishRemoval() {
         const r = removal
         removal = null
+        if (r.kind === "drafts") {
+            compose.discardDrafts(r.rows, r.kept)
+            list.leavingRows = []
+            if (draftsView && r.next !== null) list.currentIndex = draftRows.rowOf(r.next)
+            return
+        }
         for (const row of r.rows) {
             if (r.kind === "archive") inbox.archive(row.id)
             else if (r.kind === "delete") inbox.trash(row.id)
             else if (r.kind === "inbox") inbox.moveTo(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : actions.sourceFolder(row))
             else inbox.moveTo(row.id, r.destination, actions.sourceFolder(row))
         }
-        list.leavingThreads = []
+        list.leavingRows = []
         inbox.clearChecked()
-        if (r.next >= 0) list.currentIndex = inbox.rowOf(r.next)
+        if (r.next !== null) list.currentIndex = inbox.rowOf(r.next)
         if (r.kind === "archive" || r.kind === "delete") {
             const ids = r.rows.map(row => row.id)
             if (r.kind === "archive") offerUnarchive(ids)
@@ -702,6 +711,9 @@ AppFrame {
         canArchive: thread => actions.current?.id === thread && actions.current.inInbox && actions.current.canArchive
         onArchiveRequested: thread => inbox.archive(thread)
         onLeaving: root.endRemoval()
+        onDraftsTaken: (batch, keys) => draftRows.hide(batch, keys)
+        onDraftsSettled: (batch, stayed) => draftRows.settle(batch, stayed)
+        onDraftsReturned: batch => draftRows.giveBack(batch)
         // Undo of Send and archive: the thread is in the Inbox again and opens there.
         onArchiveUndone: thread => {
             MailService.unarchiveThread(thread)
@@ -1006,11 +1018,18 @@ AppFrame {
     function discardDraftRow(key) {
         const row = draftRows.entries.find(r => r.entryKey === key)
         if (!row) return
-        if (row.draftId) compose.discardDraft(row.draftId)
+        // Its row goes at once, as in a bulk discard. One that a composer holds is discarded there.
+        if (compose.canDiscard(row)) compose.discardDrafts([row])
+        else if (row.draftId) compose.discardDraft(row.draftId)
         else compose.discardDraftMessage({ id: row.serverMessage, draft_key: "" })
     }
     // Every checked draft goes with one toast. One that stays keeps its check.
-    function discardChecked() { compose.discardDrafts(draftRows.checkedRows()) }
+    function discardChecked() {
+        const rows = draftRows.checkedRows()
+        const going = rows.filter(r => compose.canDiscard(r))
+        if (!going.length) compose.discardDrafts(rows)
+        else removeTogether(going.map(r => Object.assign({ id: r.entryKey }, r)), "drafts", { kept: rows.length - going.length })
+    }
 
     // The words of the mailbox on screen: its title, and its empty state (reading.md "Mailboxes").
     readonly property string mailboxTitle: folder !== "" ? folder.split("/").pop()

@@ -107,6 +107,53 @@ KeyedListModel {
         if (checkedKeys.some(key => !shown.has(key))) setChecks(stay(checkedKeys))
     }
 
+    // The drafts of a bulk discard leave the list at once, as ThreadListModel's `hidden` threads do:
+    // { key, batch, settled } by entryKey. One stays out until the lists have dropped it.
+    property var hidden: []
+    // The owned locations from before the discard: a server copy whose local draft is gone is on
+    // its way out too, and never shows as a draft of its own meanwhile.
+    property var hiddenOwned: []
+    function hide(batch, keys) {
+        hiddenOwned = hiddenOwned.concat(owned)
+        hidden = hidden.concat(keys.map(key => ({ key, batch, settled: false })))
+    }
+    // The batch is done; `stayed` are the drafts that could not go. They keep their check.
+    function settle(batch, stayed) {
+        const back = hidden.filter(t => t.batch === batch && stayed.includes(t.key)).map(t => t.key)
+        for (const t of hidden) if (t.batch === batch) t.settled = true
+        hidden = hidden.filter(t => t.batch !== batch || !back.includes(t.key))
+        forget()
+        const shown = back.filter(key => rowOf(key) >= 0)
+        if (shown.length) setChecks(checkedKeys.concat(shown))
+    }
+    function giveBack(batch) {
+        hidden = hidden.filter(t => t.batch !== batch)
+        forget()
+    }
+    // Forgets the hidden drafts that the lists do not have any more.
+    function forget() {
+        if (hidden.length) {
+            const own = ownedKeys(owned), before = ownedKeys(hiddenOwned)
+            if (!server.some(d => isMirror(before, d) && !isMirror(own, d))) {
+                const listed = new Set(local.map(d => keyOf(d, true)).concat(server.map(d => keyOf(d, false))))
+                const left = hidden.filter(t => !t.settled || listed.has(t.key))
+                if (left.length !== hidden.length) hidden = left
+            }
+        }
+        if (!hidden.length && hiddenOwned.length) hiddenOwned = []
+    }
+    onLocalChanged: forget()
+    onServerChanged: forget()
+    onOwnedChanged: forget()
+
+    function keyOf(d, isLocal) { return (isLocal ? "local/" : "server/") + d.account + "/" + d.id }
+    function mirrorKey(account, messageId, remote) { return JSON.stringify([account, messageId, remote]) }
+    function ownedKeys(list) { return new Set(list.map(p => mirrorKey(p.account, p.messageId ?? "", p.location))) }
+    // Editing a foreign draft makes a local copy tied to that original location.
+    function isMirror(keys, d) {
+        return keys.has(mirrorKey(d.account, d.messageId, d.remote)) || keys.has(mirrorKey(d.account, "", d.remote))
+    }
+
     readonly property var replyThreads: {
         const threads = {}
         for (const d of local) {
@@ -117,21 +164,21 @@ KeyedListModel {
     entries: {
         if (!active) return []
         const rows = []
-        function mirrorKey(account, messageId, remote) { return JSON.stringify([account, messageId, remote]) }
-        const mirrors = new Set(owned.map(p =>
-            mirrorKey(p.account, p.messageId ?? "", p.location)))
+        const mirrors = ownedKeys(owned.concat(hiddenOwned))
+        const out = new Set(hidden.map(t => t.key))
         function add(d, isLocal) {
             if (scope >= 0 && scope !== d.account) return
+            const key = keyOf(d, isLocal)
+            if (out.has(key)) return
             const owner = accounts.find(a => a.id === d.account)
-            const key = d.account + "/" + d.id
             rows.push({
-                entryKey: (isLocal ? "local/" : "server/") + key,
+                entryKey: key,
                 draftId: isLocal ? String(d.id) : "", serverMessage: isLocal ? -1 : d.id,
                 accountId: d.account, account: owner?.tone ?? 1,
                 from: d.to.length ? qsTr("To %1").arg(d.to.join(", ")) : qsTr("No recipients"),
                 avatarName: d.to[0] || "?",
                 subject: d.subject || qsTr("No subject"), snippet: d.snippet || "",
-                date: d.updated, status: "draft", checked: marks.has((isLocal ? "local/" : "server/") + key)
+                date: d.updated, status: "draft", checked: marks.has(key)
             })
         }
         // Page the merged timeline. An old local draft must not sit above an unseen
@@ -140,9 +187,7 @@ KeyedListModel {
         for (const d of local)
             if (d.updated >= oldest) add(d, true)
         for (const d of server) {
-            // Editing a foreign draft makes a local copy tied to that original location.
-            if (!mirrors.has(mirrorKey(d.account, d.messageId, d.remote))
-                    && !mirrors.has(mirrorKey(d.account, "", d.remote))) add(d, false)
+            if (!isMirror(mirrors, d)) add(d, false)
         }
         return rows.sort((a,b) => b.date - a.date || a.entryKey.localeCompare(b.entryKey))
     }

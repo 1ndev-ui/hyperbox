@@ -15,6 +15,7 @@ use std::sync::{Mutex, PoisonError};
 use hyperbox_backends::{CERTIFICATE, Pinned, record_certificate};
 use hyperbox_core::contract::model::{Account, AccountId};
 use hyperbox_core::contract::{Blocked, Error, Result};
+use hyperbox_imap::Server;
 use hyperbox_imap::setup::bridge_certificate;
 use hyperbox_imap::{Fingerprint, ImapSettings, is_loopback};
 use hyperbox_sync::Event;
@@ -142,7 +143,7 @@ impl Service {
         }
         // The new date, when Bridge still shows the certificate being trusted.
         let read = match mail_server(&account) {
-            Some(server) => bridge_certificate(&server.imap).await.ok(),
+            Some(server) => bridge_certificate(&server).await.ok(),
             None => None,
         };
         for (pinned, fingerprint) in &changed {
@@ -203,7 +204,7 @@ impl Service {
                 .copied()
                 .filter(|first| changed.iter().all(|f| f == first));
             let read = match mail_server(&account) {
-                Some(server) => bridge_certificate(&server.imap).await.ok(),
+                Some(server) => bridge_certificate(&server).await.ok(),
                 None => None,
             };
             // Only a refused certificate, which Trust can trust; the read gives its date.
@@ -245,11 +246,13 @@ impl Service {
     }
 }
 
-/// The settings of an Account whose mail server is on this computer.
-fn mail_server(account: &Account) -> Option<ImapSettings> {
-    ImapSettings::from_account(account)
-        .ok()
-        .filter(|s| is_loopback(&s.imap.host))
+/// The server of an Account that is on this computer.
+fn mail_server(account: &Account) -> Option<Server> {
+    let settings = ImapSettings::from_account(account).ok()?;
+    [&settings.imap, &settings.smtp]
+        .into_iter()
+        .find(|server| is_loopback(&server.host))
+        .cloned()
 }
 
 /// Keeps `date` as the trusted certificate's date; none removes an old one.

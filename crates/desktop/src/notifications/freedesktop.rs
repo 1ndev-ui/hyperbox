@@ -3,6 +3,7 @@
 //! for one notification per account that changes in place.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -10,6 +11,8 @@ use zbus::message::Type;
 use zbus::proxy::SignalStream;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
+
+use crate::sound::{self, Sound};
 
 use super::{
     APP_ID, Capabilities, ICON, ICON_NAME, Notice, NoticeEvent, NoticeId, Notifier, Result,
@@ -24,6 +27,8 @@ pub struct Freedesktop {
     owners: MessageStream,
     // Only keep activation tokens for this process's own notices.
     active: HashMap<NoticeId, Option<String>>,
+    /// The sound files for a service that plays them.
+    sounds: PathBuf,
 }
 
 impl Freedesktop {
@@ -52,6 +57,7 @@ impl Freedesktop {
             signals,
             owners,
             active: HashMap::new(),
+            sounds: hyperbox_core::profile::home().join("sounds"),
         })
     }
 
@@ -68,6 +74,36 @@ impl Freedesktop {
             .to_string();
         Ok((daemon, reply.body().deserialize()?))
     }
+
+    /// Whether the service is in Do Not Disturb. Only some report it (KDE); the others say no.
+    async fn inhibited(&self, daemon: &str) -> bool {
+        let reply = self
+            .bus
+            .call_method(
+                Some(daemon),
+                PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(SERVICE, "Inhibited"),
+            )
+            .await;
+        reply.is_ok_and(|r| {
+            r.body()
+                .deserialize::<Value<'_>>()
+                .is_ok_and(|v| matches!(v, Value::Bool(true)))
+        })
+    }
+}
+
+/// The sound's file, for a service that plays it: written once to `folder`.
+fn sound_file(folder: &Path, sound: Sound) -> std::io::Result<PathBuf> {
+    let path = folder.join(sound.file());
+    if std::fs::read(&path).is_ok_and(|b| b == sound.wav()) {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(&path, sound.wav())?;
+    Ok(path)
 }
 
 fn capabilities(caps: &[String]) -> Capabilities {
@@ -89,8 +125,20 @@ impl Notifier for Freedesktop {
     }
 
     async fn show(&mut self, replaces: Option<&NoticeId>, notice: &Notice<'_>) -> Result<NoticeId> {
-        let (daemon, caps) = self.query().await?;
-        let caps = capabilities(&caps);
+        let (daemon, names) = self.query().await?;
+        let caps = capabilities(&names);
+        // A service with `sound` plays the file itself, so its Do Not Disturb applies.
+        let served = match notice.sound {
+            Some(sound) if names.iter().any(|c| c == "sound") => {
+                let folder = self.sounds.clone();
+                tokio::task::spawn_blocking(move || sound_file(&folder, sound))
+                    .await
+                    .ok()
+                    .and_then(|file| file.ok())
+                    .and_then(|path| path.into_os_string().into_string().ok())
+            }
+            _ => None,
+        };
         let replaces_id = replaces
             .filter(|id| id.service == daemon && self.active.contains_key(id))
             .map_or(0, |id| id.number);
@@ -127,12 +175,16 @@ impl Notifier for Freedesktop {
         // The pixels too, not only the icon name: the name needs an installed icon theme
         // entry. `icon-static` is about animation frames, so swaync and mako, which draw
         // images, do not list it.
-        let hints = HashMap::from([
+        let mut hints = HashMap::from([
             ("urgency", Value::from(1u8)),
             ("desktop-entry", Value::from(APP_ID)),
             ("category", Value::from(notice.category.freedesktop())),
             ("image-data", Value::from(pixels)),
         ]);
+        match &served {
+            Some(path) => hints.insert("sound-file", Value::from(path.as_str())),
+            None => hints.insert("suppress-sound", Value::from(true)),
+        };
         // Address this exact daemon: if it restarts mid-call, the new server must never
         // replace some other application's notice that happens to have the same number.
         let reply = self
@@ -160,6 +212,11 @@ impl Notifier for Freedesktop {
         };
         if id.number == 0 {
             return Err(zbus::Error::InvalidReply.into());
+        }
+        if let (Some(sound), None) = (notice.sound, &served)
+            && !self.inhibited(&id.service).await
+        {
+            sound::play(sound);
         }
         self.active.insert(id.clone(), None);
         Ok(id)

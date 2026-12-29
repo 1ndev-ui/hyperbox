@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the macOS app bundle from a built `hyperbox` binary: the Info.plist, the icon and the
-binary, nothing else. The release build (build.sh) then runs macdeployqt on it; a dev build
+"""Makes the macOS app bundle from a built `hyperbox` binary: the Info.plist, the binary, the icon and
+the sounds, nothing else. The release build (build.sh) then runs macdeployqt on it; a dev build
 (tools/hb.py) runs the bundle as it is, with Qt from Homebrew.
 
     python3 packaging/macos/bundle.py <binary> <out.app> --version X.Y.Z [--dev <profile>]
@@ -16,6 +16,7 @@ import subprocess
 
 HERE = pathlib.Path(__file__).resolve().parent
 ICONS = HERE.parents[1] / 'crates' / 'desktop' / 'data' / 'icons' / 'macos'
+SOUNDS = HERE.parents[1] / 'crates' / 'desktop' / 'data' / 'sounds'
 APP_ID = 'email.hyperbox.Hyperbox'
 
 
@@ -43,6 +44,9 @@ def make(binary, app, version, dev=None):
     suffix = '' if dev is None else '-dev'
     shutil.copy2(ICONS / f'Assets{suffix}.car', contents / 'Resources' / 'Assets.car')
     shutil.copy2(ICONS / f'hyperbox{suffix}.icns', contents / 'Resources' / 'hyperbox.icns')
+    # A notification names its sound by a file here (crates/desktop/src/sound.rs).
+    for sound in sorted(SOUNDS.glob('*.wav')):
+        shutil.copy2(sound, contents / 'Resources' / sound.name)
     # An ad hoc seal: macOS gives notifications and the Keychain's app identity only to a signed
     # bundle (the release build signs again after macdeployqt and vpk).
     subprocess.run(['codesign', '--force', '--deep', '--sign', '-', str(app)], check=True)

@@ -101,6 +101,7 @@ fn main() {
         platform.start_notification_activator();
     }
     hyperbox::agents::start();
+    hyperbox_desktop::sound::allow();
     let qml_preview = hyperbox::qml_dev::requested();
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();

@@ -252,6 +252,7 @@ AppFrame {
     // The composer's "Edit signature": the signature window for this From address.
     signal signatureWindowRequested(real account, int tone, string address, string name)
     signal mailRequested(int reason)
+    signal sendPressed()
     signal addAccount()
     // Opens Settings (Main.qml): the rail's settings button.
     signal openSettings(int reason)
@@ -694,6 +695,7 @@ AppFrame {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
         onAnswering: root.readerUsed()
+        onSendPressed: root.sendPressed()
         onSignatureEditRequested: (account, tone, address, name) => root.signatureWindowRequested(account, tone, address, name)
         // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
         outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)

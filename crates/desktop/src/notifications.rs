@@ -22,6 +22,8 @@ mod windows;
 use std::future::Future;
 use std::sync::LazyLock;
 
+use crate::sound::Sound;
+
 #[cfg(target_os = "linux")]
 pub use freedesktop::Freedesktop;
 #[cfg(target_os = "linux")]
@@ -77,7 +79,7 @@ impl NoticeId {
     }
 }
 
-/// What the notification is about (the freedesktop category); the desktop picks the sound.
+/// What the notification is about (the freedesktop category).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     /// New mail: `email.arrived`.
@@ -107,6 +109,8 @@ pub struct Notice<'a> {
     pub category: Category,
     /// Buttons as `(action, label)`, on a service with `actions`; a press reports `action`.
     pub buttons: &'a [(&'a str, &'a str)],
+    /// Played when the notification shows; `None` keeps it silent.
+    pub sound: Option<Sound>,
 }
 
 /// What the service can do. Hyperbox needs none of it to notify.
@@ -194,6 +198,10 @@ pub trait Notifier: Send {
         replaces: Option<&NoticeId>,
         notice: &Notice<'_>,
     ) -> impl Future<Output = Result<NoticeId>> + Send;
+    /// A sound with no notification: what it tells about shows in the window.
+    fn play(&mut self, sound: Sound) {
+        crate::sound::play(sound);
+    }
     /// Withdraws one of this process's notifications. An unknown id does nothing.
     fn close(&mut self, id: &NoticeId) -> impl Future<Output = Result<()>> + Send;
     /// On quit: withdraws all of them without waiting for each reply.

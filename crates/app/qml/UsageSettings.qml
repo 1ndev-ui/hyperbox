@@ -64,6 +64,7 @@ QtObject {
         }
         s.check_updates = flag(updates, "checkAutomatically", true)
         s.install_updates = flag(updates, "installAutomatically", true)
+        s.sounds = flag(notifications, "sounds", true)
         s.mark_read = text(reading, "markRead", "open")
         // Appearance
         s.mode = text(appearance, "mode", "system")

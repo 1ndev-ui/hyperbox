@@ -42,7 +42,10 @@ Item {
         function setForeground(value) { foreground = value }
         property bool calendarShown: false
         function setCalendarShown(value) { calendarShown = value }
-        function configure(all, json, twelveHour, codes) { scope = all; accounts = JSON.parse(json); shown = codes }
+        property bool sounds: false
+        property int sent: 0
+        function playSent() { sent++ }
+        function configure(all, json, twelveHour, codes, sounds) { scope = all; accounts = JSON.parse(json); shown = codes; portal.sounds = sounds }
         function stillRunning() { firstClose++ }
         // The Linux portal cannot be read: it asks again.
         function readBackground(login) { requestBackground(login) }
@@ -123,7 +126,16 @@ Item {
                   test.click(test.control(test.settings.nav, "General"))
               } },
             { what: "General shows", until: () => test.settings.section === "General" && !test.settings.pages.stack.busy,
-              then: () => test.click(test.control(test.settings, "Start Hyperbox at login")) },
+              then: () => {
+                  test.check(portal.sounds, "sounds play by default")
+                  test.shell.sendPressed()
+                  test.check(portal.sent === 1, "Send sounds")
+                  test.click(test.control(test.settings, "Play sounds"))
+                  test.check(!portal.sounds, "the switch reaches the bridge right away")
+                  test.shell.sendPressed()
+                  test.check(portal.sent === 1, "Send is silent with sounds off")
+                  test.click(test.control(test.settings, "Start Hyperbox at login"))
+              } },
             { what: "the desktop declines the login request", until: () => portal.backgroundReady && portal.loginRequests === 1,
               then: () => {
                   test.check(!test.control(test.settings, "Start Hyperbox at login").checked, "a denied login request restores the switch")

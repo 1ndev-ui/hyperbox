@@ -16,4 +16,5 @@ Numbers and baselines are in `docs/bench/README.md`. The owner's goal is memory 
 - An idle moment is a second in which the GUI thread used at most 5% of a core, never a count of wakes: the sync spinner wakes the GUI thread on every frame.
 - A part made before it shows costs its memory in every session. The calendar page is made hidden 1.5 s after the mail so that the first visit is instant (about 95 MB at start); the owner chose this. Make such a page lighter, do not remove its warm start. Settings makes every section at its first open and keeps them (about 100 MB).
 - Before you make a part "warm", measure it and say the MB in the PR: the owner decides each trade of memory for speed.
+- Qt Multimedia costs about 87 MB from its first sound (it loads FFmpeg). Play a sound with `hyperbox_desktop::sound`.
 - The headless bench did not see a scroll regression that the owner felt on the real display. Before a performance release, the owner tests the feel on the real display.

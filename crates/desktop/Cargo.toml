@@ -22,6 +22,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 ashpd = "0.12"
 futures-util = "0.3"
 ksni = "0.3.7"
+# libpulse, at the first sound.
+libloading = "0.8"
 
 # macOS: the user defaults and distributed notifications (appearance), UserNotifications,
 # NSProcessInfo (Low Power Mode) and SMAppService (open at login), through objc2.
@@ -29,12 +31,12 @@ ksni = "0.3.7"
 tokio = { version = "1", features = ["process"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter",
+    "std", "block2", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter",
     "NSEnumerator", "NSError", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo",
     "NSSet", "NSString", "NSURL", "NSUserDefaults", "NSValue",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "block2", "NSAccessibility", "NSWorkspace",
+    "std", "block2", "NSAccessibility", "NSSound", "NSWorkspace",
 ] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
     "std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory",
@@ -57,6 +59,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 [target.'cfg(windows)'.dependencies]
 # Explorer starts as a process for Show in folder (`windows/open.rs`).
 tokio = { version = "1", features = ["process"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Power", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Power", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }

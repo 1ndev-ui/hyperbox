@@ -3,7 +3,7 @@
 //! without loading bodies. A mail with a sign-in code has an alert of its own that shows the code.
 //! Calendar reminders: one per event occurrence (`reminders`).
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::original_message::qobject::{
     hyperbox_app_copy_text as copy_text, hyperbox_app_owns_clipboard as owns_clipboard,
@@ -17,6 +17,7 @@ use hyperbox_core::contract::store::NoticeMessage;
 use hyperbox_desktop::notifications::{
     self as desktop, Category, NoticeEvent, NoticeId, Notifier, debug,
 };
+use hyperbox_desktop::sound::Sound;
 use hyperbox_sync::{AccountState, CalendarOutcome, Event, OutboxId, OutboxState};
 use jiff::tz::TimeZone;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -79,6 +80,18 @@ impl Key {
             self,
             Key::Event(_) | Key::Missed | Key::Updates(_) | Key::Booking(_)
         )
+    }
+
+    /// The sound of a new notice; the app's own notices are silent.
+    fn sound(self) -> Option<Sound> {
+        match self {
+            Key::Mail(_) | Key::Code(..) | Key::NoReply(..) => Some(Sound::NewMail),
+            Key::Failed(..) => Some(Sound::Failed),
+            Key::Event(_) | Key::Missed | Key::Updates(_) | Key::Booking(_) => {
+                Some(Sound::Calendar)
+            }
+            Key::SignIn(_) | Key::Background | Key::AppUpdate => None,
+        }
     }
 }
 
@@ -309,6 +322,9 @@ fn code_notices(
 
 /// Above the [`Notifier`]: which mail gets a notification, one per account, kept current.
 /// The same on every OS; only the notifier is per OS (docs/adr/0010).
+/// Notices that come together (a sync of several accounts, a mail and its code) sound once.
+const SOUND_GAP: Duration = Duration::from_secs(3);
+
 struct Delivery<N> {
     desktop: Option<N>,
     shown: HashMap<Key, (NoticeId, Notice)>,
@@ -327,6 +343,9 @@ struct Delivery<N> {
     booking_ids: HashMap<u64, String>,
     /// The label of the app update's button, if it has one.
     update_button: Option<String>,
+    /// Settings › General › Sounds.
+    sounds: bool,
+    last_sound: Option<Instant>,
 }
 
 impl<N: Notifier> Delivery<N> {
@@ -342,6 +361,8 @@ impl<N: Notifier> Delivery<N> {
             synced: false,
             booking_ids: HashMap::new(),
             update_button: None,
+            sounds: false,
+            last_sound: None,
         }
     }
 
@@ -379,7 +400,29 @@ impl<N: Notifier> Delivery<N> {
         .await;
     }
 
+    /// `sound`, unless Sounds is off or another one just played.
+    fn audible(&self, sound: Option<Sound>) -> Option<Sound> {
+        sound.filter(|_| self.sounds && self.last_sound.is_none_or(|at| at.elapsed() >= SOUND_GAP))
+    }
+
+    /// A sound for what the active window shows itself, so it gets no notification.
+    fn play(&mut self, sound: Sound) {
+        let Some(sound) = self.audible(Some(sound)) else {
+            return;
+        };
+        self.last_sound = Some(Instant::now());
+        match &mut self.desktop {
+            Some(bus) => bus.play(sound),
+            None => hyperbox_desktop::sound::play(sound),
+        }
+    }
+
     async fn show(&mut self, key: Key, notice: Notice) -> bool {
+        self.show_with(key, notice, key.sound()).await
+    }
+
+    async fn show_with(&mut self, key: Key, notice: Notice, sound: Option<Sound>) -> bool {
+        let sound = self.audible(sound);
         let Some(bus) = &mut self.desktop else {
             debug(|| format!("{key:?}: not sent: no notification service"));
             return false;
@@ -416,6 +459,7 @@ impl<N: Notifier> Delivery<N> {
             body: &notice.body,
             category,
             buttons,
+            sound,
         };
         let replaces = previous.map(|(id, _)| id.clone());
         match bus.show(replaces.as_ref(), &text).await {
@@ -425,6 +469,9 @@ impl<N: Notifier> Delivery<N> {
                     _ => format!("{key:?}: sent id {} ({})", id.number(), bus.kind()),
                 });
                 self.shown.insert(key, (id, notice));
+                if sound.is_some() {
+                    self.last_sound = Some(Instant::now());
+                }
                 true
             }
             Err(e) => {
@@ -556,15 +603,26 @@ impl<N: Notifier> Delivery<N> {
         }
         for (from, notice, sent) in notices {
             let key = Key::Code(account, from);
-            // A notice that named only this mail, before its body came, becomes the code's.
+            let mut sound = key.sound();
+            // A notice that named only this mail, before its body came, becomes the code's: it
+            // sounded already.
             if !self.shown.contains_key(&key)
                 && self.arrivals.get(&account).is_some_and(|a| a.is_empty())
                 && let Some(mail) = self.shown.remove(&Key::Mail(account))
             {
                 self.shown.insert(key, mail);
+                sound = None;
             }
-            self.codes.insert(key, sent);
-            if !self.show(key, notice).await {
+            // The same code with new words (its account got a name) is not new mail.
+            let message = sent.message;
+            if self
+                .codes
+                .insert(key, sent)
+                .is_some_and(|old| old.message == message)
+            {
+                sound = None;
+            }
+            if !self.show_with(key, notice, sound).await {
                 self.withdraw(key).await;
             }
         }
@@ -577,6 +635,7 @@ impl<N: Notifier> Delivery<N> {
                 prefs.scope, prefs.foreground, prefs.accounts
             )
         });
+        self.sounds = prefs.sounds;
         if prefs.foreground {
             self.code_mail.clear();
         }
@@ -591,12 +650,13 @@ impl<N: Notifier> Delivery<N> {
                 self.withdraw(key).await;
             } else if let Key::Mail(account) | Key::Code(account, _) = key {
                 // A narrower scope drops the mail it no longer covers; Nothing withdraws.
-                self.refresh(account, &prefs).await;
+                self.refresh(account, &prefs, false).await;
             }
         }
     }
 
-    async fn refresh(&mut self, account: AccountId, prefs: &Preferences) {
+    /// `arrived`: new mail came in. Else mail was read, moved or got its body, which is silent.
+    async fn refresh(&mut self, account: AccountId, prefs: &Preferences, arrived: bool) {
         self.refresh_codes(account, prefs).await;
         let Some(arrivals) = self.arrivals.get(&account) else {
             return;
@@ -647,7 +707,9 @@ impl<N: Notifier> Delivery<N> {
             .as_secs() as i64;
         let notice = mail_notice(&mut rows, arrivals, name, people, now).expect("nonempty above");
         let remaining = rows.iter().map(|r| (r.id, arrivals[&r.id])).collect();
-        if self.show(Key::Mail(account), notice).await {
+        let key = Key::Mail(account);
+        let sound = key.sound().filter(|_| arrived);
+        if self.show_with(key, notice, sound).await {
             self.arrivals.insert(account, remaining);
         } else {
             self.withdraw(Key::Mail(account)).await;
@@ -676,12 +738,12 @@ impl<N: Notifier> Delivery<N> {
                             .extend(messages.iter().map(|(id, _)| (*id, until)));
                     }
                     self.arrivals.entry(account).or_default().extend(messages);
-                    self.refresh(account, &prefs).await;
+                    self.refresh(account, &prefs, true).await;
                 }
             }
             Event::ThreadsChanged { account } => {
                 let prefs = prefs.borrow().clone();
-                self.refresh(account, &prefs).await;
+                self.refresh(account, &prefs, false).await;
             }
             Event::NoReply {
                 account,
@@ -747,9 +809,6 @@ impl<N: Notifier> Delivery<N> {
                 id,
                 state: OutboxState::Failed(reason),
             } => {
-                if prefs.borrow().foreground {
-                    return;
-                }
                 let Ok(items) = service().engine.outbox().await else {
                     return;
                 };
@@ -760,6 +819,7 @@ impl<N: Notifier> Delivery<N> {
                     return;
                 };
                 if prefs.borrow().foreground {
+                    self.play(Sound::Failed);
                     return;
                 }
                 let subject = text_or(&item.subject, "No subject");
@@ -800,7 +860,8 @@ impl<N: Notifier> Delivery<N> {
                                 kind: Notifies::Change,
                             }),
                         };
-                        self.show(Key::Event(id), notice).await;
+                        self.show_with(Key::Event(id), notice, Some(Sound::Failed))
+                            .await;
                     }
                 }
                 CalendarOutcome::Sent { request, .. } => {
@@ -1376,7 +1437,7 @@ pub(super) async fn run<N, F>(
                     // Reconcile visible notifications with SQLite. Historical arrivals are never replayed.
                     let current = prefs.borrow().clone();
                     for account in state.arrivals.keys().chain(state.code_mail.keys()).copied().collect::<HashSet<_>>() {
-                        state.refresh(account, &current).await;
+                        state.refresh(account, &current, false).await;
                     }
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
@@ -1662,6 +1723,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn notices_that_come_together_sound_once_and_changes_are_silent() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        let sounds = || {
+            driver
+                .log()
+                .shown
+                .iter()
+                .map(|s| s.sound)
+                .collect::<Vec<_>>()
+        };
+        let (work, home) = (Key::Mail(AccountId(1)), Key::Mail(AccountId(2)));
+        delivery.show(work, text("Sounds is off")).await;
+        delivery.sounds = true;
+        delivery.show(Key::Background, text("Still running")).await;
+        delivery.show_with(work, text("One was read"), None).await;
+        // A notification that the service refuses does not use up the sound.
+        driver.log().failing = true;
+        delivery.show(home, text("1 new message")).await;
+        driver.log().failing = false;
+        delivery.show(work, text("2 new messages")).await;
+        delivery.show(home, text("1 new message")).await;
+        assert_eq!(sounds(), [None, None, None, Some(Sound::NewMail), None]);
+        delivery.last_sound = None;
+        delivery.show(Key::Event(1), text("Stand-up")).await;
+        delivery.last_sound = None;
+        delivery
+            .show(Key::Failed(AccountId(1), OutboxId(1)), text("Not sent"))
+            .await;
+        assert_eq!(sounds()[5..], [Some(Sound::Calendar), Some(Sound::Failed)]);
+        // The active window shows a failed send itself: only its sound plays.
+        delivery.play(Sound::Failed);
+        assert!(driver.log().played.is_empty());
+        delivery.last_sound = None;
+        delivery.play(Sound::Failed);
+        assert_eq!(driver.log().played, [Sound::Failed]);
+    }
+
+    #[tokio::test]
+    async fn a_code_sounds_once_and_not_after_the_notice_of_its_mail() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        delivery.sounds = true;
+        let account = AccountId(1);
+        let mail = code_mail(1, 9_000, "a@example.com", "Sign in");
+        let threads = [code_thread(&mail, Some("113377"))];
+        let now = 9_010_000;
+        for name in [None, Some("Work")] {
+            delivery.last_sound = None;
+            delivery
+                .show_codes(account, std::slice::from_ref(&mail), &threads, name, now)
+                .await;
+        }
+        // The body of the next mail comes after its notice.
+        let late = code_mail(2, 9_005, "b@example.com", "Sign in");
+        let threads = [code_thread(&late, Some("482913"))];
+        delivery.withdraw_codes(account, &HashSet::new()).await;
+        delivery.arrivals.insert(account, Arrivals::default());
+        delivery.last_sound = None;
+        delivery.show(Key::Mail(account), text("Sign in")).await;
+        delivery.last_sound = None;
+        delivery
+            .show_codes(account, &[late], &threads, None, now)
+            .await;
+        let sounds: Vec<_> = driver.log().shown.iter().map(|s| s.sound).collect();
+        let new = Some(Sound::NewMail);
+        assert_eq!(sounds, [new, None, new, None]);
+    }
+
+    #[tokio::test]
     async fn the_app_update_carries_its_next_step_and_stays_while_the_window_is_active() {
         use hyperbox_desktop::notifications::fake;
         let (notifier, driver) = fake::fake();
@@ -1705,6 +1838,7 @@ mod tests {
                 calendar_shown: false,
                 twelve_hour: false,
                 codes: true,
+                sounds: true,
             })
             .await;
         assert!(driver.log().closed.is_empty());
@@ -1722,6 +1856,7 @@ mod tests {
             calendar_shown: false,
             twelve_hour: false,
             codes: true,
+            sounds: true,
         };
         let event = |thread| Event::NoReply {
             account: AccountId(1),
@@ -1764,6 +1899,7 @@ mod tests {
             calendar_shown: false,
             twelve_hour: false,
             codes: true,
+            sounds: true,
         };
         assert_eq!(prefs.scope(AccountId(1)), Scope::Nothing);
         assert_eq!(prefs.scope(AccountId(2)), Scope::All);

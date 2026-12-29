@@ -273,6 +273,7 @@ impl qobject::Booking {
 
     fn use_demo(&self, name: &QString) {
         let name = name.to_string();
+        bookings().set_demo_calls(&name);
         service().spawn(async move { bookings().use_demo(&name).await });
     }
 }

@@ -16,6 +16,8 @@ HB-067 called org.freedesktop.Notifications directly from the app's delivery cod
 - **The Background portal never gates notifications**: the notifier starts on its own task when the app starts. The background request has a 30 s timeout; its answer only decides whether closing the window quits (when there is no tray).
 - **Check command**: `hyperbox --test-notification` sends one "Hyperbox test" notification through the same notifier and exits. It does not open or wake a running Hyperbox.
 
+- **Sound**: a `Notice` names its sound, or none (0031).
+
 ## Consequences
 - A new OS needs one `Notifier` implementation and a `connect` choice; no rule changes.
 - `Delivery` tests use the fake; the D-Bus test uses a private `dbus-daemon` with a fake server.

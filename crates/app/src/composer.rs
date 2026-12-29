@@ -99,6 +99,31 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "discardDraft"]
         fn discard_draft(self: &Composer, id: &QString, revision: i32);
+        /// Discards many drafts off the GUI thread: `[{ draft, message }]`, a local draft's id or
+        /// a server draft's message id. `batch` names them for restoreDrafts; the last two batches
+        /// are kept.
+        #[qinvokable]
+        #[cxx_name = "discardDrafts"]
+        fn discard_drafts(self: &Composer, batch: &QString, drafts: &QString);
+        /// The answer to discardDrafts: how many are discarded, how many stay, and why the first
+        /// of those stays.
+        #[qsignal]
+        #[cxx_name = "draftsDiscarded"]
+        fn drafts_discarded(
+            self: Pin<&mut Composer>,
+            batch: QString,
+            done: i32,
+            failed: i32,
+            reason: QString,
+        );
+        /// Undoes discardDrafts. The drafts that did not come back stay in the batch, so a second
+        /// call tries only those again.
+        #[qinvokable]
+        #[cxx_name = "restoreDrafts"]
+        fn restore_drafts(self: &Composer, batch: &QString);
+        #[qsignal]
+        #[cxx_name = "draftsRestored"]
+        fn drafts_restored(self: Pin<&mut Composer>, batch: QString, failed: i32, reason: QString);
         #[qinvokable]
         #[cxx_name = "openDraft"]
         fn open_draft(self: &Composer, id: &QString);

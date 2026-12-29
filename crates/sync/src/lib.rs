@@ -1020,6 +1020,18 @@ impl Engine {
         self.local(move |s| local::trash(s, thread)).await
     }
 
+    /// Moves one server draft to the trash, and not the Thread it answers. Gives the Folders it
+    /// was in, for [`Engine::restore`]. `Error::Invalid` when it is not in Drafts any more.
+    pub async fn trash_draft(&self, message: MessageId) -> Result<Vec<FolderId>> {
+        let (account, folders) = self
+            .inner
+            .db
+            .call(move |s| local::trash_draft(s, message))
+            .await?;
+        self.changed(account);
+        Ok(folders)
+    }
+
     /// Undoes [`Engine::trash`]: each Message in the trash goes back to its own Folders, as they
     /// were before. `Error::NotFound` when no Message is left.
     pub async fn restore(&self, messages: Vec<(MessageId, Vec<FolderId>)>) -> Result<()> {

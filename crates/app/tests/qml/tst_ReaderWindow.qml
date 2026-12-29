@@ -10,7 +10,7 @@ import "../../../ui/tests/support"
 // thread while the main window goes to another thread and mailbox. Its keys, bar and menus act on
 // its thread alone, a reply opens in a compose window, and Esc closes it. An archive there closes
 // it, also with the menu still open, and its Undo is in the main window; so does a delete. A
-// draft's row has no menu.
+// draft's row does not offer it.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -76,7 +76,11 @@ Item {
             } },
             { what: "the drafts", until: () => shell.draftsView && view.itemAtIndex(0)?.model.status === "draft", then: () => {
                 click(view.itemAtIndex(0), Qt.RightButton)
-                check(!actions.menu.visible, "a draft's row has no menu")
+            } },
+            { what: "a draft's row has a menu", until: () => actions.menu.opened, then: () => {
+                for (let i = 0; i < actions.menu.count; i++)
+                    check(actions.menu.itemAt(i).entry?.id !== "openWindow", "a draft does not open in a thread's window")
+                actions.dismiss()
                 shell.go(-1, "inbox", "")
             } },
             { what: "a thread is open", until: () => shell.mailbox === "inbox" && shell.thread !== null && view.count > 3, then: () => {

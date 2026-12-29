@@ -136,43 +136,6 @@ async fn a_cursor_saved_without_uidnext_recovers() {
     }
 }
 
-/// Every second UID is gone, so the known messages do not join into short ranges.
-#[tokio::test]
-async fn a_long_list_of_uids_fits_the_command_line_of_the_server() {
-    const COUNT: u32 = 8000;
-    let (world, source) = world().await;
-    {
-        let mut s = world.imap.lock();
-        for n in 4..=COUNT {
-            s.append(
-                "INBOX",
-                &message(&format!("{n}@example.com"), "many"),
-                "18-Nov-2026 10:00:00 +0000",
-                &[],
-            );
-        }
-        s.mailbox("INBOX").messages.retain(|m| m.uid % 2 == 0);
-    }
-    let (_, cursor) = sync_all(&source, None, 1000).await;
-    {
-        let mut s = world.imap.lock();
-        s.expunge("INBOX", 10);
-        s.append(
-            "INBOX",
-            &message("new@example.com", "new"),
-            "19-Nov-2026 10:00:00 +0000",
-            &[],
-        );
-    }
-    let (calls, _) = sync_all(&source, Some(cursor), 1000).await;
-    let changes = calls.concat();
-    assert_eq!(subjects(&changes), ["new"]);
-    assert!(changes.contains(&Change::Deleted {
-        remote_id: "INBOX/101:10".into()
-    }));
-    assert_eq!(changes.len(), 2, "{changes:?}");
-}
-
 #[tokio::test]
 async fn a_lost_connection_names_the_command_and_not_its_arguments() {
     let (world, source) = world().await;

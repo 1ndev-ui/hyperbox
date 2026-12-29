@@ -128,7 +128,7 @@ test("the events of 0.1.38 arrive under their current names", () => {
     ["app.calendar.event.created", { via: "button", count: 1 }],
     ["app.onboarding.signed_in", { provider: "gmail" }],
     ["app.update.installed", { to_version: "0.1.39" }],
-    ["app.settings.usage_data.disabled", { where: "settings", days: 3 }],
+    ["app.settings.usage_data.disabled", { where: "settings" }],
   ]);
 });
 
@@ -168,6 +168,28 @@ test("a body that is not a batch is refused and nothing goes on", async () => {
     assert.equal((await worker.fetch(post(body), env())).status, 400);
   }
   assert.equal((await worker.fetch(post(null, { raw: new TextEncoder().encode("{oops") , gzip: false }), env())).status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test("the count of a switch-off goes on with no ID, no country and nothing about the system", async () => {
+  const calls = capture();
+  const off = { event: "app.settings.usage_data.disabled", at: NOW, props: { where: "notice", days: 3 }, run: "019b0a6e-2f4c-7a1b-9c3d-4e5f60718293" };
+  const res = await worker.fetch(post({ common: { ...good.common, internal: true }, events: [off] }, { country: "DE" }), env());
+  assert.equal(res.status, 204);
+  assert.deepEqual(calls[0].body.batch, [{
+    event: "app.settings.usage_data.disabled",
+    distinct_id: "usage-data-off",
+    timestamp: new Date(NOW).toISOString(),
+    properties: { internal: true, where: "notice", source: "app", $geoip_disable: true, $process_person_profile: false },
+  }]);
+});
+
+test("with no ID, only one count of a switch-off is taken", async () => {
+  const calls = capture();
+  const off = { event: "app.settings.usage_data.disabled", at: NOW, props: { where: "settings" } };
+  for (const events of [good.events, [off, off], [off, good.events[0]], [{ ...off, at: NOW - 9 * 86400e3 }], [null], []]) {
+    assert.equal((await worker.fetch(post({ common: good.common, events }), env())).status, 400);
+  }
   assert.equal(calls.length, 0);
 });
 

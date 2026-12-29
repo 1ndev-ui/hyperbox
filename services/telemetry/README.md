@@ -15,6 +15,7 @@ Zero dependencies, like the other services: TypeScript that `wrangler` bundles a
 ```
 
 - At most 100 events; `at` is milliseconds since 1970, at most 8 days old and 1 hour ahead.
+- A body with no `id` holds exactly one `app.settings.usage_data.disabled`: the count of a person who turned usage data off. Only `where` and the team's `internal` mark go on, with no country, and every such count has the same `distinct_id` (`usage-data-off`).
 - An event, a property or a value that `schema.json` does not allow is dropped without an error; the rest goes on.
 - `204` when it is done (or nothing was left), `400` for a body that is not a batch, `413` too large, `429` more than 30 batches a minute from one address, `503` when PostHog did not take it (the app keeps the batch and tries later).
 

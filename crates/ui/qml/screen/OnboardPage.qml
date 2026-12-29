@@ -8,6 +8,7 @@ import Hyperbox.Ui
 // By default the column sits a little above the middle of the free space: 2 parts above, 3
 // below, as CSS flex shares it (Qt's stretch factors would share only what is left after each
 // gap's minimum). A page that keeps its column still between steps sets `columnTop` itself.
+// `bottomRoom` is the least space under the column: more when a line sits at the page's bottom.
 // `changeStep()` cross-fades the step under the scene (`step`: the words and what follows them):
 // out over duration-slow, 6 px up (ease-exit), then `stepSwapped` (the page shows the new step),
 // in over duration-slow from 8 px below (ease-enter). Only opacity and a transform move, so the
@@ -21,6 +22,7 @@ Flickable {
     readonly property alias column: column
     property real columnWidth: 380
     property real columnTop: Math.max(Theme.space6, 0.4 * (height - column.implicitHeight))
+    property real bottomRoom: Theme.space6
     property Item step: null
     readonly property bool stepFading: stepFade.running
     readonly property bool leaving: leaveAnimation.running
@@ -53,7 +55,7 @@ Flickable {
             Layout.maximumWidth: page.columnWidth
             spacing: 0
         }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: Theme.space6 }
+        Item { Layout.fillHeight: true; Layout.minimumHeight: page.bottomRoom }
     }
     WheelScroller { flickable: page; enabled: page.contentHeight > page.height }
 

@@ -70,9 +70,21 @@ impl Transport for Fake {
     }
 }
 
-fn dir() -> PathBuf {
+/// The folder of an install that no one told yet.
+fn untold_dir() -> PathBuf {
     let d = std::env::temp_dir().join(format!("hb-analytics-{}", new_id()));
     std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// The folder of an install whose person knows about the usage data.
+fn dir() -> PathBuf {
+    let d = untold_dir();
+    let told = State {
+        told: true,
+        ..State::default()
+    };
+    told.save(&d).unwrap();
     d
 }
 
@@ -505,70 +517,180 @@ async fn a_refused_batch_is_dropped_not_sent_again() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
+async fn off_sends_one_count_with_no_id_then_nothing_and_on_starts_a_new_id() {
     let (dir, fake) = (dir(), Fake::default());
-    let first_id = {
-        let id = Arc::new(Mutex::new(String::new()));
-        let got = id.clone();
-        with_service(&dir, &fake, |tx, f, d| async move {
-            tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
-                .unwrap();
-            tx.send(feature(Feature::Reply, Via::Shortcut)).unwrap();
-            // This minute's counts go with the last batch, not lost.
-            tx.send(Command::Count(Count::SyncError {
-                provider: Provider::Imap,
-                kind: ErrorKind::Offline,
-            }))
+    let first_id = Arc::new(Mutex::new(String::new()));
+    let got = first_id.clone();
+    with_service(&dir, &fake, |tx, f, d| async move {
+        tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
             .unwrap();
-            settle().await;
-            *got.lock().unwrap() = State::load(&d).id.unwrap_or_default();
-            tx.send(Command::Switch(false, Where::Settings)).unwrap();
-            settle().await;
-            assert_eq!(
-                f.events(),
-                [
-                    "app.accounts.account.added",
-                    "app.mail.reply.started",
-                    "app.sync.failed",
-                    "app.settings.usage_data.disabled"
-                ]
-            );
-            let state = State::load(&d);
-            assert!(
-                !state.enabled
-                    && state.id.is_none()
-                    && state.queue.is_empty()
-                    && state.counts.is_empty()
-            );
-            // Off: nothing is kept or sent, also at the next ticks.
-            tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
-                .unwrap();
-            advance(FIRST_TICK + TICK).await;
-            assert_eq!(f.events().len(), 4);
-            assert!(State::load(&d).queue.is_empty());
-            quit(&tx).await;
-        })
-        .await;
-        id.lock().unwrap().clone()
-    };
-    assert_eq!(
-        fake.batches()[0]["id"],
-        first_id.as_str(),
-        "the last event goes with the old ID"
-    );
+        tx.send(Command::Count(Count::RenderFallback)).unwrap();
+        // An `app.active` that waits is dropped too.
+        tx.send(Command::ActiveAgain(ActiveTrigger::Accounts))
+            .unwrap();
+        settle().await;
+        *got.lock().unwrap() = State::load(&d).id.unwrap_or_default();
+        tx.send(Command::Switch(false, SwitchPlace::Settings))
+            .unwrap();
+        settle().await;
+        // What waited is not sent, and the count says only where the switch was.
+        assert_eq!(
+            f.batches(),
+            [json!({
+                "common": {},
+                "events": [{
+                    "event": "app.settings.usage_data.disabled",
+                    "at": START,
+                    "props": { "where": "settings" },
+                }],
+            })]
+        );
+        let state = State::load(&d);
+        assert!(
+            !state.enabled
+                && state.id.is_none()
+                && state.queue.is_empty()
+                && state.counts.is_empty()
+        );
+        // Off: nothing is kept or sent, also at the next ticks, and off again counts once.
+        tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
+            .unwrap();
+        tx.send(Command::Switch(false, SwitchPlace::Settings))
+            .unwrap();
+        advance(FIRST_TICK + TICK).await;
+        assert_eq!(f.batches().len(), 1);
+        assert!(State::load(&d).queue.is_empty());
+        quit(&tx).await;
+    })
+    .await;
+    let first_id = first_id.lock().unwrap().clone();
+    assert_eq!(first_id.len(), 36);
     // The next start stays off.
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         advance(FIRST_TICK).await;
-        assert_eq!(fake.events().len(), 4);
-        tx.send(Command::Switch(true, Where::Settings)).unwrap();
+        assert_eq!(fake.batches().len(), 1);
+        tx.send(Command::Switch(true, SwitchPlace::Settings))
+            .unwrap();
         settle().await;
         let events = fake.events();
         assert_eq!(events.last().unwrap(), "app.settings.usage_data.enabled");
         let last = fake.batches().last().unwrap().clone();
+        assert_eq!(last["id"].as_str().unwrap().len(), 36);
         assert_ne!(last["id"], first_id.as_str());
         quit(&tx).await;
     })
     .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_teams_switch_off_says_only_that_it_is_the_teams() {
+    let (dir, fake) = (dir(), Fake::default());
+    let mut config = config(&dir, &fake);
+    let sender = fake.clone();
+    config.setup = Box::new(move || Setup {
+        common: Common {
+            internal: true,
+            ..common()
+        },
+        transport: Some(Box::new(sender)),
+        events: Vec::new(),
+    });
+    let (tx, rx) = unbounded_channel();
+    tx.send(Command::Switch(false, SwitchPlace::Notice))
+        .unwrap();
+    let (reply, _done) = mpsc::channel();
+    tx.send(Command::Quit(true, reply)).unwrap();
+    run(config, rx, Arc::new(AtomicBool::new(true)), clock).await;
+    let batches = fake.batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0]["common"], json!({ "internal": true }));
+    assert!(batches[0].get("id").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_goes_before_the_person_was_told() {
+    let (dir, fake) = (untold_dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        for _ in 0..BATCH_AT {
+            tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
+                .unwrap();
+        }
+        advance(FIRST_TICK + TICK).await;
+        assert!(fake.batches().is_empty());
+        quit(&tx).await;
+        assert!(fake.batches().is_empty(), "nor at the quit");
+    })
+    .await;
+    assert!(State::load(&dir).queue.len() > BATCH_AT);
+    // They went on: what waited goes now.
+    with_service(&dir, &fake, |tx, fake, dir| async move {
+        advance(FIRST_TICK).await;
+        assert!(fake.batches().is_empty(), "a new start does not tell");
+        tx.send(Command::Told(true)).unwrap();
+        settle().await;
+        assert!(fake.events().len() > BATCH_AT);
+        assert!(State::load(&dir).told);
+        quit(&tx).await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_person_who_only_saw_the_notice_shares_from_the_next_start() {
+    let (dir, fake) = (untold_dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        tx.send(Command::Told(false)).unwrap();
+        advance(FIRST_TICK + TICK).await;
+        quit(&tx).await;
+        assert!(fake.batches().is_empty());
+    })
+    .await;
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        advance(FIRST_TICK).await;
+        assert!(fake.events().contains(&"app.active".to_owned()));
+        quit(&tx).await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn off_before_any_send_leaves_only_the_count() {
+    let (dir, fake) = (untold_dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, dir| async move {
+        tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
+            .unwrap();
+        tx.send(Command::Switch(false, SwitchPlace::Onboarding))
+            .unwrap();
+        advance(FIRST_TICK + TICK).await;
+        assert_eq!(fake.events(), ["app.settings.usage_data.disabled"]);
+        assert!(State::load(&dir).told);
+        quit(&tx).await;
+    })
+    .await;
+}
+
+#[test]
+fn an_install_from_before_the_notice_keeps_its_id_and_waits() {
+    let dir = untold_dir();
+    let state = State {
+        id: Some("an-old-id".into()),
+        ..State::default()
+    };
+    state.save(&dir).unwrap();
+    // The file of that version has no `told`.
+    let path = std::fs::read_dir(&dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut old: Map<String, Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(old.remove("told").is_some());
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let state = State::load(&dir);
+    assert!(state.enabled && !state.told);
+    assert_eq!(state.id.as_deref(), Some("an-old-id"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -884,11 +1006,10 @@ fn every_event() -> Vec<Event> {
             stage: None,
         },
         Event::AnalyticsDisabled {
-            place: Where::Onboarding,
-            days: 3,
+            place: SwitchPlace::Onboarding,
         },
         Event::AnalyticsEnabled {
-            place: Where::Settings,
+            place: SwitchPlace::Settings,
         },
     ];
     for &feature in Feature::ALL {
@@ -1249,6 +1370,18 @@ fn every_event_and_property_is_in_the_workers_schema() {
             .map(|x| x.as_str())
             .collect::<Vec<_>>())
     );
+    for event in [
+        "app.settings.usage_data.disabled",
+        "app.settings.usage_data.enabled",
+    ] {
+        assert_eq!(
+            list(event, "where"),
+            of(&SwitchPlace::ALL
+                .iter()
+                .map(|x| x.as_str())
+                .collect::<Vec<_>>())
+        );
+    }
     assert_eq!(
         list("app.ai.asked", "backend"),
         of(&Backend::ALL.iter().map(|x| x.as_str()).collect::<Vec<_>>())

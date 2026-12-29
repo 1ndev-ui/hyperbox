@@ -323,9 +323,8 @@ Item {
             discardSaved(storedReply.id)
         }
     }
-    readonly property bool inlineEditing: replying && (replyEditor.editor.activeFocus
-        || replyEditor.recipientEditor.toInput.activeFocus || replyEditor.recipientEditor.ccInput.activeFocus
-        || replyEditor.recipientEditor.bccInput.activeFocus)
+    // The reply has the focus, also on one of its buttons: a letter typed there is no key of the mail.
+    readonly property bool inlineEditing: replying && replyFocused
 
     // The open compositions: { key, kind, account, message, recipients, replies, subject, text }.
     // `replies` holds a reply's recipients for "reply", "replyAll" and "replyList".

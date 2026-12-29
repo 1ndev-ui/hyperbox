@@ -8,7 +8,6 @@ import Hyperbox.Ui
 // The tone colors the icon only. `shown: false` fades the banner out, then collapses it; `shown: true`
 // grows it back in. `stacked` puts the action under the text, with the icon on the first line: a
 // sentence too long to share its line with the action (the browser sign-in's "Access blocked").
-// `raised`: it floats over the pane, at its bottom, on the surface and shadow of a popover.
 // `tint`: a note inside a card (your own message that did not leave): a send-failed-tint fill with
 // no frame and no shadow, not a second card. It is an alert: screen readers hear its text once
 // when it shows, and again only when it says something new.
@@ -31,7 +30,6 @@ T.Control {
     // for screen readers, not an alert, so J and K do not repeat it.
     property bool polite: false
     property bool tint: false
-    property bool raised: false
     // Each announcement of a tint, as screen readers hear it.
     signal announced(string text)
     property string spoken: ""
@@ -65,9 +63,9 @@ T.Control {
 
     background: Surface {
         implicitHeight: 40
-        level: root.tint ? null : root.raised ? Theme.shadow.popover : Theme.shadow.card
+        level: root.tint ? null : Theme.shadow.card
         radius: Theme.radiusLg
-        color: root.tint ? Theme.sendFailedTint : root.raised ? Theme.surfaceRaised : Theme.surfaceCard
+        color: root.tint ? Theme.sendFailedTint : Theme.surfaceCard
     }
 
     contentItem: GridLayout {

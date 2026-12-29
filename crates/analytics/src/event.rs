@@ -204,9 +204,8 @@ names!(
 
 names!(Where { Onboarding = "onboarding", Settings = "settings" });
 names!(
-    /// Where the person turned usage data on or off: the welcome page, the bar in the mail, or
-    /// Settings.
-    SwitchPlace { Onboarding = "onboarding", Notice = "notice", Settings = "settings" }
+    /// Where the person turned usage data on or off: the welcome page or Settings.
+    SwitchPlace { Onboarding = "onboarding", Settings = "settings" }
 );
 names!(
     /// A page of account setup (AddAccount's `step`, in snake case).

@@ -67,7 +67,6 @@ AppFrame {
     readonly property alias threads: inbox
     readonly property alias toast: toast
     readonly property alias actionBar: actionBar
-    readonly property alias usageNotice: usageNotice
     readonly property alias summaryPane: summaryPane
     property alias windowHandlesClose: compose.windowHandlesClose
     property bool readingVisible: true
@@ -678,16 +677,6 @@ AppFrame {
         onMarkClicked: root.markUnread("selection_bar")
         onDeleteClicked: root.trash("selection_bar")
         onMenuRequested: actions.showSelection(contentItem)
-    }
-
-    UsageDataNotice {
-        id: usageNotice
-        parent: root.readerArea
-        allowed: root.mailContentActive && root.visible && root.accounts.length > 0
-            && (waiting || root.Window.active) && !root.selecting && !toast.visible
-            && !compose.sheet.visible && !root.paletteOpen && !commands.opened && root.removal === null
-        onLinkClicked: link => Qt.openUrlExternally(link)
-        onAnswered: root.focusPage()
     }
 
     // Compose, reply and forward: the sheet, the reply in the reader, the undo toast and

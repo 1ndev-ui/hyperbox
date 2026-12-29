@@ -90,7 +90,6 @@ fn main() {
                     "qml/UpdateFlow.qml",
                     "qml/UpdateStatus.qml",
                     "qml/UsageDataDialog.qml",
-                    "qml/UsageDataNotice.qml",
                     "qml/UsageSettings.qml",
                     "qml/ReaderActions.qml",
                     "qml/ReaderState.qml",

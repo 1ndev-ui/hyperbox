@@ -55,7 +55,7 @@ Item {
                   test.usageSwitch = test.findBy(test.pages, c => c.objectName === "usageDataSwitch")
                   check(test.row && test.usageSwitch, "the usage data row and its switch")
                   check(Analytics.blocked && !Analytics.enabled, "the environment blocks analytics")
-                  check(!Analytics.sends && !test.shell.usageNotice.visible, "nothing to tell: no bar")
+                  check(!Analytics.sends, "nothing to tell")
                   check(!test.usageSwitch.checked && !test.usageSwitch.enabled, "the switch is off and disabled")
                   check(test.row.description === "HYPERBOX_NO_ANALYTICS or DO_NOT_TRACK is set, so Hyperbox sends no usage data.",
                         "the blocked text, got " + test.row.description)

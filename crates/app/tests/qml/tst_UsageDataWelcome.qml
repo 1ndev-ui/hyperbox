@@ -38,8 +38,7 @@ Item {
 
     AddAccount {
         id: flow
-        width: parent.width
-        height: 400
+        anchors.fill: parent
         firstRun: true
         openUrl: url => test.opened.push(String(url))
     }
@@ -49,17 +48,6 @@ Item {
         id: driver
         timeout: 3000
         steps: [
-            { what: "a low window has the line under the fold", until: () => flow.settled && flow.step === "welcome" && flow.usageLine.visible,
-              then: () => {
-                  check(flow.usageLine.y > flow.height, "out of view")
-                  click(flow.googleButton)
-              } },
-            { what: "the person goes on and was not told", until: () => flow.settled && flow.step !== "welcome",
-              then: () => {
-                  check(!Analytics.told, "not told: the mail's bar does it")
-                  flow.height = Qt.binding(() => test.height)
-                  key(Qt.Key_Escape)
-              } },
             { what: "the welcome page shows the line", until: () => flow.settled && flow.step === "welcome" && flow.usageLine.visible,
               then: () => {
                   check(Analytics.sends && Analytics.enabled && !Analytics.told, "on, and not told yet")

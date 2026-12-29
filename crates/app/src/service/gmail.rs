@@ -1346,6 +1346,11 @@ pub(super) mod tests {
     /// Removes a saved Gmail Account (mail grant `saved`, calendar grant `calendar`) while the
     /// revocation endpoint answers `status` after `delay`.
     fn remove_with_revoke(name: &str, status: u16, delay: Duration) -> Removal {
+        remove_from(name, status, delay, |_| {})
+    }
+
+    /// [`remove_with_revoke`] on the data folder that `before` changed.
+    fn remove_from(name: &str, status: u16, delay: Duration, before: impl Fn(&Path)) -> Removal {
         let account = Arc::new(std::sync::Mutex::new(AccountId(0)));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let test = Test::start(name, LONG, |rt, server, dir, secrets| {
@@ -1357,6 +1362,7 @@ pub(super) mod tests {
                 Some("saved"),
             );
             *account.lock().unwrap() = id;
+            before(dir);
             rt.block_on(async {
                 secrets
                     .store(id, SecretKind::CalendarRefreshToken, "calendar")
@@ -1420,6 +1426,23 @@ pub(super) mod tests {
         assert_eq!(removal.revoked(2), vec!["token=calendar", "token=saved"]);
         assert!(removal.test.service.account(removal.id).is_none());
         assert_eq!(removal.test.refresh_token(removal.id), None);
+    }
+
+    /// The account stays, so its sign-in must still work.
+    #[test]
+    fn a_removal_that_the_store_refuses_revokes_nothing() {
+        let refuse = |dir: &Path| {
+            let store = rusqlite::Connection::open(dir.join("mail.sqlite")).unwrap();
+            let trigger = "CREATE TRIGGER refuse BEFORE DELETE ON accounts
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END";
+            store.execute_batch(trigger).unwrap();
+        };
+        let removal = remove_from("remove-refused", 200, Duration::ZERO, refuse);
+        assert!(removal.removed.is_err());
+        assert!(removal.test.service.account(removal.id).is_some());
+        assert_eq!(removal.revoked(1), Vec::<String>::new());
+        let kept = removal.test.refresh_token(removal.id);
+        assert_eq!(kept.as_deref(), Some("saved"));
     }
 
     #[test]

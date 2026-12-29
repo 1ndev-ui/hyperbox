@@ -594,9 +594,10 @@ impl Service {
         let Some(account) = self.account(id) else {
             return Err(Error::Invalid("This account is already removed.".into()));
         };
-        self.revoke_google_grants(&account).await;
+        let grants = self.google_grants(&account).await;
         self.revoke_fastmail_grant(&account).await;
         self.engine.remove_account(id).await?;
+        self.revoke_google_grants(grants);
         self.accounts.send_modify(|map| {
             map.remove(&id);
         });
@@ -611,15 +612,11 @@ impl Service {
         Ok(())
     }
 
-    /// Revokes at Google each Google grant that a removed Account holds: its mail grant when it
-    /// signs in with Google, and its calendar grants (always Google's), so the grant ends at
-    /// Google too, not only in the keyring. The grants are read before the removal deletes them;
-    /// the requests then run in the background, together, so the removal never waits for Google
-    /// (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant Google
-    /// already ended) is logged without the token.
-    async fn revoke_google_grants(&self, account: &Account) {
+    /// The Google grants that an Account holds: its mail grant when it signs in with Google, and
+    /// its calendar grants (always Google's). They are read before the removal deletes them.
+    async fn google_grants(&self, account: &Account) -> Vec<String> {
         let Some(secrets) = &self.secrets else {
-            return;
+            return Vec::new();
         };
         let mut kinds = vec![
             SecretKind::CalendarRefreshToken,
@@ -628,21 +625,28 @@ impl Service {
         if hyperbox_backends::signs_in_with_google(account) {
             kinds.insert(0, SecretKind::RefreshToken);
         }
+        let mut grants = Vec::new();
+        for kind in kinds {
+            match secrets.load(account.id, kind).await {
+                Ok(token) => grants.extend(token),
+                Err(e) => log::warn!("a removed account's grant is not revoked: {e}"),
+            }
+        }
+        grants
+    }
+
+    /// Revokes the `grants` of a removed Account at Google, so they end there too, not only in
+    /// the keyring. The requests run in the background, together, so the removal never waits for
+    /// Google (up to 10 s each on a network that hangs). A revoke that fails (offline, a grant
+    /// Google already ended) is logged without the token.
+    fn revoke_google_grants(&self, grants: Vec<String>) {
         // The revocation endpoint needs no client: Google's from the profile when no client is
         // set up.
         let endpoints = self
             .backends
             .google()
             .map_or_else(|_| Endpoints::google(), |g| g.oauth.endpoints().clone());
-        for kind in kinds {
-            let token = match secrets.load(account.id, kind).await {
-                Ok(Some(token)) => token,
-                Ok(None) => continue,
-                Err(e) => {
-                    log::warn!("a removed account's grant is not revoked: {e}");
-                    continue;
-                }
-            };
+        for token in grants {
             let endpoints = endpoints.clone();
             self.spawn(async move {
                 if let Err(e) =

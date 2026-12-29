@@ -29,6 +29,7 @@ AVATAR = f"https://raw.githubusercontent.com/{REPO}/main/crates/desktop/data/ico
 AVATAR_NIGHTLY = f"https://raw.githubusercontent.com/{REPO}/main/packaging/discord-nightly.png"
 # Server emoji of the Hyperbox Discord (Server Settings → Emoji).
 HYPERBOX = "<:hyperbox:1583200313953755298>"
+HYPERBOX_NIGHTLY = "<:hyperbox_nightly:1587264966065524880>"
 GITHUB = "<:github:1583202579305734275>"
 MERGED = "<:pr_merged:1583201559347601600>"
 # Discord limits a message to 2000 characters; keep room for the last line.
@@ -79,7 +80,7 @@ def message(rel: dict) -> dict:
     is_nightly = "-nightly." in version
     if is_nightly:
         head = (
-            f"**Hyperbox {version}**\n"
+            f"{HYPERBOX_NIGHTLY} **Hyperbox {version}**\n"
             f"-# [{GITHUB} Install and go back](<{rel['url']}>) · Linux, macOS and Windows · an installed nightly updates itself\n"
         )
         tail = "\n-# A nightly has the newest changes and can have new bugs. For daily work, use the stable version."

@@ -158,6 +158,8 @@ class Discord(unittest.TestCase):
         self.assertEqual((stable["username"], stable["avatar_url"]), ("Hyperbox", discord.AVATAR))
         self.assertEqual((nightly["username"], nightly["avatar_url"]), ("Hyperbox Nightly", discord.AVATAR_NIGHTLY))
         self.assertTrue((HERE / Path(discord.AVATAR_NIGHTLY).name).exists())
+        self.assertTrue(stable["content"].startswith(f"{discord.HYPERBOX} **Hyperbox 0.1.86**"))
+        self.assertTrue(nightly["content"].startswith(f"{discord.HYPERBOX_NIGHTLY} **Hyperbox 0.1.87-nightly.2**"))
         for post in (stable, nightly):
             self.assertIn(" Keep the text [#7](<https://github.com/o/r/pull/7>)", post["content"])
             self.assertNotIn("@everyone", post["content"])

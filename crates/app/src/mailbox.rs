@@ -84,7 +84,11 @@ pub fn query(mailbox: &Mailbox, account: Option<AccountId>, archive: Option<&Fol
             role(true, FolderRole::Spam),
         ],
         Mailbox::Sent => vec![role(false, FolderRole::Sent)],
-        Mailbox::Drafts => vec![role(false, FolderRole::Drafts)],
+        // Gmail keeps the Draft label on a discarded draft.
+        Mailbox::Drafts => vec![
+            role(false, FolderRole::Drafts),
+            role(true, FolderRole::Trash),
+        ],
         Mailbox::Spam => vec![role(false, FolderRole::Spam)],
         Mailbox::Trash => vec![role(false, FolderRole::Trash)],
         Mailbox::Archive => match archive.filter(|_| account.is_some()) {

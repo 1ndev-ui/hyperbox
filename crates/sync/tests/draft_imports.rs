@@ -267,6 +267,37 @@ async fn a_trashed_draft_leaves_its_thread_and_restore_brings_it_back() {
     assert_eq!(server.folders, ["Drafts"]);
 }
 
+/// Gmail keeps the Draft label on a draft in the Trash, and its next sync says so. The draft does
+/// not come back in Drafts, and Undo still restores it.
+#[tokio::test(start_paused = true)]
+async fn a_trashed_draft_that_keeps_its_draft_label_stays_out_of_drafts() {
+    let fake = server();
+    let t = setup(imap_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    let id = t.find(1).await.1.id;
+    let before = t.engine.trash_draft(id).await.unwrap();
+    fake.page(
+        vec![Change::Folders {
+            remote_id: "m1".into(),
+            folders: vec!["Drafts".into(), "Trash".into()],
+        }],
+        "c2",
+        false,
+    );
+    run_for(120).await;
+    assert_eq!(t.find(1).await.1.folders.len(), 2, "the label came back");
+    let listed = || async {
+        let drafts = t.engine.read(|s| s.draft_headers(None, 10)).await.unwrap();
+        let mut ids: Vec<_> = drafts.into_iter().map(|d| d.remote_id).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(listed().await, ["m3"]);
+    t.engine.restore(vec![(id, before)]).await.unwrap();
+    assert_eq!(listed().await, ["m1", "m3"]);
+}
+
 /// The worst case: offline, one of the drafts brought back, then the app stops. The next start
 /// trashes the others once, and the one that came back stays.
 #[tokio::test(start_paused = true)]

@@ -111,14 +111,11 @@ pub fn reader(
     folders: &[Folder],
     own: &[&str],
 ) -> Reader {
-    // Gmail can keep the draft flag in Trash. Do not offer a discarded reply as a
+    // Gmail keeps the draft flag and the Draft label in Trash. Do not offer a discarded reply as a
     // draft or as a message to answer. Keep a draft-only thread readable.
     let has_reply_target = thread.iter().any(|(meta, _)| !is_draft(meta, folders));
     let discarded = |meta: &MessageMeta| {
-        has_reply_target
-            && meta.flags.draft
-            && has_role(meta, folders, FolderRole::Trash)
-            && !has_role(meta, folders, FolderRole::Drafts)
+        has_reply_target && is_draft(meta, folders) && has_role(meta, folders, FolderRole::Trash)
     };
     let mut shown: Vec<&Folder> = folders
         .iter()
@@ -482,11 +479,14 @@ mod tests {
         // Keep the only card of a thread with no sent or received mail.
         assert_eq!(cards(&thread[1..]), [(8, true)]);
 
-        // Ordinary mail in Trash is still readable. A draft still in Drafts can be opened.
+        // Ordinary mail in Trash is still readable.
         thread[1].0.flags.draft = false;
         assert_eq!(cards(&thread), [(7, false), (8, false)]);
         thread[1].0.flags.draft = true;
+        // Gmail keeps the Draft label too. A draft that is only in Drafts can be opened.
         thread[1].0.folders.push(FolderId(2));
+        assert_eq!(cards(&thread), [(7, false)]);
+        thread[1].0.folders = vec![FolderId(2)];
         assert_eq!(cards(&thread), [(7, false), (8, true)]);
     }
 

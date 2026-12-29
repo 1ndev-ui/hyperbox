@@ -59,6 +59,10 @@ pub struct SqliteStore {
     conn: Connection,
 }
 
+/// A discarded draft of Gmail keeps its Draft label in the Trash: it is not in Drafts any more.
+const NOT_IN_TRASH: &str = "NOT EXISTS (SELECT 1 FROM message_folders t JOIN folders tf
+    ON tf.id = t.folder WHERE t.message = m.id AND tf.role = 'trash')";
+
 impl SqliteStore {
     /// Opens the database file at `path`, makes it when it is not there, and brings its schema
     /// up to date.
@@ -691,16 +695,16 @@ impl Store for SqliteStore {
         copies: &[(AccountId, String, String)],
     ) -> Result<Vec<(AccountId, u32)>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT m.account, COUNT(*) FROM messages m WHERE m.id IN (
+            &format!("SELECT m.account, COUNT(*) FROM messages m WHERE m.id IN (
                 SELECT mf.message FROM folders f JOIN message_folders mf ON mf.folder=f.id
                 WHERE f.role='drafts'
-             ) AND (m.account, COALESCE(m.message_id,''), m.remote_id) NOT IN (
+             ) AND {NOT_IN_TRASH} AND (m.account, COALESCE(m.message_id,''), m.remote_id) NOT IN (
                 SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]')
                 FROM json_each(?1)
              ) AND (m.account,m.remote_id) NOT IN (
                 SELECT json_extract(value,'$[0]'), json_extract(value,'$[2]')
                 FROM json_each(?1) WHERE json_extract(value,'$[1]')=''
-             ) GROUP BY m.account"
+             ) GROUP BY m.account")
         ).db()?;
         stmt.query_map([codec::json(copies)?], |r| {
             Ok((AccountId(r.get(0)?), r.get(1)?))
@@ -713,13 +717,13 @@ impl Store for SqliteStore {
     fn draft_headers(&self, account: Option<AccountId>, limit: u32) -> Result<Vec<DraftHeader>> {
         let mut stmt = self
             .conn
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT m.id, m.account, m.message_id, m.to_list, m.subject, m.snippet, m.date, m.remote_id
              FROM messages m WHERE m.id IN (
                  SELECT mf.message FROM folders f JOIN message_folders mf ON mf.folder = f.id
                  WHERE f.role = 'drafts' AND (?1 IS NULL OR f.account = ?1)
-             ) ORDER BY m.date DESC, m.id DESC LIMIT ?2",
-            )
+             ) AND {NOT_IN_TRASH} ORDER BY m.date DESC, m.id DESC LIMIT ?2",
+            ))
             .db()?;
         stmt.query_map(params![account.map(|id| id.0), limit], |r| {
             Ok(DraftHeader {

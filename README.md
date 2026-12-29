@@ -173,7 +173,7 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) Â
     <td valign="top"><b>Private by design</b><br>No scripts in mail, remote images blocked until you allow them, tokens in the system keyring.</td>
   </tr>
   <tr>
-    <td valign="top"><b>At home on your desktop</b><br>Your desktop's accent color, light and dark mode, 10 themes, native Wayland, a tray icon on Linux and Windows, a menu bar item on macOS.</td>
+    <td valign="top"><b>At home on your desktop</b><br>Your desktop's accent color, light and dark mode, 11 themes, native Wayland, a tray icon on Linux and Windows, a menu bar item on macOS.</td>
     <td valign="top"><b>Every action has a key</b><br><kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette, and <kbd>?</kbd> shows every shortcut.</td>
   </tr>
 </table>
@@ -202,7 +202,7 @@ More: [launcher install](docs/install.md#install-a-source-build-for-your-user) Â
     <td width="50%">
       <img src="docs/images/dark-settings.png#gh-dark-mode-only" alt="Appearance settings: mode, layout, motion and the themes.">
 <img src="docs/images/light-settings.png#gh-light-mode-only" alt="Appearance settings: mode, layout, motion and the themes.">
-      <p align="center"><b>Appearance.</b> Your desktop's colors or one of 10 themes, in three layouts.</p>
+      <p align="center"><b>Appearance.</b> Your desktop's colors or one of 11 themes, in three layouts.</p>
     </td>
   </tr>
 </table>

@@ -23,7 +23,8 @@ macro_rules! stock {
 }
 
 /// Every stock theme, in the order the picker shows them.
-pub const ALL: [Stock; 10] = [
+pub const ALL: [Stock; 11] = [
+    stock!("ember", "Ember · Ember Light"),
     stock!("catppuccin", "Mocha · Latte"),
     stock!("nord", "Polar Night · Snow Storm"),
     stock!("gruvbox", "Dark · Light"),
@@ -47,7 +48,7 @@ mod tests {
     use super::*;
     use crate::audit::{CODE, Palette};
     use crate::system::Scheme;
-    use crate::theme::make;
+    use crate::theme::{ground_range, make};
 
     /// Every stock theme reads, has both flavors, and passes the audit in both versions.
     #[test]
@@ -64,6 +65,21 @@ mod tests {
                     s.id,
                     made.fails
                 );
+            }
+        }
+    }
+
+    /// Every stock theme's ground has a lightness that the engine keeps. The engine ignores one
+    /// outside its range, and the theme then shows Hyperbox's own ground: a darker scheme (Ember
+    /// Light) takes the end of the range.
+    #[test]
+    fn stock_themes_keep_their_own_ground() {
+        for s in &ALL {
+            let theme = s.theme().unwrap();
+            for scheme in Scheme::ALL {
+                let (lo, hi) = ground_range(scheme);
+                let l = theme.seed(scheme).neutral.expect(s.id).l;
+                assert!((lo..=hi).contains(&l), "{} {scheme:?}: {l}", s.id);
             }
         }
     }

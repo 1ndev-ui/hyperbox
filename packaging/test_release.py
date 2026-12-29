@@ -153,11 +153,10 @@ class Discord(unittest.TestCase):
     def post(self, tag, notes=NOTES):
         return discord.message({"tagName": tag, "body": notes, "url": "https://example.com/notes"})
 
-    def test_a_nightly_has_its_own_name_and_icon(self):
+    def test_a_nightly_has_its_own_name_and_emoji(self):
         stable, nightly = self.post("v0.1.86"), self.post("v0.1.87-nightly.2")
         self.assertEqual((stable["username"], stable["avatar_url"]), ("Hyperbox", discord.AVATAR))
-        self.assertEqual((nightly["username"], nightly["avatar_url"]), ("Hyperbox Nightly", discord.AVATAR_NIGHTLY))
-        self.assertTrue((HERE / Path(discord.AVATAR_NIGHTLY).name).exists())
+        self.assertEqual((nightly["username"], nightly["avatar_url"]), ("Hyperbox Nightly", discord.AVATAR))
         self.assertTrue(stable["content"].startswith(f"{discord.HYPERBOX} **Hyperbox 0.1.86**"))
         self.assertTrue(nightly["content"].startswith(f"{discord.HYPERBOX_NIGHTLY} **Hyperbox 0.1.87-nightly.2**"))
         for post in (stable, nightly):

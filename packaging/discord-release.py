@@ -25,9 +25,7 @@ SITE = "https://hyperbox.email"
 INSTALL = f"curl -fsSL {SITE}/install.sh | sh"
 # Each post names its sender, so an edit of the webhook's profile in Discord changes nothing.
 AVATAR = f"https://raw.githubusercontent.com/{REPO}/main/crates/desktop/data/icons/hicolor/256x256/apps/email.hyperbox.Hyperbox.png"
-# The icon in yellow, drawn from discord-nightly.svg.
-AVATAR_NIGHTLY = f"https://raw.githubusercontent.com/{REPO}/main/packaging/discord-nightly.png"
-# Server emoji of the Hyperbox Discord (Server Settings → Emoji).
+# Server emoji of the Hyperbox Discord (Server Settings → Emoji). The yellow one is discord-nightly.png.
 HYPERBOX = "<:hyperbox:1583200313953755298>"
 HYPERBOX_NIGHTLY = "<:hyperbox_nightly:1587264966065524880>"
 GITHUB = "<:github:1583202579305734275>"
@@ -100,7 +98,7 @@ def message(rel: dict) -> dict:
         body += item + "\n"
     return {
         "username": "Hyperbox Nightly" if is_nightly else "Hyperbox",
-        "avatar_url": AVATAR_NIGHTLY if is_nightly else AVATAR,
+        "avatar_url": AVATAR,
         "content": (head + body).rstrip() + tail,
         "flags": SUPPRESS_EMBEDS,
         # The notes name GitHub users and PR titles: never ping anyone.

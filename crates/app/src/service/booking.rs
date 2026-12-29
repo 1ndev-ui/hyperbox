@@ -737,23 +737,38 @@ impl Bookings {
         Ok(self.client().await.insights(from, to).await?)
     }
 
+    /// The part of `use_demo` that says which calls the demo service answers. It is not async, so
+    /// a call that starts right after it (a test's next click) cannot come first.
+    pub fn set_demo_calls(&self, name: &str) {
+        let Some(demo) = self.demo.lock().ok().and_then(|d| d.clone()) else {
+            return;
+        };
+        match name {
+            "unreachable" | "reachable" | "offline" => {
+                demo.set_reachable(name == "reachable");
+                demo.fail_calls(None);
+            }
+            "failAccess" => demo.fail_calls(Some("/api/v1/connections")),
+            "holdAccess" => demo.hold_calls(Some("/api/v1/connections")),
+            _ => {}
+        }
+    }
+
     /// The demo only (tests and captures): "on", "off", "unreachable", "reachable", "offline",
     /// "failAccess" (the calendar access does not reach the service), "calError" (Work's
     /// calendar sign-in expired), "paused" (no calendar holds new bookings), "fresh" (on, just
     /// after setup), "holdAccess" (Turn on waits at the calendar access), "loading", "auth"
     /// (the key no longer works: "Sign in again").
+    /// Call `set_demo_calls` first.
     pub async fn use_demo(&self, name: &str) {
         let Some(old) = self.demo.lock().ok().and_then(|d| d.clone()) else {
             return;
         };
         match name {
             "unreachable" | "reachable" | "offline" => {
-                old.set_reachable(name == "reachable");
-                old.fail_calls(None);
                 self.state.lock().await.offline = name == "offline";
             }
-            "failAccess" => old.fail_calls(Some("/api/v1/connections")),
-            "holdAccess" => old.hold_calls(Some("/api/v1/connections")),
+            "failAccess" | "holdAccess" => {}
             "loading" => {
                 let mut state = self.state.lock().await;
                 state.loaded = false;

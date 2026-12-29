@@ -17,9 +17,13 @@ use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
     NotificationSetting, ToastActivatedEventArgs, ToastDismissalReason, ToastDismissedEventArgs,
-    ToastNotification, ToastNotificationManager, ToastNotifier,
+    ToastNotification, ToastNotificationManager, ToastNotificationMode, ToastNotifier,
 };
 use windows::core::{HSTRING, IInspectable, Interface};
+use windows_sys::Win32::UI::Shell::{
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME, QUNS_RUNNING_D3D_FULL_SCREEN,
+    SHQueryUserNotificationState,
+};
 
 use super::{
     BackgroundPermission, Capabilities, Error, Notice, NoticeEvent, NoticeId, Notifier, Permission,
@@ -201,6 +205,9 @@ fn toast_xml(number: u32, notice: &Notice<'_>) -> String {
         escape(notice.summary),
         escape(notice.body)
     );
+    // A toast plays only the system's own sounds for an app that is not from the Store: `show`
+    // plays Hyperbox's.
+    xml.push_str("<audio silent=\"true\"/>");
     if !notice.buttons.is_empty() {
         xml.push_str("<actions>");
         for (action, label) in notice.buttons {
@@ -217,6 +224,25 @@ fn toast_xml(number: u32, notice: &Notice<'_>) -> String {
 }
 
 impl System {
+    /// Whether the system shows a notification with its sound now: not in Do Not Disturb
+    /// (Windows 11 reports it), in a full-screen app or a presentation, nor when the person
+    /// turned Hyperbox's notifications off.
+    fn may_sound(&self) -> bool {
+        let shows = classify(self.notifier.Setting()) != Permission::Denied;
+        let undisturbed = ToastNotificationManager::GetDefault()
+            .and_then(|m| m.NotificationMode())
+            .map_or(true, |m| m == ToastNotificationMode::Unrestricted);
+        let mut state = 0;
+        // SAFETY: the call writes one value.
+        let asked = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        let busy = asked
+            && matches!(
+                state,
+                QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_QUIET_TIME
+            );
+        shows && undisturbed && !busy
+    }
+
     fn toast(&self, number: u32, notice: &Notice<'_>) -> windows::core::Result<ToastNotification> {
         let document = XmlDocument::new()?;
         document.LoadXml(&HSTRING::from(toast_xml(number, notice)))?;
@@ -294,6 +320,11 @@ impl Notifier for System {
             active.shown.insert(number);
         }
         self.shown.insert(number, toast);
+        if let Some(sound) = notice.sound
+            && self.may_sound()
+        {
+            crate::sound::play(sound);
+        }
         Ok(NoticeId::new(SERVICE, number))
     }
 
@@ -362,6 +393,7 @@ mod tests {
             body: "R&D \"plans\"\u{7}",
             category: Category::MailArrived,
             buttons: &[("archive", "Archive")],
+            sound: Some(crate::sound::Sound::NewMail),
         };
         let xml = toast_xml(1, &notice);
         assert!(
@@ -372,6 +404,7 @@ mod tests {
             xml.contains("<text>R&amp;D &quot;plans&quot; </text>"),
             "{xml}"
         );
+        assert!(xml.contains("<audio silent=\"true\"/>"), "{xml}");
         let run = run_id();
         assert!(
             xml.contains(&format!("launch=\"run:{run}|notice:1\"")),

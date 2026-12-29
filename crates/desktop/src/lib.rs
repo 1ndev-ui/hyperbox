@@ -5,6 +5,7 @@
 pub mod launch;
 pub mod mailto;
 pub mod notifications;
+pub mod sound;
 pub mod system;
 pub mod tray_glyphs;
 
@@ -25,8 +26,8 @@ use self::windows as platform;
 pub(crate) mod windows_open;
 
 pub use platform::appearance::{read, watch, watched_files};
-pub(crate) use platform::system as system_impl;
 pub use platform::{info, network, open, power};
+pub(crate) use platform::{sound as sound_impl, system as system_impl};
 
 use std::path::PathBuf;
 

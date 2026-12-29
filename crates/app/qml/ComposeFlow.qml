@@ -1501,6 +1501,8 @@ Item {
         showToast({ message: qsTr("Draft discarded"), icon: "trash", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => { submit(state, false); show(state) })
     }
 
+    // A mail goes out now, not at a later time: its undo window starts.
+    signal sendPressed()
     // `options.at`: Send later's time (a Date); `options.archive`: Send and archive;
     // `options.checked`: the checks before a send already asked.
     function send(state, options = {}) {
@@ -1525,6 +1527,7 @@ Item {
         const r = sends.begin(state, options, origin, slotOf(host), undoMs)
         // After the checks no click or key pressed Send: its press plays now.
         stage?.press(r, !!options.checked)
+        if (!options.at) sendPressed()
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,

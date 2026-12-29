@@ -22,6 +22,8 @@ Item {
     readonly property var compose: shell.compose
     readonly property var toast: compose.toast
     readonly property var reply: compose.replyEditor
+    property int sends: 0
+    Connections { target: shell; function onSendPressed() { test.sends++ } }
     readonly property var outbox: JSON.parse(Composer.outboxJson)
     readonly property var scheduled: outbox.filter(m => m.scheduled)
     // Tomorrow at 08:00 and at 09:15, in Unix seconds.
@@ -118,6 +120,7 @@ Item {
               until: () => !compose.replying && test.outbox.length === 1 && shell.threads.threadCount === 15,
               then: () => {
                   check(toast.visible && toast.countdown && toast.action === "Undo", "the undo toast counts down")
+                  check(test.sends === 1, "Send tells the shell once, got " + test.sends)
                   check(toast.message === "Sending “Re: Flight change for Friday”", "the toast names the reply, got " + toast.message)
                   key(Qt.Key_Z)
               } },
@@ -150,6 +153,7 @@ Item {
               } },
             { what: "Tomorrow morning schedules the reply", until: () => !compose.replying && test.scheduled.length === 1,
               then: () => {
+                  check(test.sends === 1, "Send later is silent, got " + test.sends)
                   check(test.scheduled[0].sendAt === test.tomorrowAt(8, 0), "it leaves tomorrow at 08:00")
                   check(toast.visible && toast.message === "Hyperbox sends it tomorrow at 08:00 when it is open", "the toast says when, got " + toast.message)
                   check(!toast.countdown && toast.action === "Undo", "no countdown; Undo")

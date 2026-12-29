@@ -642,6 +642,22 @@ Item {
             }
         }
         SettingGroup {
+            title: qsTr("Sounds")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Play sounds")
+                    description: qsTr("For new mail, sent mail, mail that was not sent and calendar notifications.")
+                    Switch {
+                        objectName: "soundsSwitch"
+                        text: qsTr("Play sounds")
+                        hideLabel: true
+                        checked: root.notifications.sounds
+                        onToggled: root.notifications.sounds = checked
+                    }
+                }
+            }
+        }
+        SettingGroup {
             title: qsTr("Reading")
             SettingCard {
                 SettingRow {

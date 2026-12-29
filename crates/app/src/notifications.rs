@@ -28,7 +28,12 @@ pub mod qobject {
             accounts: &QString,
             twelve_hour: bool,
             codes: bool,
+            sounds: bool,
         );
+        /// The person pressed Send.
+        #[qinvokable]
+        #[cxx_name = "playSent"]
+        fn play_sent(self: &DesktopNotifications);
         #[qinvokable]
         #[cxx_name = "setForeground"]
         fn set_foreground(self: &DesktopNotifications, foreground: bool);
@@ -102,6 +107,8 @@ struct Preferences {
     twelve_hour: bool,
     /// "Sign-in codes": a mail with a code notifies with the code.
     codes: bool,
+    /// Settings › General › Sounds.
+    sounds: bool,
 }
 
 impl Preferences {
@@ -156,6 +163,7 @@ pub fn notify_once(summary: &str, body: &str) -> Result<String, String> {
             body,
             category: Category::Mail,
             buttons: &[],
+            sound: None,
         };
         let id = notifier
             .show(None, &notice)
@@ -196,6 +204,7 @@ impl Default for DesktopNotificationsRust {
                 calendar_shown: false,
                 twelve_hour: false,
                 codes: false,
+                sounds: false,
             })
             .0,
             requests: None,
@@ -244,7 +253,14 @@ impl cxx_qt::Initialize for qobject::DesktopNotifications {
 impl qobject::DesktopNotifications {
     /// `scope` is "all", "people" or "nothing"; `accounts` is a JSON list of
     /// `[account id, scope]` for the accounts with their own choice.
-    fn configure(&self, scope: &QString, accounts: &QString, twelve_hour: bool, codes: bool) {
+    fn configure(
+        &self,
+        scope: &QString,
+        accounts: &QString,
+        twelve_hour: bool,
+        codes: bool,
+        sounds: bool,
+    ) {
         let scope = serde_json::Value::String(scope.to_string());
         let (Ok(scope), Ok(accounts)) = (
             serde_json::from_value(scope),
@@ -258,7 +274,12 @@ impl qobject::DesktopNotifications {
             prefs.accounts = accounts.into_iter().collect();
             prefs.twelve_hour = twelve_hour;
             prefs.codes = codes;
+            prefs.sounds = sounds;
         });
+    }
+
+    fn play_sent(&self) {
+        hyperbox_desktop::sound::play(hyperbox_desktop::sound::Sound::Sent);
     }
 
     fn set_foreground(&self, foreground: bool) {

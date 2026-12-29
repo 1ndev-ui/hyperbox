@@ -20,6 +20,10 @@ impl Drop for Bus {
 struct Recording {
     replacements: Vec<u32>,
     closed: Vec<u32>,
+    /// The service plays sound files itself.
+    plays: bool,
+    /// Each call's `sound-file` and `suppress-sound`.
+    sounds: Vec<(Option<String>, bool)>,
 }
 
 struct Fake(Arc<Mutex<Recording>>);
@@ -28,13 +32,17 @@ struct Fake(Arc<Mutex<Recording>>);
 impl Fake {
     fn get_capabilities(&self) -> Vec<&str> {
         // As swaync 0.12 answers: it draws `image-data` but lists no `icon-static`.
-        vec![
+        let mut caps = vec![
             "actions",
             "body",
             "body-markup",
             "body-images",
             "inline-reply",
-        ]
+        ];
+        if self.0.lock().unwrap().plays {
+            caps.push("sound");
+        }
+        caps
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -64,7 +72,17 @@ impl Fake {
             "(iiibiiay)"
         );
         assert_eq!(timeout, -1);
-        self.0.lock().unwrap().replacements.push(replaces);
+        let sound = (
+            hints
+                .get("sound-file")
+                .map(|f| <&str>::try_from(f).unwrap().to_string()),
+            hints
+                .get("suppress-sound")
+                .is_some_and(|s| bool::try_from(s).unwrap()),
+        );
+        let mut log = self.0.lock().unwrap();
+        log.sounds.push(sound);
+        log.replacements.push(replaces);
         42
     }
 
@@ -88,11 +106,20 @@ async fn fake(address: &str) -> (Connection, Arc<Mutex<Recording>>) {
 }
 
 async fn deliver(client: &mut Freedesktop, replaces: Option<&NoticeId>) -> Result<NoticeId> {
+    deliver_with(client, replaces, None).await
+}
+
+async fn deliver_with(
+    client: &mut Freedesktop,
+    replaces: Option<&NoticeId>,
+    sound: Option<Sound>,
+) -> Result<NoticeId> {
     let notice = Notice {
         summary: "Lina · Work",
         body: "<img> R&D",
         category: Category::MailArrived,
         buttons: &[("join", "Join")],
+        sound,
     };
     client.show(replaces, &notice).await
 }
@@ -119,6 +146,8 @@ async fn replace_activate_withdraw_and_restart_on_an_isolated_session_bus() {
     tokio::time::timeout(Duration::from_secs(8), async {
         let connection = Builder::address(address).unwrap().build().await.unwrap();
         let mut client = Freedesktop::on_bus(connection).await.unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        client.sounds = folder.path().join("sounds");
         assert!(deliver(&mut client, None).await.is_err());
         assert!(client.capabilities().await.is_err());
 
@@ -128,6 +157,20 @@ async fn replace_activate_withdraw_and_restart_on_an_isolated_session_bus() {
         let id = deliver(&mut client, None).await.unwrap();
         assert_eq!(deliver(&mut client, Some(&id)).await.unwrap(), id);
         assert_eq!(log.lock().unwrap().replacements, [0, 42]);
+        // Without `sound` Hyperbox plays; with it the service plays the file. Never both.
+        let sound = Some(Sound::Calendar);
+        deliver_with(&mut client, Some(&id), sound).await.unwrap();
+        log.lock().unwrap().plays = true;
+        deliver_with(&mut client, Some(&id), sound).await.unwrap();
+        deliver(&mut client, Some(&id)).await.unwrap();
+        {
+            let sounds = &log.lock().unwrap().sounds;
+            assert_eq!(sounds[..3], [(None, true), (None, true), (None, true)]);
+            let (file, silent) = &sounds[3];
+            let file = std::fs::read(file.as_ref().expect("a sound file")).unwrap();
+            assert!(file == Sound::Calendar.wav() && !silent);
+            assert_eq!(sounds[4], (None, true), "no sound asked");
+        }
         server
             .emit_signal(
                 None::<&str>,

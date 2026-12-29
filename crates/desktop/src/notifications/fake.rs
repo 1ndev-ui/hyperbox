@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc;
 
 use super::{Capabilities, Error, Notice, NoticeEvent, NoticeId, Notifier, Result};
+use crate::sound::Sound;
 
 const SERVICE: &str = "fake";
 
@@ -22,12 +23,15 @@ pub struct Shown {
     pub category: super::Category,
     /// The button actions, in order.
     pub buttons: Vec<String>,
+    pub sound: Option<Sound>,
 }
 
 #[derive(Debug, Default)]
 pub struct Log {
     pub shown: Vec<Shown>,
     pub closed: Vec<u32>,
+    /// The sounds played with no notification.
+    pub played: Vec<Sound>,
     /// On screen now.
     pub open: BTreeSet<u32>,
     /// Every call fails while set, as when the daemon does not answer.
@@ -143,8 +147,13 @@ impl Notifier for Fake {
             body: notice.body.into(),
             category: notice.category,
             buttons: notice.buttons.iter().map(|(a, _)| a.to_string()).collect(),
+            sound: notice.sound,
         });
         Ok(id(number))
+    }
+
+    fn play(&mut self, sound: Sound) {
+        self.log().played.push(sound);
     }
 
     async fn close(&mut self, id: &NoticeId) -> Result<()> {
@@ -178,6 +187,7 @@ mod tests {
             body: "",
             category: Category::MailArrived,
             buttons: &[],
+            sound: None,
         }
     }
 

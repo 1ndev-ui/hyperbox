@@ -8,4 +8,5 @@ pub mod info;
 pub mod network;
 pub mod open;
 pub mod power;
+pub mod sound;
 pub mod system;

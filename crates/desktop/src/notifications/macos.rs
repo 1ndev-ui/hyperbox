@@ -282,7 +282,11 @@ impl Notifier for Mac {
             content.setTitle(&NSString::from_str(notice.summary));
             content.setBody(&NSString::from_str(notice.body));
             content.setCategoryIdentifier(&NSString::from_str(&category));
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            // The bundle's Resources have the file; the system plays it as Focus allows.
+            let sound = notice
+                .sound
+                .map(|s| UNNotificationSound::soundNamed(&NSString::from_str(s.file())));
+            content.setSound(sound.as_deref());
             let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
                 &identifier(&id),
                 &content,

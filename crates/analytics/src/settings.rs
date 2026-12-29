@@ -60,6 +60,7 @@ settings! {
     ShowIn = "show_in": Choice(&["dock_and_menu_bar", "dock", "menu_bar"]),
     CheckUpdates = "check_updates": Bool,
     InstallUpdates = "install_updates": Bool,
+    Sounds = "sounds": Bool,
     MarkRead = "mark_read": Choice(&["open", "2", "5", "10", "30", "manual"]),
     // Appearance
     Mode = "mode": Choice(&["system", "dark", "light"]),

@@ -50,7 +50,7 @@ use hyperbox_core::contract::{Error, Result};
 use crate::cursor::{FolderState, Loc, State, hash_message_id, is_searchable_message_id};
 use crate::gmail;
 use crate::limits::SearchForm;
-use crate::session::{Budget, Command, Fetched, Mailbox, Session};
+use crate::session::{Budget, Command, FetchAnswer, Fetched, Mailbox, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
 
@@ -812,7 +812,7 @@ async fn scan(
 
     // Nothing changed: with QRESYNC every change (an expunge too) raises HIGHESTMODSEQ;
     // with CONDSTORE alone, an expunge shows only in the message count.
-    let same_modseq = modseq > 0 && mailbox.highest_modseq == Some(modseq);
+    let same_modseq = !full_diff && modseq > 0 && mailbox.highest_modseq == Some(modseq);
     let same_count =
         mailbox.uidnext == folder.uidnext && mailbox.exists as usize == folder.known.len();
     if below == 1 && same_modseq && (session.qresync() || same_count) {
@@ -840,38 +840,30 @@ async fn scan(
     } else {
         format!("{older_known},{lower}:*")
     };
-    let (changed, present) = match mailbox.highest_modseq {
+    let (changed, present) = if known.is_empty() && mailbox.uidnext != 0 && mailbox.uidnext <= lower
+    {
         // No UID can be at or above `below` (a mailbox seen for the first time).
-        _ if known.is_empty() && mailbox.uidnext != 0 && mailbox.uidnext <= lower => {
-            (Vec::new(), Some(BTreeSet::new()))
-        }
-        Some(_) if modseq > 0 && session.qresync() => {
-            let modifiers = format!("(CHANGEDSINCE {modseq} VANISHED)");
-            let answer = session
-                .uid_fetch(&region, "(UID FLAGS)", Some(&modifiers), Budget::Listing)
-                .await?;
+        (Vec::new(), Some(BTreeSet::new()))
+    } else if !full_diff
+        && modseq > 0
+        && mailbox.highest_modseq.is_some()
+        && let Some(answer) = changed_since(session, &region, modseq).await?
+    {
+        if session.qresync() {
             run.vanished
                 .extend(answer.vanished.iter().map(|&uid| loc(uid)));
-            // The line that could not be read can name a new message or gone ones.
-            let present = match answer.incomplete {
-                true => Some(session.uid_present(&region).await?),
-                false => None,
-            };
-            (answer.messages, present)
         }
-        Some(_) if modseq > 0 => {
-            let modifiers = format!("(CHANGEDSINCE {modseq})");
-            let answer = session
-                .uid_fetch(&region, "(UID FLAGS)", Some(&modifiers), Budget::Listing)
-                .await?;
-            let present = session.uid_present(&region).await?;
-            (answer.messages, Some(present))
-        }
-        _ => {
-            let answer = session.uid_list(&region, "(UID FLAGS)").await?;
-            let present = answer.messages.iter().map(|f| f.uid).collect();
-            (answer.messages, Some(present))
-        }
+        // Without VANISHED, or with an unreadable line, check which UIDs remain.
+        let present = if !session.qresync() || answer.incomplete {
+            Some(session.uid_present(&region).await?)
+        } else {
+            None
+        };
+        (answer.messages, present)
+    } else {
+        let answer = session.uid_list(&region, "(UID FLAGS)").await?;
+        let present = answer.messages.iter().map(|f| f.uid).collect();
+        (answer.messages, Some(present))
     };
     let mut new_above: BTreeSet<u32> = BTreeSet::new();
     if let Some(present) = &present {
@@ -980,6 +972,26 @@ async fn scan(
         window_low,
         checked,
     }))
+}
+
+/// Only a session with CONDSTORE can use CHANGEDSINCE, even if EXAMINE reports
+/// HIGHESTMODSEQ. A server can still refuse the modifier. In that case compare
+/// the whole region on the same connection, as on a server without CONDSTORE.
+async fn changed_since(
+    session: &mut Session,
+    region: &str,
+    modseq: u64,
+) -> Result<Option<FetchAnswer>> {
+    let vanished = if session.qresync() { " VANISHED" } else { "" };
+    let modifiers = format!("(CHANGEDSINCE {modseq}{vanished})");
+    match session
+        .uid_fetch(region, "(UID FLAGS)", Some(&modifiers), Budget::Listing)
+        .await
+    {
+        Ok(answer) => Ok(Some(answer)),
+        Err(Error::Rejected(_)) if session.usable() => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// A window search under `high`: tries `UID 1:high SINCE <date>`, falls back to `SINCE <date>`

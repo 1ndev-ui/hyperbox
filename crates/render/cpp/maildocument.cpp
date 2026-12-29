@@ -697,6 +697,8 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
         m_imagesDropped = false;
         m_restoreDue = false;
         m_texturesStale = true;
+        // Before `shelve`: the images stay until the sync has made the textures of this drawing.
+        m_nodesDirty = true;
         for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
         requestImages();
         // On the shelf meanwhile (its body let go while this laid out): the caches go, as they
@@ -734,7 +736,6 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
                                   << " text measures " << result->measureNs / 1000000 << " ms): " << m_html.size() << " chars, "
                                   << m_drawing->ops.size() << " ops, " << job.width << " px wide, " << result->height
                                   << " px tall, scale " << result->fit;
-        m_nodesDirty = true;
         update();
     }
     // The layout that waited starts now, not at the next polish: the width it needs is here.

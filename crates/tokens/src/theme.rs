@@ -254,7 +254,7 @@ pub struct Made {
 }
 
 /// The ground lightness a neutral may keep, by version: outside it the designed steps stay.
-fn ground_range(scheme: Scheme) -> (f64, f64) {
+pub(crate) fn ground_range(scheme: Scheme) -> (f64, f64) {
     match scheme {
         Scheme::Dark => (0.14, 0.40),
         Scheme::Light => (0.90, 1.0),

@@ -320,6 +320,14 @@ Hyperbox is free and open source, and it always will be. I build it alone, with 
 
 <a href="https://paypal.me/hossamsaraya"><img src="https://img.shields.io/badge/Donate%20with%20PayPal-5a49f0?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate with PayPal" height="40"></a>
 
+## Contributors
+
+A lot of what works in Hyperbox works because someone here fixed it. They got stuck IMAP and Outlook accounts syncing again, made the trackpad scroll right on macOS, and made attachments open on Windows. Save as PDF came from them too. Thank you, all of you!
+
+<a href="https://github.com/daedlock/hyperbox/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=daedlock/hyperbox" alt="Photos of the people who contributed to Hyperbox">
+</a>
+
 ## Community and support
 
 - **Talk:** [Discord](https://discord.gg/SWndJDP7tn) · [Discussions](https://github.com/daedlock/hyperbox/discussions) (questions and ideas)

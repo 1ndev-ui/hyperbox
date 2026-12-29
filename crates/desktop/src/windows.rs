@@ -10,6 +10,6 @@ pub mod open;
 pub mod power;
 mod registry;
 pub mod shortcut;
-pub mod sound;
+pub(crate) mod sound;
 pub mod system;
 pub mod toast_activator;

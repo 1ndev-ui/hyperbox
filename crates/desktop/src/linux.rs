@@ -13,6 +13,6 @@ pub mod open;
 pub mod portal;
 pub mod power;
 pub mod qt6ct;
-pub mod sound;
+pub(crate) mod sound;
 pub mod system;
 pub mod tray;

@@ -455,6 +455,9 @@ Rectangle {
     readonly property alias fileButton: fileButton
     readonly property alias fileImport: fileImport
     readonly property alias scenePage: scenePage
+    readonly property alias usageLine: usageLine
+    readonly property alias usageLink: usageLink
+    readonly property alias usageDialog: usageDialog
     readonly property Item sceneItem: sceneLoader.item
     readonly property Item sceneAppPasswordButton: blockedBanner.actionItem
     readonly property Item sceneTitle: sceneWords.titleItem
@@ -1862,11 +1865,22 @@ Rectangle {
             Analytics.step("provider_found", usageBrand(found.profile))
         }
     }
+    // The welcome page says that Hyperbox collects usage data: the person who goes on was told. In a
+    // window so low that the line was never in view, they were not: the mail's bar tells them.
+    readonly property bool usageLineShown: shownView === "welcome" && firstRun && Analytics.sends && Analytics.enabled
+    readonly property bool usageLineInView: usageLineShown && settled
+        && usageLine.y + usageLine.height <= scenePage.contentY + scenePage.height
+    property bool usageLineSeen: false
+    onUsageLineInViewChanged: if (usageLineInView) usageLineSeen = true
+    function tellUsage() {
+        if (usageLineSeen && !Analytics.told) Analytics.setTold(true)
+    }
     function setupFailed(kind, side) {
         Analytics.setupFailed(step, kind, side ?? "", usageProvider, firstRun)
     }
     onStepChanged: {
         if (step === "welcome") Migrate.scan()
+        else tellUsage()
         Analytics.setupPage(step, usageProvider, firstRun)
     }
     onProblemChanged: if (problem?.kind) setupFailed(problem.kind, problem.side)
@@ -2101,7 +2115,7 @@ Rectangle {
         const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : settledHeight))
         // The own app's guide grows down in place ("Show all steps"): the page scrolls instead.
         if (shownView === "ownApp") return Math.max(Theme.space6, rest)
-        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - settledHeight))
+        return Math.max(Theme.space6, Math.min(rest, scenePage.height - Math.max(2 * Theme.space6, scenePage.bottomRoom) - settledHeight))
     }
     property real columnY: columnTop
     Behavior on columnY {
@@ -2191,6 +2205,35 @@ Rectangle {
         }
     }
 
+    // Welcome, usage: line. One quiet line at the bottom of the page; it scrolls with it.
+    RowLayout {
+        id: usageLine
+        parent: scenePage.contentItem
+        anchors { bottom: parent.bottom; bottomMargin: 20; horizontalCenter: parent.horizontalCenter }
+        visible: root.usageLineShown
+        opacity: stepColumn.opacity * scenePage.column.opacity
+        spacing: 4
+        Label {
+            style: Theme.text.caption
+            color: Theme.fgSubtle
+            text: qsTr("Hyperbox collects anonymous usage data.")
+        }
+        TextLink {
+            id: usageLink
+            style: Theme.text.caption
+            color: Theme.fgSubtle
+            text: qsTr("See more")
+            onClicked: usageDialog.open()
+        }
+    }
+    UsageDataDialog {
+        id: usageDialog
+        place: "onboarding"
+        onLinkClicked: link => root.openUrl(link)
+        // The line, and its link, go when the box is off.
+        onClosed: if (!usageLink.visible) root.focusStep()
+    }
+
     OnboardPage {
         id: scenePage
         anchors.fill: parent
@@ -2199,6 +2242,7 @@ Rectangle {
         // The import's list is wider than the column (.ob-form--wide).
         columnWidth: root.shownView === "importChoose" ? 440 : 380
         step: stepColumn
+        bottomRoom: root.usageLineShown ? 20 + usageLine.implicitHeight + 20 : Theme.space6
         onStepSwapped: root.show()
         onHeightChanged: resizing.restart()
         Connections {
@@ -2286,7 +2330,10 @@ Rectangle {
                 icon.name: "download"
                 enabled: !root.working
                 text: qsTr("Import a Hyperbox file")
-                onClicked: root.importingFile = true
+                onClicked: {
+                    root.tellUsage()
+                    root.importingFile = true
+                }
             }
             // Google's warning steps, as a reminder while the person is on Google's pages.
             HelpCard {

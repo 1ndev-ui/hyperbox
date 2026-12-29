@@ -72,8 +72,12 @@ function pick(rules: Record<string, Rule>, given: unknown): Props {
   return out;
 }
 
+/** The one event that comes with no install ID: the count of people who turn usage data off. */
+const NO_ID_EVENT = "app.settings.usage_data.disabled";
+
 export interface Checked {
-  id: string;
+  /** Undefined only for the count of a switch-off. */
+  id?: string;
   common: Props;
   events: { event: string; at: number; props: Props; run?: string }[];
 }
@@ -91,18 +95,34 @@ function fromLegacy(event: string, given: unknown): Props {
   return out;
 }
 
+function inTime(at: unknown, now: number): at is number {
+  return typeof at === "number" && at >= now - MAX_AGE_MS && at <= now + MAX_AHEAD_MS;
+}
+
+/** A body with no ID: exactly one count of a switch-off, and only the team's mark beside it. */
+function checkOff(common: unknown, events: unknown[], now: number): Checked | null {
+  const e = events[0] as { event?: unknown; at?: unknown; props?: unknown } | null;
+  if (events.length !== 1 || e?.event !== NO_ID_EVENT || !inTime(e.at, now)) return null;
+  return {
+    common: pick({ internal: "bool" }, common),
+    events: [{ event: NO_ID_EVENT, at: e.at, props: pick(RULES[NO_ID_EVENT], e.props) }],
+  };
+}
+
 /** The batch as it may go on, or null when it is not a batch from the app at all. */
 export function check(body: unknown, now: number): Checked | null {
   if (!body || typeof body !== "object") return null;
   const b = body as { id?: unknown; common?: unknown; events?: unknown };
-  if (typeof b.id !== "string" || !UUID.test(b.id) || !Array.isArray(b.events)) return null;
+  if (!Array.isArray(b.events)) return null;
+  if (b.id === undefined) return checkOff(b.common, b.events, now);
+  if (typeof b.id !== "string" || !UUID.test(b.id)) return null;
   const events: Checked["events"] = [];
   for (const e of b.events.slice(0, MAX_EVENTS)) {
     if (!e || typeof e !== "object") continue;
     const { event: given, at, props, run } = e as { event?: unknown; at?: unknown; props?: unknown; run?: unknown };
     const event = typeof given === "string" && !given.startsWith("$") ? current(given, props) : undefined;
     if (event === undefined || !Object.hasOwn(RULES, event)) continue;
-    if (typeof at !== "number" || at < now - MAX_AGE_MS || at > now + MAX_AHEAD_MS) continue;
+    if (!inTime(at, now)) continue;
     events.push({
       event,
       at,

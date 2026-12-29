@@ -13,6 +13,8 @@ export interface Env {
   IP_LIMIT?: RateLimit;
 }
 
+/** The distinct ID of every switch-off count: they come with no install ID. */
+const NO_ID = "usage-data-off";
 /** The largest batch, gzipped and unpacked: 100 small events are far smaller. */
 export const MAX_GZIP = 64 * 1024;
 export const MAX_JSON = 512 * 1024;
@@ -49,13 +51,14 @@ async function batch(req: Request, env: Env): Promise<Response> {
   const checked = check(parsed, Date.now());
   if (!checked) return status(400);
   if (checked.events.length === 0) return status(204);
-  const country = (req as Request & { cf?: { country?: string } }).cf?.country;
+  // The count of a switch-off says nothing about the person: no country either.
+  const country = checked.id ? (req as Request & { cf?: { country?: string } }).cf?.country : undefined;
   const events = checked.events.flatMap((e) => {
     // A stack goes only with the $exception event, where error tracking reads it.
     const { stack: _, ...props } = e.props;
     const event = {
       event: e.event,
-      distinct_id: checked.id,
+      distinct_id: checked.id ?? NO_ID,
       timestamp: new Date(e.at).toISOString(),
       properties: {
         ...checked.common,

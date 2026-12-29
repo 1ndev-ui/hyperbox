@@ -37,6 +37,8 @@ pub struct Queued {
 pub struct State {
     /// On by default (owner, 2026-12-08).
     pub enabled: bool,
+    /// The app told the person that it collects usage data; nothing is sent before.
+    pub told: bool,
     /// A random UUID v4, linked to no account; none while the switch is off.
     pub id: Option<String>,
     /// When the ID was made, in milliseconds since 1970.
@@ -57,6 +59,7 @@ impl Default for State {
     fn default() -> State {
         State {
             enabled: true,
+            told: false,
             id: None,
             id_made: 0,
             minute: 0,

@@ -21,12 +21,23 @@ pub mod qobject {
         /// `HYPERBOX_NO_ANALYTICS=1` or `DO_NOT_TRACK=1` is set: nothing is sent, and the switch
         /// stays off.
         #[qproperty(bool, blocked, READ, CONSTANT)]
+        /// This build sends usage data, so the app must tell the person.
+        #[qproperty(bool, sends, READ, CONSTANT)]
+        /// The person was told that Hyperbox collects usage data; nothing is sent before.
+        #[qproperty(bool, told, READ, NOTIFY)]
         type Analytics = super::AnalyticsRust;
 
-        /// Turns analytics on or off; `place` is where the switch is: "onboarding" or "settings".
+        /// Turns analytics on or off; `place` is where the switch is: "onboarding", "notice"
+        /// (the bar in the mail) or "settings".
         #[qinvokable]
         #[cxx_name = "setEnabled"]
         fn switch(self: Pin<&mut Analytics>, on: bool, place: &QString);
+
+        /// The person was told. With `send` (they went on, or agreed) sending starts now; without
+        /// it (they only saw the notice) at the next start.
+        #[qinvokable]
+        #[cxx_name = "setTold"]
+        fn tell(self: Pin<&mut Analytics>, send: bool);
 
         /// Counts one use of a feature (`schema.json` names them), reached by `via`: "click",
         /// "key", "palette", "menu" or "gesture". An unknown name counts nothing.
@@ -105,8 +116,8 @@ use cxx_qt_lib::QString;
 use hyperbox_analytics::{
     Active, Analytics as Service, Arch, Common, Config, Count, Desktop, Detail, ErrorKind, Event,
     Feature, Gpu, HttpTransport, Install, Mailbox, Page, Provider, Screen, Session, Settings,
-    Setup, SetupPage, SetupReason, SetupSide, SourcePlace, StackReport, Started, Step, SyncKind,
-    Transport, UpdateStage, UpdateStep, Version, Via, View, Where,
+    Setup, SetupPage, SetupReason, SetupSide, SourcePlace, StackReport, Started, Step, SwitchPlace,
+    SyncKind, Transport, UpdateStage, UpdateStep, Version, Via, View, Where,
 };
 use hyperbox_core::profile;
 use hyperbox_crash::Stack;
@@ -570,9 +581,15 @@ async fn active() -> Active {
     }
 }
 
+/// A dev build, a test or a capture shows the notices that a release build shows; it still sends
+/// nothing.
+const DEMO_NOTICE: &str = "HYPERBOX_DEMO_USAGE_NOTICE";
+
 pub struct AnalyticsRust {
     enabled: bool,
     blocked: bool,
+    sends: bool,
+    told: bool,
 }
 
 impl Default for AnalyticsRust {
@@ -581,6 +598,10 @@ impl Default for AnalyticsRust {
         Self {
             enabled: !blocked && hyperbox_analytics::global().is_none_or(Service::enabled),
             blocked,
+            sends: !blocked
+                && (hyperbox_analytics::global().is_some()
+                    || std::env::var_os(DEMO_NOTICE).is_some()),
+            told: hyperbox_analytics::global().is_some_and(Service::told),
         }
     }
 }
@@ -609,13 +630,28 @@ impl qobject::Analytics {
         if self.blocked {
             return;
         }
-        let place = Where::parse(&place.to_string()).unwrap_or(Where::Settings);
+        let place = SwitchPlace::parse(&place.to_string()).unwrap_or(SwitchPlace::Settings);
         if let Some(analytics) = hyperbox_analytics::global() {
             analytics.set_enabled(on, place);
         }
         if self.enabled != on {
             self.as_mut().rust_mut().enabled = on;
             self.as_mut().enabled_changed();
+        }
+        self.now_told();
+    }
+
+    fn tell(self: Pin<&mut Self>, send: bool) {
+        if let Some(analytics) = hyperbox_analytics::global() {
+            analytics.set_told(send);
+        }
+        self.now_told();
+    }
+
+    fn now_told(mut self: Pin<&mut Self>) {
+        if !self.told {
+            self.as_mut().rust_mut().told = true;
+            self.told_changed();
         }
     }
 

@@ -812,7 +812,7 @@ Item {
                                         qsTr("Which features you use and how you reach them (a button, a menu, a shortcut), as you use them."),
                                         qsTr("Your settings as choices, switches and counts, never their text."),
                                         qsTr("Start time, sync times, crashes, hangs and error types, never error text. Crashes and errors go to the error tracker with the file and line in Hyperbox's own code."),
-                                        qsTr("When you turn this off: one last event that says so, then nothing.")
+                                        qsTr("When you turn this off: one count with no install ID, then nothing.")
                                     ]
                                     delegate: RowLayout {
                                         required property string modelData

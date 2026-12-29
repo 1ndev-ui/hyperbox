@@ -18,6 +18,7 @@ import Hyperbox.Ui
 // `details` adds lines about a further loss, in fg ("2 unsent messages in the Outbox will be
 // deleted."). `extraText` adds a ghost button at the left ("Open Outbox"): it closes the dialog with
 // no change, then `extraClicked()` runs its action. Tab goes extra, Cancel, confirm.
+// `cancelText: ""`: a dialog with one way out has no Cancel; the focus then starts on the confirm.
 T.Dialog {
     id: control
 
@@ -82,7 +83,7 @@ T.Dialog {
     focus: true
     T.Overlay.modal: Scrim {}
 
-    onAboutToShow: cancel.focus = true
+    onAboutToShow: (cancel.visible ? cancel : confirmButton).focus = true
 
     // The whole card is the content item, so one set of animators moves it on the render thread.
     contentItem: T.Control {
@@ -187,6 +188,7 @@ T.Dialog {
 
                 Button {
                     id: cancel
+                    visible: control.cancelText !== ""
                     // Where Enter does not confirm, Cancel shows its focus (a plain Enter cancels
                     // there), unless a click put it there. The reason is Popup when the dialog
                     // opens in an active window, ActiveWindow when the window comes back.
@@ -208,6 +210,7 @@ T.Dialog {
                     onClicked: control.chooseAlternative()
                 }
                 Button {
+                    id: confirmButton
                     variant: control.danger ? "danger" : "primary"
                     onCard: true
                     text: control.confirmText

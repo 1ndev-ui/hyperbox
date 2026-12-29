@@ -273,9 +273,9 @@ Press <kbd>?</kbd> in the app to see every shortcut. Settings › Keyboard chang
 <summary><b>Usage data: what Hyperbox sends</b></summary>
 <br>
 
-Anonymous usage data shows which features people use and what breaks. Never your mail.
+Anonymous usage data shows which features people use and what breaks. Never your mail. Hyperbox tells you before it sends anything.
 
-**Turn it off:** Settings › General › Send anonymous usage data. With `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1`, Hyperbox sends nothing at all. Debug builds and `--demo` send nothing.
+**Turn it off:** "See more" on the welcome page, or Settings › General › Send anonymous usage data. Hyperbox then sends one count with no install ID, and nothing more. With `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1`, Hyperbox sends nothing at all. Debug builds and `--demo` send nothing.
 
 **It sends:**
 - the app version, the system (OS, version, architecture, desktop, screen scale, GPU maker);

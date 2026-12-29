@@ -61,6 +61,7 @@ Item {
                   test.list = test.findBy(test.pages, c => c.objectName === "usageDataList")
                   check(test.row && test.usageSwitch && test.toggle && test.list, "the usage data row, its switch, toggle and list")
                   check(Analytics.enabled && !Analytics.blocked, "analytics are on by default")
+                  check(!Analytics.sends && !test.shell.usageNotice.waiting, "a debug build sends nothing: no bar")
                   check(test.usageSwitch.checked && test.usageSwitch.enabled, "the switch shows on")
                   check(test.row.description === "Hyperbox sends which features and settings you use, crashes and system details to find what to fix.",
                         "the on text, got " + test.row.description)
@@ -82,6 +83,7 @@ Item {
                   walk(test.list.item)
                   check(lines.length === 8, "eight lines in the list, got " + lines.length)
                   check(lines[0].startsWith("The app version and your system"), "the first line, got " + lines[0])
+                  check(lines[7] === "When you turn this off: one count with no install ID, then nothing.", "the last line, got " + lines[7])
                   test.click(test.usageSwitch)
               } },
             { what: "a second click turns analytics on again", until: () => Analytics.enabled,

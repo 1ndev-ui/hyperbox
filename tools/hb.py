@@ -240,7 +240,9 @@ def run_app(cmd, env):
 
 
 # A dev run never sends usage analytics (docs/adr/0026): the app shows its switch off and disabled.
-NO_ANALYTICS = {"HYPERBOX_NO_ANALYTICS": "1"}
+# With HYPERBOX_DEMO_USAGE_NOTICE=1 it shows what a release build tells the person; a debug build
+# still sends nothing.
+NO_ANALYTICS = {} if os.environ.get("HYPERBOX_DEMO_USAGE_NOTICE") else {"HYPERBOX_NO_ANALYTICS": "1"}
 
 
 def qml_env(extra=()):

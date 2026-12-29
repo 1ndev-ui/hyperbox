@@ -84,8 +84,8 @@ enum Command {
     Settings(Settings),
     /// The day's facts changed: `app.active` goes again at the next tick.
     ActiveAgain(ActiveTrigger),
-    /// The person knows about the usage data; true sends now, false from the next start.
-    Told(bool),
+    /// The person knows about the usage data: what waits goes now.
+    Told,
     Switch(bool, SwitchPlace),
     /// The last command; true sends what waits first.
     Quit(bool, mpsc::Sender<()>),
@@ -133,11 +133,10 @@ impl Analytics {
         self.told.load(Ordering::Relaxed)
     }
 
-    /// The app told the person. With `send` (they went on, or agreed) what waits goes out now;
-    /// without it (they only saw it) from the next start.
-    pub fn set_told(&self, send: bool) {
+    /// The person knows that Hyperbox collects usage data: what waits goes out now.
+    pub fn set_told(&self) {
         self.told.store(true, Ordering::Relaxed);
-        let _ = self.tx.send(Command::Told(send));
+        let _ = self.tx.send(Command::Told);
     }
 
     pub fn record(&self, event: Event) {
@@ -280,8 +279,6 @@ struct Service {
     active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
     on_tick: Box<dyn Fn() + Send>,
     state: State,
-    /// The person was not told before this run: what this run records waits.
-    hold: bool,
     /// An `app.active` that waits for the next tick: the facts changed after the day's went.
     pending_active: Option<ActiveTrigger>,
     clock: fn() -> u64,
@@ -300,7 +297,6 @@ async fn run(
     let setup = (config.setup)();
     let state = State::load(&config.dir);
     let mut s = Service {
-        hold: !state.told,
         state,
         dir: config.dir,
         common: setup.common,
@@ -332,7 +328,10 @@ async fn run(
     let mut tick_at = Instant::now() + FIRST_TICK;
     loop {
         let mut wake = tick_at;
-        if let Some(at) = s.retry_at.filter(|_| !s.hold && !s.state.queue.is_empty()) {
+        if let Some(at) = s
+            .retry_at
+            .filter(|_| s.state.told && !s.state.queue.is_empty())
+        {
             wake = wake.min(at);
         }
         if s.dirty {
@@ -376,7 +375,7 @@ impl Service {
 
     /// Sharing is on, the person was told, and the gate did not say later.
     fn may_send(&self) -> bool {
-        self.state.enabled && !self.hold && self.retry_at.is_none_or(|at| Instant::now() >= at)
+        self.state.enabled && self.state.told && self.retry_at.is_none_or(|at| Instant::now() >= at)
     }
 
     fn new_id(&mut self) {
@@ -460,18 +459,14 @@ impl Service {
                 let _ = timeout(LAST_SEND, self.count_off(place)).await;
                 false
             }
-            Command::Told(send) => {
-                if !self.state.told {
-                    self.state.told = true;
-                    self.save();
-                }
-                self.hold &= !send;
-                send
+            Command::Told if !self.state.told => {
+                self.state.told = true;
+                self.save();
+                true
             }
             Command::Switch(true, place) if !self.state.enabled => {
                 self.state.enabled = true;
                 self.state.told = true;
-                self.hold = false;
                 self.state.minute = self.now() / MINUTE_MS;
                 self.new_id();
                 self.push(&Event::AnalyticsEnabled { place });

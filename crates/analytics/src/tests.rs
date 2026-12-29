@@ -596,7 +596,7 @@ async fn the_teams_switch_off_says_only_that_it_is_the_teams() {
         events: Vec::new(),
     });
     let (tx, rx) = unbounded_channel();
-    tx.send(Command::Switch(false, SwitchPlace::Notice))
+    tx.send(Command::Switch(false, SwitchPlace::Settings))
         .unwrap();
     let (reply, _done) = mpsc::channel();
     tx.send(Command::Quit(true, reply)).unwrap();
@@ -626,28 +626,10 @@ async fn nothing_goes_before_the_person_was_told() {
     with_service(&dir, &fake, |tx, fake, dir| async move {
         advance(FIRST_TICK).await;
         assert!(fake.batches().is_empty(), "a new start does not tell");
-        tx.send(Command::Told(true)).unwrap();
+        tx.send(Command::Told).unwrap();
         settle().await;
         assert!(fake.events().len() > BATCH_AT);
         assert!(State::load(&dir).told);
-        quit(&tx).await;
-    })
-    .await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_person_who_only_saw_the_notice_shares_from_the_next_start() {
-    let (dir, fake) = (untold_dir(), Fake::default());
-    with_service(&dir, &fake, |tx, fake, _dir| async move {
-        tx.send(Command::Told(false)).unwrap();
-        advance(FIRST_TICK + TICK).await;
-        quit(&tx).await;
-        assert!(fake.batches().is_empty());
-    })
-    .await;
-    with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(FIRST_TICK).await;
-        assert!(fake.events().contains(&"app.active".to_owned()));
         quit(&tx).await;
     })
     .await;

@@ -3,19 +3,15 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// What the usage data is, and the box that turns it off (docs/adr/0026; artboards Welcome and
-// QuitDialog, usage: dialog). The choice applies when the dialog closes, whichever way.
-//     UsageDataDialog { place: "onboarding"; onLinkClicked: url => … }
+// What the usage data is, and the box that turns it off (docs/adr/0026; artboard Welcome,
+// usage: dialog). The choice applies when the dialog closes, whichever way.
+//     UsageDataDialog { onLinkClicked: url => … }
 Dialog {
     id: control
 
-    // Where it opened, for `Analytics.setEnabled`: "onboarding" or "notice".
-    property string place: "notice"
     readonly property alias share: shareBox
     readonly property alias policy: policyText
 
-    // Closed; `sharing` says what the box was.
-    signal decided(bool sharing)
     signal linkClicked(url link)
 
     title: qsTr("Anonymous usage data")
@@ -24,10 +20,7 @@ Dialog {
     confirmText: qsTr("Done")
 
     onAboutToShow: shareBox.checked = Analytics.enabled
-    onAboutToHide: {
-        if (!shareBox.checked) Analytics.setEnabled(false, place)
-        decided(shareBox.checked)
-    }
+    onAboutToHide: if (!shareBox.checked) Analytics.setEnabled(false, "onboarding")
 
     fields: [
         ColumnLayout {

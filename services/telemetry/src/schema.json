@@ -125,8 +125,8 @@
     "app.booking.link.shared": {"via": ["shortcut", "palette", "context_menu", "toolbar", "selection_bar", "row_swipe", "message_card", "reply_box", "compose_sheet", "compose_window", "sidebar", "empty_state", "search", "settings", "calendar", "invitation", "list", "toast", "app_menu", "tray", "link", "drag", "gesture", "paste", "button", "import", "agent"]},
     "app.ai.asked": {"backend": ["claude", "codex", "opencode", "agy"], "via": ["shortcut", "palette", "context_menu", "toolbar", "selection_bar", "row_swipe", "message_card", "reply_box", "compose_sheet", "compose_window", "sidebar", "empty_state", "search", "settings", "calendar", "invitation", "list", "toast", "app_menu", "tray", "link", "drag", "gesture", "paste", "button", "import", "agent"]},
     "app.settings.page.opened": {"via": ["shortcut", "palette", "context_menu", "toolbar", "selection_bar", "row_swipe", "message_card", "reply_box", "compose_sheet", "compose_window", "sidebar", "empty_state", "search", "settings", "calendar", "invitation", "list", "toast", "app_menu", "tray", "link", "drag", "gesture", "paste", "button", "import", "agent"], "page": ["general", "appearance", "accounts", "notifications", "privacy", "booking", "ai", "advanced", "about", "signatures", "compose"]},
-    "app.settings.usage_data.disabled": {"where": ["onboarding", "notice", "settings"]},
-    "app.settings.usage_data.enabled": {"where": ["onboarding", "notice", "settings"]},
+    "app.settings.usage_data.disabled": {"where": ["onboarding", "settings"]},
+    "app.settings.usage_data.enabled": {"where": ["onboarding", "settings"]},
     "app.settings.snapshot": {"$settings": true},
     "app.settings.changed": {"setting": "setting", "$settings": true}
   },

@@ -27,17 +27,16 @@ pub mod qobject {
         #[qproperty(bool, told, READ, NOTIFY)]
         type Analytics = super::AnalyticsRust;
 
-        /// Turns analytics on or off; `place` is where the switch is: "onboarding", "notice"
-        /// (the bar in the mail) or "settings".
+        /// Turns analytics on or off; `place` is where the switch is: "onboarding" or
+        /// "settings".
         #[qinvokable]
         #[cxx_name = "setEnabled"]
         fn switch(self: Pin<&mut Analytics>, on: bool, place: &QString);
 
-        /// The person was told. With `send` (they went on, or agreed) sending starts now; without
-        /// it (they only saw the notice) at the next start.
+        /// The person was told: sending starts now.
         #[qinvokable]
         #[cxx_name = "setTold"]
-        fn tell(self: Pin<&mut Analytics>, send: bool);
+        fn tell(self: Pin<&mut Analytics>);
 
         /// Counts one use of a feature (`schema.json` names them), reached by `via`: "click",
         /// "key", "palette", "menu" or "gesture". An unknown name counts nothing.
@@ -446,6 +445,12 @@ async fn watch_mail(service: &'static crate::service::Service) {
         .values()
         .map(|a| (a.id, Provider::of(a.profile)))
         .collect();
+    // Only a new person is told, on the welcome page: an install with accounts sends as before.
+    if !known.is_empty()
+        && let Some(analytics) = hyperbox_analytics::global()
+    {
+        analytics.set_told();
+    }
     // When each account's round began, and whether it brought mail in a full sync.
     let mut rounds: HashMap<_, (Instant, bool)> = HashMap::new();
     let mut first_sync_told = false;
@@ -581,8 +586,8 @@ async fn active() -> Active {
     }
 }
 
-/// A dev build, a test or a capture shows the notices that a release build shows; it still sends
-/// nothing.
+/// A dev build, a test or a capture shows the welcome line that a release build shows; it
+/// still sends nothing.
 const DEMO_NOTICE: &str = "HYPERBOX_DEMO_USAGE_NOTICE";
 
 pub struct AnalyticsRust {
@@ -641,9 +646,9 @@ impl qobject::Analytics {
         self.now_told();
     }
 
-    fn tell(self: Pin<&mut Self>, send: bool) {
+    fn tell(self: Pin<&mut Self>) {
         if let Some(analytics) = hyperbox_analytics::global() {
-            analytics.set_told(send);
+            analytics.set_told();
         }
         self.now_told();
     }

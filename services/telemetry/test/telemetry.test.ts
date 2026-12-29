@@ -173,14 +173,14 @@ test("a body that is not a batch is refused and nothing goes on", async () => {
 
 test("the count of a switch-off goes on with no ID, no country and nothing about the system", async () => {
   const calls = capture();
-  const off = { event: "app.settings.usage_data.disabled", at: NOW, props: { where: "notice", days: 3 }, run: "019b0a6e-2f4c-7a1b-9c3d-4e5f60718293" };
+  const off = { event: "app.settings.usage_data.disabled", at: NOW, props: { where: "onboarding", days: 3 }, run: "019b0a6e-2f4c-7a1b-9c3d-4e5f60718293" };
   const res = await worker.fetch(post({ common: { ...good.common, internal: true }, events: [off] }, { country: "DE" }), env());
   assert.equal(res.status, 204);
   assert.deepEqual(calls[0].body.batch, [{
     event: "app.settings.usage_data.disabled",
     distinct_id: "usage-data-off",
     timestamp: new Date(NOW).toISOString(),
-    properties: { internal: true, where: "notice", source: "app", $geoip_disable: true, $process_person_profile: false },
+    properties: { internal: true, where: "onboarding", source: "app", $geoip_disable: true, $process_person_profile: false },
   }]);
 });
 

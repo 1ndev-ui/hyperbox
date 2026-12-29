@@ -1865,15 +1865,10 @@ Rectangle {
             Analytics.step("provider_found", usageBrand(found.profile))
         }
     }
-    // The welcome page says that Hyperbox collects usage data: the person who goes on was told. In a
-    // window so low that the line was never in view, they were not: the mail's bar tells them.
+    // The welcome page says that Hyperbox collects usage data: the person who goes on was told.
     readonly property bool usageLineShown: shownView === "welcome" && firstRun && Analytics.sends && Analytics.enabled
-    readonly property bool usageLineInView: usageLineShown && settled
-        && usageLine.y + usageLine.height <= scenePage.contentY + scenePage.height
-    property bool usageLineSeen: false
-    onUsageLineInViewChanged: if (usageLineInView) usageLineSeen = true
     function tellUsage() {
-        if (usageLineSeen && !Analytics.told) Analytics.setTold(true)
+        if (firstRun && Analytics.sends && !Analytics.told) Analytics.setTold()
     }
     function setupFailed(kind, side) {
         Analytics.setupFailed(step, kind, side ?? "", usageProvider, firstRun)
@@ -2228,7 +2223,6 @@ Rectangle {
     }
     UsageDataDialog {
         id: usageDialog
-        place: "onboarding"
         onLinkClicked: link => root.openUrl(link)
         // The line, and its link, go when the box is off.
         onClosed: if (!usageLink.visible) root.focusStep()
